@@ -23,12 +23,12 @@ jobs:
           set -o pipefail
           xcodebuild -project ThreeOneOSFive.xcodeproj \
             -target 3105 -configuration Release -sdk iphoneos -arch arm64 \
-            -derivedDataPath build/DerivedData \
+            SYMROOT="$PWD/build" OBJROOT="$PWD/build/obj" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            build 2>&1 | tail -60
+            build 2>&1 | tail -80
 
       - name: 自检：相册代码是否真的编进去了
-        run: bash scripts/verify-album.sh "build/DerivedData/Build/Products/Release-iphoneos/TRX.app/TRX"
+        run: bash scripts/verify-album.sh "build/Release-iphoneos/TRX.app/TRX"
 
       - name: 打包 IPA
         run: bash scripts/package-ipa.sh
@@ -44,5 +44,5 @@ jobs:
           echo "### 产物" >> $GITHUB_STEP_SUMMARY
           ls -lh dist/ >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
-          bash scripts/verify-album.sh "build/DerivedData/Build/Products/Release-iphoneos/TRX.app/TRX" >> $GITHUB_STEP_SUMMARY 2>&1 || true
+          bash scripts/verify-album.sh "build/Release-iphoneos/TRX.app/TRX" >> $GITHUB_STEP_SUMMARY 2>&1 || true
           echo '```' >> $GITHUB_STEP_SUMMARY

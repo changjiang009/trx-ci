@@ -1,7 +1,7 @@
 #!/bin/bash
 # 把 xcodebuild 产物打成能直接上传后台的 IPA（未签名，安装平台会重签）
 set -e
-APP="build/DerivedData/Build/Products/Release-iphoneos/TRX.app"
+APP="build/Release-iphoneos/TRX.app"
 if [ ! -d "$APP" ]; then
   echo "ERROR: 找不到 $APP"
   exit 1
