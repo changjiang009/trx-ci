@@ -1,0 +1,7 @@
+﻿build/
+dist/
+Payload/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+.DS_Store

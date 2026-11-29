@@ -1,0 +1,48 @@
+name: build-ipa
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    # 免费的 macOS runner（公开仓库不限分钟；私有仓库免费额度 2000 分钟/月，macOS 计费 ×10 → 约 200 分钟）
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 环境信息
+        run: |
+          xcodebuild -version
+          sw_vers
+
+      - name: 编译（不签名）
+        run: |
+          set -o pipefail
+          xcodebuild -project ThreeOneOSFive.xcodeproj \
+            -target 3105 -configuration Release -sdk iphoneos -arch arm64 \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tail -60
+
+      - name: 自检：相册代码是否真的编进去了
+        run: bash scripts/verify-album.sh "build/DerivedData/Build/Products/Release-iphoneos/TRX.app/TRX"
+
+      - name: 打包 IPA
+        run: bash scripts/package-ipa.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TRX-unsigned-ipa
+          path: dist/TRX.ipa
+          if-no-files-found: error
+
+      - name: 汇总
+        run: |
+          echo "### 产物" >> $GITHUB_STEP_SUMMARY
+          ls -lh dist/ >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          bash scripts/verify-album.sh "build/DerivedData/Build/Products/Release-iphoneos/TRX.app/TRX" >> $GITHUB_STEP_SUMMARY 2>&1 || true
+          echo '```' >> $GITHUB_STEP_SUMMARY
