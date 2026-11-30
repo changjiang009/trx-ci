@@ -122,18 +122,14 @@ def parse_26_0(om_text):
         base[m.group(1)] = _num(m.group(2))
     for gname, var in (("isA13Above", "a13"), ("isA15Above", "a15"),
                        ("isA17Above", "a17"), ("gIsA18Above", "a18"), ("isA10", "a10")):
-        i = blk.find("if(%s)" % gname)
-        if i < 0:
-            i = blk.find("if (%s)" % gname)
-        if i < 0:
-            base["__soc_" + var] = {}
-            continue
-        seg = blk[i:]
-        end = seg.find("\n    }")
-        seg = seg[:end if end > 0 else len(seg)]
         d = {}
-        for m in re.finditer(r"(off_[a-z0-9_]+)\s*=\s*([0-9a-fA-FxX+\-*() \t]+)\s*;", seg):
-            d[m.group(1)] = _num(m.group(2))
+        # each override block is `if(FLAG) {` ... `        }` at the same indent
+        pat = re.compile(r"if\(%s\)\s*\{\n(.*?)\n        \}" % gname, re.S)
+        m = pat.search(blk)
+        if m:
+            for a in re.finditer(r"(off_[a-z0-9_]+)\s*=\s*([0-9a-fA-FxX+\-*() \t]+)\s*;",
+                                 m.group(1)):
+                d[a.group(1)] = _num(a.group(2))
         base["__soc_" + var] = d
     return base
 
