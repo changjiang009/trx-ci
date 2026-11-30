@@ -460,7 +460,11 @@ def cmd_sql(a):
         prof = data["profiles"][ent["profile"]]
         st = ent.get("state") or prof.get("state", "inherited")
         src = prof.get("source", "offsets.m")
-        remark = "profile=%s source=%s" % (ent["profile"], src)
+        xnu = ent.get("xnu") or "-"
+        note = ent.get("note") or ""
+        remark = "profile=%s xnu=%s source=%s%s" % (
+            ent["profile"], xnu, src, (" | " + note) if note else "")
+        remark = remark.replace("'", "")
         out.append(
             "INSERT INTO dict_info (createTime, updateTime, tenantId, typeId, name, value, "
             "orderNum, remark, parentId) SELECT NOW(), NOW(), NULL, "
