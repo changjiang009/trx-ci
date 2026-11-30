@@ -1,0 +1,297 @@
+{
+ "baseline": "26.0",
+ "profiles": {
+  "ios26_0": {
+   "base": {
+    "off_arm_kernel_saved_state_sp": 96,
+    "off_arm_saved_state64_lr": 240,
+    "off_arm_saved_state64_pc": 256,
+    "off_arm_saved_state_uss_ss_64": 8,
+    "off_filedesc_fd_cdir": 72,
+    "off_filedesc_fd_ofiles": 40,
+    "off_fileglob_fg_data": 56,
+    "off_fileglob_fg_flag": 16,
+    "off_fileproc_fp_glob": 16,
+    "off_inpcb_inp_depend6_inp6_chksum": 336,
+    "off_inpcb_inp_depend6_inp6_icmp6filt": 328,
+    "off_inpcb_inp_list_le_next": 32,
+    "off_inpcb_inp_pcbinfo": 56,
+    "off_inpcb_inp_socket": 64,
+    "off_inpcbinfo_ipi_zone": 104,
+    "off_ipc_entry_ie_object": 0,
+    "off_ipc_port_ip_kobject": 80,
+    "off_ipc_space_is_table": 72,
+    "off_kalloc_type_view_kt_zv_zv_name": 16,
+    "off_label_l_perpolicy_amfi": 8,
+    "off_label_l_perpolicy_sandbox": 16,
+    "off_mount_mnt_flag": 112,
+    "off_namecache_nc_child_tqe_next": 16,
+    "off_namecache_nc_vp": 80,
+    "off_proc_p_fd": 208,
+    "off_proc_p_flag": 1108,
+    "off_proc_p_list_le_next": 0,
+    "off_proc_p_list_le_prev": 8,
+    "off_proc_p_name": 1405,
+    "off_proc_p_pid": 96,
+    "off_proc_p_proc_ro": 24,
+    "off_proc_p_textvp": 1352,
+    "off_proc_ro_p_ucred": 40,
+    "off_proc_ro_pr_task": 8,
+    "off_socket_so_background_thread": 664,
+    "off_socket_so_proto": 32,
+    "off_socket_so_usecount": 572,
+    "off_task_itk_space": 784,
+    "off_task_map": 40,
+    "off_task_task_exc_guard": 1492,
+    "off_task_threads_next": 80,
+    "off_thread_ast": 932,
+    "off_thread_ctid": 1072,
+    "off_thread_guard_exc_info_code": 3735936685,
+    "off_thread_mach_exc_info_code": 816,
+    "off_thread_mach_exc_info_exception_type": 812,
+    "off_thread_mach_exc_info_os_reason": 808,
+    "off_thread_machine_contextdata": 176,
+    "off_thread_machine_jop_pid": 352,
+    "off_thread_machine_kstackptr": 240,
+    "off_thread_machine_rop_pid": 344,
+    "off_thread_machine_upcb": 184,
+    "off_thread_mutex_lck_mtx_data": 944,
+    "off_thread_options": 112,
+    "off_thread_ro_tro_proc": 24,
+    "off_thread_ro_tro_task": 40,
+    "off_thread_t_tro": 912,
+    "off_thread_task_threads_next": 880,
+    "off_ucred_cr_label": 120,
+    "off_vm_map_entry_links_next": 8,
+    "off_vm_map_entry_vme_alias": 64,
+    "off_vm_map_entry_vme_object_or_delta": 60,
+    "off_vm_map_hdr": 16,
+    "off_vm_map_header_links_next": 8,
+    "off_vm_map_header_nentries": 32,
+    "off_vm_named_entry_backing_copy": 16,
+    "off_vm_named_entry_size": 32,
+    "off_vm_object_ref_count": 40,
+    "off_vm_object_vo_un1_vou_size": 24,
+    "off_vnode_v_data": 224,
+    "off_vnode_v_flag": 84,
+    "off_vnode_v_iocount": 100,
+    "off_vnode_v_mount": 216,
+    "off_vnode_v_name": 184,
+    "off_vnode_v_ncchildren_tqh_first": 48,
+    "off_vnode_v_nclinks_lh_first": 64,
+    "off_vnode_v_parent": 192,
+    "off_vnode_v_usecount": 96,
+    "off_vnode_v_writecount": 176
+   },
+   "soc": {
+    "a10": {},
+    "a13": {
+     "off_task_task_exc_guard": 1540,
+     "off_thread_ast": 1044,
+     "off_thread_ctid": 1200,
+     "off_thread_mach_exc_info_code": 928,
+     "off_thread_mach_exc_info_exception_type": 924,
+     "off_thread_mach_exc_info_os_reason": 920,
+     "off_thread_machine_contextdata": 256,
+     "off_thread_machine_jop_pid": 448,
+     "off_thread_machine_kstackptr": 328,
+     "off_thread_machine_rop_pid": 440,
+     "off_thread_machine_upcb": 264,
+     "off_thread_mutex_lck_mtx_data": 1056,
+     "off_thread_options": 192,
+     "off_thread_t_tro": 1008,
+     "off_thread_task_threads_next": 992
+    },
+    "a15": {
+     "off_task_task_exc_guard": 1540,
+     "off_thread_ast": 1044,
+     "off_thread_ctid": 1200,
+     "off_thread_mach_exc_info_code": 928,
+     "off_thread_mach_exc_info_exception_type": 924,
+     "off_thread_mach_exc_info_os_reason": 920,
+     "off_thread_machine_contextdata": 256,
+     "off_thread_machine_jop_pid": 448,
+     "off_thread_machine_kstackptr": 328,
+     "off_thread_machine_rop_pid": 440,
+     "off_thread_machine_upcb": 264,
+     "off_thread_mutex_lck_mtx_data": 1056,
+     "off_thread_options": 192,
+     "off_thread_t_tro": 1008,
+     "off_thread_task_threads_next": 992
+    },
+    "a17": {
+     "off_task_task_exc_guard": 1540,
+     "off_thread_ast": 1044,
+     "off_thread_ctid": 1200,
+     "off_thread_mach_exc_info_code": 928,
+     "off_thread_mach_exc_info_exception_type": 924,
+     "off_thread_mach_exc_info_os_reason": 920,
+     "off_thread_machine_contextdata": 256,
+     "off_thread_machine_jop_pid": 448,
+     "off_thread_machine_kstackptr": 328,
+     "off_thread_machine_rop_pid": 440,
+     "off_thread_machine_upcb": 264,
+     "off_thread_mutex_lck_mtx_data": 1056,
+     "off_thread_options": 192,
+     "off_thread_t_tro": 1008,
+     "off_thread_task_threads_next": 992
+    },
+    "a18": {
+     "off_task_task_exc_guard": 1540,
+     "off_thread_ast": 1044,
+     "off_thread_ctid": 1200,
+     "off_thread_mach_exc_info_code": 928,
+     "off_thread_mach_exc_info_exception_type": 924,
+     "off_thread_mach_exc_info_os_reason": 920,
+     "off_thread_mutex_lck_mtx_data": 1056,
+     "off_thread_t_tro": 1008,
+     "off_thread_task_threads_next": 992
+    }
+   },
+   "source": "offsets.m iOS 26.0 block",
+   "state": "verified"
+  },
+  "ios26_6": {
+   "based_on": "ios26_0",
+   "delta": {
+    "off_task_task_exc_guard": 8,
+    "off_thread_ast": 8,
+    "off_thread_ctid": 48,
+    "off_thread_mutex_lck_mtx_data": 8,
+    "off_thread_options": 8,
+    "off_thread_t_tro": 8,
+    "off_thread_task_threads_next": 8
+   },
+   "source": "xnu-12377.121.6",
+   "state": "derived"
+  }
+ },
+ "schema": 2,
+ "versions": {
+  "26.0": {
+   "profile": "ios26_0",
+   "state": "verified",
+   "xnu": "12377.1.9"
+  },
+  "26.0.1": {
+   "nearest": "26.0",
+   "profile": "ios26_0",
+   "state": "inherited"
+  },
+  "26.1": {
+   "nearest": "26.0",
+   "profile": "ios26_0",
+   "state": "inherited"
+  },
+  "26.2": {
+   "nearest": "26.0",
+   "profile": "ios26_0",
+   "state": "inherited"
+  },
+  "26.2.1": {
+   "nearest": "26.0",
+   "profile": "ios26_0",
+   "state": "inherited"
+  },
+  "26.3": {
+   "nearest": "26.0",
+   "profile": "ios26_0",
+   "state": "inherited"
+  },
+  "26.3.1": {
+   "nearest": "26.0",
+   "profile": "ios26_0",
+   "state": "inherited"
+  },
+  "26.4": {
+   "nearest": "26.0",
+   "profile": "ios26_0",
+   "state": "inherited"
+  },
+  "26.4.1": {
+   "nearest": "26.0",
+   "profile": "ios26_0",
+   "state": "inherited"
+  },
+  "26.4.2": {
+   "nearest": "26.0",
+   "profile": "ios26_0",
+   "state": "inherited"
+  },
+  "26.5": {
+   "nearest": "26.0",
+   "profile": "ios26_0",
+   "state": "inherited"
+  },
+  "26.5.1": {
+   "nearest": "26.0",
+   "profile": "ios26_0",
+   "state": "inherited"
+  },
+  "26.5.2": {
+   "nearest": "26.0",
+   "profile": "ios26_0",
+   "state": "inherited"
+  },
+  "26.6": {
+   "profile": "ios26_6",
+   "state": "derived",
+   "xnu": "12377.121.6"
+  },
+  "26.6.1": {
+   "nearest": "26.6",
+   "profile": "ios26_6",
+   "state": "derived"
+  },
+  "26.6.2": {
+   "nearest": "26.6",
+   "profile": "ios26_6",
+   "state": "inherited"
+  },
+  "26.7": {
+   "nearest": "26.6",
+   "profile": "ios26_6",
+   "state": "inherited"
+  },
+  "26.7.1": {
+   "nearest": "26.6",
+   "profile": "ios26_6",
+   "state": "inherited"
+  },
+  "26.7.2": {
+   "nearest": "26.6",
+   "profile": "ios26_6",
+   "state": "inherited"
+  },
+  "26.7.3": {
+   "nearest": "26.6",
+   "profile": "ios26_6",
+   "state": "inherited"
+  },
+  "27.0": {
+   "nearest": "26.6",
+   "profile": "ios26_6",
+   "state": "unverified"
+  },
+  "27.0.1": {
+   "nearest": "26.6",
+   "profile": "ios26_6",
+   "state": "unverified"
+  },
+  "27.1": {
+   "nearest": "26.6",
+   "profile": "ios26_6",
+   "state": "unverified"
+  },
+  "27.2": {
+   "nearest": "26.6",
+   "profile": "ios26_6",
+   "state": "unverified"
+  },
+  "27.2.1": {
+   "nearest": "26.6",
+   "profile": "ios26_6",
+   "state": "unverified"
+  }
+ }
+}
