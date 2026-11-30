@@ -142,7 +142,20 @@
    "source": "offsets.m iOS 26.0 block",
    "state": "verified"
   },
-  "ios26_6": {
+  "ios26_4": {
+   "based_on": "ios26_0",
+   "delta": {
+    "off_thread_ast": 8,
+    "off_thread_ctid": 48,
+    "off_thread_mutex_lck_mtx_data": 8,
+    "off_thread_options": 8,
+    "off_thread_t_tro": 8,
+    "off_thread_task_threads_next": 8
+   },
+   "source": "xnu-12377.101.15",
+   "state": "derived"
+  },
+  "ios26_5": {
    "based_on": "ios26_0",
    "delta": {
     "off_task_task_exc_guard": 8,
@@ -160,129 +173,160 @@
  "schema": 2,
  "versions": {
   "26.0": {
+   "note": "device-verified baseline",
    "profile": "ios26_0",
    "state": "verified",
-   "xnu": "12377.1.9"
+   "xnu": "12377.2.8"
   },
   "26.0.1": {
-   "nearest": "26.0",
+   "note": "same layout family",
    "profile": "ios26_0",
-   "state": "inherited"
+   "state": "inherited",
+   "xnu": "12377.2.9"
   },
   "26.1": {
-   "nearest": "26.0",
+   "note": "same layout family",
    "profile": "ios26_0",
-   "state": "inherited"
+   "state": "inherited",
+   "xnu": "12377.42.6"
   },
   "26.2": {
-   "nearest": "26.0",
+   "note": "same layout family",
    "profile": "ios26_0",
-   "state": "inherited"
+   "state": "inherited",
+   "xnu": "12377.62.10"
   },
   "26.2.1": {
-   "nearest": "26.0",
+   "note": "same kernel as 26.2",
    "profile": "ios26_0",
-   "state": "inherited"
+   "state": "inherited",
+   "xnu": "12377.62.10"
   },
   "26.3": {
-   "nearest": "26.0",
+   "note": "same layout family",
    "profile": "ios26_0",
-   "state": "inherited"
+   "state": "inherited",
+   "xnu": "12377.82.2"
   },
   "26.3.1": {
-   "nearest": "26.0",
+   "note": "same kernel as 26.3",
    "profile": "ios26_0",
-   "state": "inherited"
+   "state": "inherited",
+   "xnu": "12377.82.2"
   },
   "26.4": {
-   "nearest": "26.0",
-   "profile": "ios26_0",
-   "state": "inherited"
+   "note": "xnu-12377.101.15 layout",
+   "profile": "ios26_4",
+   "state": "derived",
+   "xnu": "12377.102.10"
   },
   "26.4.1": {
-   "nearest": "26.0",
-   "profile": "ios26_0",
-   "state": "inherited"
+   "note": "xnu-12377.101.15 layout",
+   "profile": "ios26_4",
+   "state": "derived",
+   "xnu": "12377.102.10"
   },
   "26.4.2": {
-   "nearest": "26.0",
-   "profile": "ios26_0",
-   "state": "inherited"
+   "note": "xnu-12377.101.15 layout",
+   "profile": "ios26_4",
+   "state": "derived",
+   "xnu": "12377.102.10"
   },
   "26.5": {
-   "nearest": "26.0",
-   "profile": "ios26_0",
-   "state": "inherited"
+   "note": "xnu-12377.121.6 layout",
+   "profile": "ios26_5",
+   "state": "derived",
+   "xnu": "12377.122.4"
   },
   "26.5.1": {
-   "nearest": "26.0",
-   "profile": "ios26_0",
-   "state": "inherited"
+   "note": "xnu-12377.121.6 layout",
+   "profile": "ios26_5",
+   "state": "derived",
+   "xnu": "12377.122.4"
   },
   "26.5.2": {
-   "nearest": "26.0",
-   "profile": "ios26_0",
-   "state": "inherited"
+   "note": "xnu-12377.121.6 layout",
+   "profile": "ios26_5",
+   "state": "derived",
+   "xnu": "12377.122.8"
   },
   "26.6": {
-   "profile": "ios26_6",
-   "state": "derived",
-   "xnu": "12377.121.6"
+   "note": "no published xnu source",
+   "profile": "ios26_5",
+   "state": "inherited",
+   "xnu": "12377.162.13"
   },
   "26.6.1": {
-   "nearest": "26.6",
-   "profile": "ios26_6",
-   "state": "derived"
+   "note": "no published xnu source",
+   "profile": "ios26_5",
+   "state": "inherited",
+   "xnu": "12377.162.14"
   },
   "26.6.2": {
-   "nearest": "26.6",
-   "profile": "ios26_6",
-   "state": "inherited"
+   "note": "no published xnu source",
+   "profile": "ios26_5",
+   "state": "inherited",
+   "xnu": "12377.162.14"
   },
   "26.7": {
-   "nearest": "26.6",
-   "profile": "ios26_6",
-   "state": "inherited"
+   "note": "no published xnu source",
+   "profile": "ios26_5",
+   "state": "inherited",
+   "xnu": "12377.162.13"
   },
   "26.7.1": {
-   "nearest": "26.6",
-   "profile": "ios26_6",
-   "state": "inherited"
+   "note": "no published xnu source",
+   "profile": "ios26_5",
+   "state": "inherited",
+   "xnu": "12377.162.13"
   },
   "26.7.2": {
-   "nearest": "26.6",
-   "profile": "ios26_6",
-   "state": "inherited"
+   "note": "no published xnu source",
+   "profile": "ios26_5",
+   "state": "inherited",
+   "xnu": "12377.162.13"
   },
   "26.7.3": {
-   "nearest": "26.6",
-   "profile": "ios26_6",
-   "state": "inherited"
+   "note": "no published xnu source",
+   "profile": "ios26_5",
+   "state": "inherited",
+   "xnu": "12377.162.13"
   },
   "27.0": {
-   "nearest": "26.6",
-   "profile": "ios26_6",
-   "state": "unverified"
+   "note": "new xnu line, no source yet",
+   "profile": "ios26_5",
+   "state": "unverified",
+   "xnu": "13432.2.10"
   },
   "27.0.1": {
-   "nearest": "26.6",
-   "profile": "ios26_6",
-   "state": "unverified"
+   "note": "new xnu line, no source yet",
+   "profile": "ios26_5",
+   "state": "unverified",
+   "xnu": "13432.2.10"
   },
   "27.1": {
-   "nearest": "26.6",
-   "profile": "ios26_6",
-   "state": "unverified"
+   "note": "new xnu line, no source yet",
+   "profile": "ios26_5",
+   "state": "unverified",
+   "xnu": "13432.2.10"
   },
   "27.2": {
-   "nearest": "26.6",
-   "profile": "ios26_6",
-   "state": "unverified"
+   "note": "new xnu line, no source yet",
+   "profile": "ios26_5",
+   "state": "unverified",
+   "xnu": "13432.42.3"
   },
   "27.2.1": {
-   "nearest": "26.6",
-   "profile": "ios26_6",
-   "state": "unverified"
+   "note": "new xnu line, no source yet",
+   "profile": "ios26_5",
+   "state": "unverified",
+   "xnu": "13432.42.3"
+  },
+  "27.3": {
+   "note": "reserved: not released by Apple yet",
+   "profile": "ios26_5",
+   "state": "unverified",
+   "xnu": "13432.0"
   }
  }
 }

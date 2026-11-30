@@ -392,24 +392,56 @@ def cmd_seed(a):
 
 
 def cmd_assign(a):
-    """Explicit version -> profile assignment (runs after derive)."""
+    """Explicit version -> profile assignment, keyed by the *measured* xnu version.
+
+    Layout families (all measured from the real kernel binary of that build):
+      ios26_0  xnu 12377.2.8 .. 82.2    (26.0 .. 26.3.1)
+      ios26_4  xnu 12377.102.10         (26.4 .. 26.4.2)  thread/task fields +48/+8
+      ios26_5  xnu 12377.122.x .. 13432 (26.5 and newer)  plus task_exc_guard +8
+    """
     jp = os.path.join(a.root, JSON_REL)
     data = json.load(open(jp, encoding="utf-8"))
     v = data["versions"]
-    v["26.0"] = {"profile": "ios26_0", "xnu": "12377.1.9", "state": "verified"}
-    for x in ["26.0.1", "26.1", "26.2", "26.2.1", "26.3", "26.3.1", "26.4",
-              "26.4.1", "26.4.2", "26.5", "26.5.1", "26.5.2"]:
-        v[x] = {"profile": "ios26_0", "nearest": "26.0", "state": "inherited"}
-    v["26.6"] = {"profile": "ios26_6", "xnu": "12377.121.6", "state": "derived"}
-    v["26.6.1"] = {"profile": "ios26_6", "nearest": "26.6", "state": "derived"}
-    for x in ["26.6.2", "26.7", "26.7.1", "26.7.2", "26.7.3"]:
-        v[x] = {"profile": "ios26_6", "nearest": "26.6", "state": "inherited"}
-    for x in IOS27_VERSIONS:
-        v[x] = {"profile": "ios26_6", "nearest": "26.6", "state": "unverified"}
+
+    plan = [
+        # version, profile, real xnu, state, note
+        ("26.0", "ios26_0", "12377.2.8", "verified", "device-verified baseline"),
+        ("26.0.1", "ios26_0", "12377.2.9", "inherited", "same layout family"),
+        ("26.1", "ios26_0", "12377.42.6", "inherited", "same layout family"),
+        ("26.2", "ios26_0", "12377.62.10", "inherited", "same layout family"),
+        ("26.2.1", "ios26_0", "12377.62.10", "inherited", "same kernel as 26.2"),
+        ("26.3", "ios26_0", "12377.82.2", "inherited", "same layout family"),
+        ("26.3.1", "ios26_0", "12377.82.2", "inherited", "same kernel as 26.3"),
+        ("26.4", "ios26_4", "12377.102.10", "derived", "xnu-12377.101.15 layout"),
+        ("26.4.1", "ios26_4", "12377.102.10", "derived", "xnu-12377.101.15 layout"),
+        ("26.4.2", "ios26_4", "12377.102.10", "derived", "xnu-12377.101.15 layout"),
+        ("26.5", "ios26_5", "12377.122.4", "derived", "xnu-12377.121.6 layout"),
+        ("26.5.1", "ios26_5", "12377.122.4", "derived", "xnu-12377.121.6 layout"),
+        ("26.5.2", "ios26_5", "12377.122.8", "derived", "xnu-12377.121.6 layout"),
+        ("26.6", "ios26_5", "12377.162.13", "inherited", "no published xnu source"),
+        ("26.6.1", "ios26_5", "12377.162.14", "inherited", "no published xnu source"),
+        ("26.6.2", "ios26_5", "12377.162.14", "inherited", "no published xnu source"),
+        ("26.7", "ios26_5", "12377.162.13", "inherited", "no published xnu source"),
+        ("26.7.1", "ios26_5", "12377.162.13", "inherited", "no published xnu source"),
+        ("26.7.2", "ios26_5", "12377.162.13", "inherited", "no published xnu source"),
+        ("26.7.3", "ios26_5", "12377.162.13", "inherited", "no published xnu source"),
+        ("27.0", "ios26_5", "13432.2.10", "unverified", "new xnu line, no source yet"),
+        ("27.0.1", "ios26_5", "13432.2.10", "unverified", "new xnu line, no source yet"),
+        ("27.1", "ios26_5", "13432.2.10", "unverified", "new xnu line, no source yet"),
+        ("27.2", "ios26_5", "13432.42.3", "unverified", "new xnu line, no source yet"),
+        ("27.2.1", "ios26_5", "13432.42.3", "unverified", "new xnu line, no source yet"),
+        ("27.3", "ios26_5", "13432.0", "unverified", "reserved: not released by Apple yet"),
+    ]
+    v.clear()
+    for ver, prof, xnu, state, note in plan:
+        if prof not in data["profiles"]:
+            raise SystemExit("assign: profile %s missing (run derive first)" % prof)
+        v[ver] = {"profile": prof, "xnu": xnu, "state": state, "note": note}
     write(jp, json.dumps(data, indent=1, sort_keys=True))
-    print("assign: %d versions (26.x=%d, 27.x=%d)" % (
-        len(v), len([k for k in v if k.startswith("26.")]),
-        len([k for k in v if k.startswith("27.")])))
+    n26 = len([k for k in v if k.startswith("26.")])
+    n27 = len([k for k in v if k.startswith("27.")])
+    print("assign: %d versions (26.x=%d, 27.x=%d), profiles=%s"
+          % (len(v), n26, n27, sorted(data["profiles"])))
 
 
 def cmd_sql(a):
