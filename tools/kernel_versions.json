@@ -1,0 +1,227 @@
+{
+ "26.0": {
+  "version": "26.0",
+  "device": "iPhone17,1",
+  "build": "23A341",
+  "entry": "kernelcache.release.iphone17",
+  "kc_bytes": 73318400,
+  "darwin": "Darwin Kernel Version 25.0.0: Tue Aug 26 20:30:59 PDT 2025; root:xnu-12377.2.8~1/RELEASE_ARM64_T8140",
+  "xnu_real": "12377.2.8"
+ },
+ "26.0.1": {
+  "version": "26.0.1",
+  "device": "iPhone17,1",
+  "build": "23A355",
+  "entry": "kernelcache.release.iphone17",
+  "kc_bytes": 73318400,
+  "darwin": "Darwin Kernel Version 25.0.0: Thu Sep 25 15:05:36 PDT 2025; root:xnu-12377.2.9~1/RELEASE_ARM64_T8140",
+  "xnu_real": "12377.2.9"
+ },
+ "26.1": {
+  "version": "26.1",
+  "device": "iPhone17,1",
+  "build": "23B85",
+  "entry": "kernelcache.release.iphone17",
+  "kc_bytes": 74104832,
+  "darwin": "Darwin Kernel Version 25.1.0: Thu Oct 23 11:13:06 PDT 2025; root:xnu-12377.42.6~55/RELEASE_ARM64_T8140",
+  "xnu_real": "12377.42.6"
+ },
+ "26.2": {
+  "version": "26.2",
+  "device": "iPhone17,1",
+  "build": "23C55",
+  "entry": "kernelcache.release.iphone17",
+  "kc_bytes": 74170368,
+  "darwin": "Darwin Kernel Version 25.2.0: Tue Nov 18 21:10:58 PST 2025; root:xnu-12377.62.10~1/RELEASE_ARM64_T8140",
+  "xnu_real": "12377.62.10"
+ },
+ "26.2.1": {
+  "version": "26.2.1",
+  "device": "iPhone17,1",
+  "build": "23C71",
+  "entry": "kernelcache.release.iphone17",
+  "kc_bytes": 74170368,
+  "darwin": "Darwin Kernel Version 25.2.0: Fri Jan  9 18:28:06 PST 2026; root:xnu-12377.62.10~267/RELEASE_ARM64_T8140",
+  "xnu_real": "12377.62.10"
+ },
+ "26.3": {
+  "version": "26.3",
+  "device": "iPhone17,1",
+  "build": "23D127",
+  "entry": "kernelcache.release.iphone17",
+  "kc_bytes": 74514432,
+  "darwin": "Darwin Kernel Version 25.3.0: Mon Jan 26 21:00:04 PST 2026; root:xnu-12377.82.2~2/RELEASE_ARM64_T8140",
+  "xnu_real": "12377.82.2"
+ },
+ "26.3.1": {
+  "version": "26.3.1",
+  "device": "iPhone17,1",
+  "build": "23D8133",
+  "entry": "kernelcache.release.iphone17",
+  "kc_bytes": 74579968,
+  "darwin": "Darwin Kernel Version 25.3.0: Wed Feb  4 23:05:02 PST 2026; root:xnu-12377.82.2~13/RELEASE_ARM64_T8140",
+  "xnu_real": "12377.82.2"
+ },
+ "26.4": {
+  "version": "26.4",
+  "device": "iPhone17,1",
+  "build": "23E246",
+  "entry": "kernelcache.release.iphone17",
+  "kc_bytes": 72499200,
+  "darwin": "Darwin Kernel Version 25.4.0: Fri Mar  6 00:02:11 PST 2026; root:xnu-12377.102.10~3/RELEASE_ARM64_T8140",
+  "xnu_real": "12377.102.10"
+ },
+ "26.4.1": {
+  "version": "26.4.1",
+  "device": "iPhone17,1",
+  "build": "23E254",
+  "entry": "kernelcache.release.iphone17",
+  "kc_bytes": 72499200,
+  "darwin": "Darwin Kernel Version 25.4.0: Fri Mar  6 00:02:11 PST 2026; root:xnu-12377.102.10~3/RELEASE_ARM64_T8140",
+  "xnu_real": "12377.102.10"
+ },
+ "26.4.2": {
+  "version": "26.4.2",
+  "device": "iPhone17,1",
+  "build": "23E261",
+  "entry": "kernelcache.release.iphone17",
+  "kc_bytes": 72499200,
+  "darwin": "Darwin Kernel Version 25.4.0: Fri Mar  6 00:02:11 PST 2026; root:xnu-12377.102.10~3/RELEASE_ARM64_T8140",
+  "xnu_real": "12377.102.10"
+ },
+ "26.5": {
+  "version": "26.5",
+  "device": "iPhone17,1",
+  "build": "23F77",
+  "entry": "kernelcache.release.iphone17",
+  "kc_bytes": 72531968,
+  "darwin": "Darwin Kernel Version 25.5.0: Thu Apr 23 20:39:55 PDT 2026; root:xnu-12377.122.4~1/RELEASE_ARM64_T8140",
+  "xnu_real": "12377.122.4"
+ },
+ "26.5.1": {
+  "version": "26.5.1",
+  "device": "iPhone18,1",
+  "build": "23F81",
+  "entry": "kernelcache.release.v53",
+  "kc_bytes": 72646656,
+  "darwin": "Darwin Kernel Version 25.5.0: Thu Apr 23 20:42:24 PDT 2026; root:xnu-12377.122.4~1/RELEASE_ARM64_T8150",
+  "xnu_real": "12377.122.4"
+ },
+ "26.5.2": {
+  "version": "26.5.2",
+  "device": "iPhone17,1",
+  "build": "23F84",
+  "entry": "kernelcache.release.iphone17",
+  "kc_bytes": 72531968,
+  "darwin": "Darwin Kernel Version 25.5.0: Tue Jun  9 22:22:54 PDT 2026; root:xnu-12377.122.8~1/RELEASE_ARM64_T8140",
+  "xnu_real": "12377.122.8"
+ },
+ "26.6": {
+  "version": "26.6",
+  "device": "iPhone17,1",
+  "build": "23G71",
+  "entry": "kernelcache.release.iphone17",
+  "kc_bytes": 72581120,
+  "darwin": "Darwin Kernel Version 25.6.0: Sat Jul 11 15:46:45 PDT 2026; root:xnu-12377.162.13~2/RELEASE_ARM64_T8140",
+  "xnu_real": "12377.162.13"
+ },
+ "26.6.1": {
+  "version": "26.6.1",
+  "device": "iPhone17,1",
+  "build": "23G83",
+  "entry": "kernelcache.release.iphone17",
+  "kc_bytes": 72581120,
+  "darwin": "Darwin Kernel Version 25.6.0: Thu Jul 30 12:43:43 PDT 2026; root:xnu-12377.162.14~4/RELEASE_ARM64_T8140",
+  "xnu_real": "12377.162.14"
+ },
+ "26.6.2": {
+  "version": "26.6.2",
+  "device": "iPhone17,1",
+  "build": "23G90",
+  "entry": "kernelcache.release.iphone17",
+  "kc_bytes": 72581120,
+  "darwin": "Darwin Kernel Version 25.6.0: Thu Jul 30 12:43:43 PDT 2026; root:xnu-12377.162.14~4/RELEASE_ARM64_T8140",
+  "xnu_real": "12377.162.14"
+ },
+ "26.7": {
+  "version": "26.7",
+  "device": "iPad11,1",
+  "build": "23H24",
+  "entry": "kernelcache.release.ipad11",
+  "kc_bytes": 60801024,
+  "darwin": "Darwin Kernel Version 25.6.0: Tue Aug 18 18:48:37 PDT 2026; root:xnu-12377.162.13.700.38~2/RELEASE_ARM64_T8020",
+  "xnu_real": "12377.162.13"
+ },
+ "26.7.1": {
+  "version": "26.7.1",
+  "device": "iPad11,1",
+  "build": "23H30",
+  "entry": "kernelcache.release.ipad11",
+  "kc_bytes": 60801024,
+  "darwin": "Darwin Kernel Version 25.6.0: Tue Aug 18 18:48:37 PDT 2026; root:xnu-12377.162.13.700.38~2/RELEASE_ARM64_T8020",
+  "xnu_real": "12377.162.13"
+ },
+ "26.7.2": {
+  "version": "26.7.2",
+  "device": "iPad11,1",
+  "build": "23H128",
+  "entry": "kernelcache.release.ipad11",
+  "kc_bytes": 60833792,
+  "darwin": "Darwin Kernel Version 25.6.0: Thu Oct  8 22:45:28 PDT 2026; root:xnu-12377.162.13.701.45~1/RELEASE_ARM64_T8020",
+  "xnu_real": "12377.162.13"
+ },
+ "26.7.3": {
+  "version": "26.7.3",
+  "device": "iPad11,1",
+  "build": "23H131",
+  "entry": "kernelcache.release.ipad11",
+  "kc_bytes": 60833792,
+  "darwin": "Darwin Kernel Version 25.6.0: Thu Oct  8 22:45:28 PDT 2026; root:xnu-12377.162.13.701.45~1/RELEASE_ARM64_T8020",
+  "xnu_real": "12377.162.13"
+ },
+ "27.0": {
+  "version": "27.0",
+  "device": "iPhone17,1",
+  "build": "24A437",
+  "entry": "kernelcache.release.iphone17",
+  "kc_bytes": 77987840,
+  "darwin": "Darwin Kernel Version 27.0.0: Thu Aug 13 21:39:16 PDT 2026; root:xnu-13432.2.10~2/RELEASE_ARM64_T8140",
+  "xnu_real": "13432.2.10"
+ },
+ "27.0.1": {
+  "version": "27.0.1",
+  "device": "iPhone17,1",
+  "build": "24A446",
+  "entry": "kernelcache.release.iphone17",
+  "kc_bytes": 77987840,
+  "darwin": "Darwin Kernel Version 27.0.0: Thu Aug 13 21:39:16 PDT 2026; root:xnu-13432.2.10~2/RELEASE_ARM64_T8140",
+  "xnu_real": "13432.2.10"
+ },
+ "27.1": {
+  "version": "27.1",
+  "device": "iPhone19,4",
+  "build": "24A94425",
+  "entry": "kernelcache.release.v6x-pandia",
+  "kc_bytes": 78331904,
+  "darwin": "Darwin Kernel Version 27.1.0: Thu Sep 10 22:20:52 PDT 2026; root:xnu-13432.2.10~176/RELEASE_ARM64_T8160",
+  "xnu_real": "13432.2.10"
+ },
+ "27.2": {
+  "version": "27.2",
+  "device": "iPhone17,1",
+  "build": "24B119",
+  "entry": "kernelcache.release.iphone17",
+  "kc_bytes": 78315520,
+  "darwin": "Darwin Kernel Version 27.2.0: Tue Oct 13 21:27:45 PDT 2026; root:xnu-13432.42.3~28/RELEASE_ARM64_T8140",
+  "xnu_real": "13432.42.3"
+ },
+ "27.2.1": {
+  "version": "27.2.1",
+  "device": "iPhone17,1",
+  "build": "24B156",
+  "entry": "kernelcache.release.iphone17",
+  "kc_bytes": 78315520,
+  "darwin": "Darwin Kernel Version 27.2.0: Tue Oct 13 21:27:45 PDT 2026; root:xnu-13432.42.3~28/RELEASE_ARM64_T8140",
+  "xnu_real": "13432.42.3"
+ }
+}
