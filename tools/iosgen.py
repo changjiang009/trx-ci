@@ -320,6 +320,14 @@ static bool ios_off_version_supported(void) {
             return true;
         }
     }
+    /* An unlisted point release of a supported major (27.1.1, 26.7.4, ...) still
+     * runs: ios_off_apply_current() picks the newest entry of that major and logs
+     * "[fallback]", so a fresh patch release is diagnosable instead of blocked. */
+    for (size_t i = 0; i < sizeof(kIosOffTable) / sizeof(kIosOffTable[0]); i++) {
+        if (kIosOffTable[i].major == M) {
+            return true;
+        }
+    }
     return false;
 }
 

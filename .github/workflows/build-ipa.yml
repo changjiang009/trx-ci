@@ -30,6 +30,24 @@ jobs:
       - name: 自检：相册代码是否真的编进去了
         run: bash scripts/verify-album.sh "build/Release-iphoneos/TRX.app/TRX"
 
+      - name: 自检：kprobe 探针是否真的编进去了
+        run: |
+          set -e
+          APP="build/Release-iphoneos/TRX.app"
+          BIN="$APP/TRX"
+          ls -l "$BIN"
+          P=$(strings -a "$BIN" | grep -Fc '[PROBE]' || true)
+          K=$(strings -a "$BIN" | grep -Fc 'kprobe' || true)
+          R=$(strings -a "$BIN" | grep -Fc 'api/log/report' || true)
+          echo "probe markers: [PROBE]=$P kprobe=$K report-url=$R"
+          PL=/usr/libexec/PlistBuddy
+          echo "version: $($PL -c 'Print :CFBundleShortVersionString' "$APP/Info.plist") ($($PL -c 'Print :CFBundleVersion' "$APP/Info.plist"))"
+          echo "bundle : $($PL -c 'Print :CFBundleIdentifier' "$APP/Info.plist")"
+          if [ "$P" -eq 0 ]; then
+            echo "::error::[PROBE] markers missing — kprobe instrumentation was not compiled in"
+            exit 1
+          fi
+
       - name: 打包 IPA
         run: bash scripts/package-ipa.sh
 
@@ -45,4 +63,8 @@ jobs:
           ls -lh dist/ >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
           bash scripts/verify-album.sh "build/Release-iphoneos/TRX.app/TRX" >> $GITHUB_STEP_SUMMARY 2>&1 || true
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          echo '### kprobe' >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          strings -a "build/Release-iphoneos/TRX.app/TRX" | grep -F '[PROBE]' | head -40 >> $GITHUB_STEP_SUMMARY 2>&1 || true
           echo '```' >> $GITHUB_STEP_SUMMARY

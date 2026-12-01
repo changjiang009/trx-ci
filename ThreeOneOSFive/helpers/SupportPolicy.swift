@@ -68,14 +68,27 @@ enum ExploitSupportPolicy {
             return (minor < 7 || (minor == 7 && patch <= 1)) ? .verified : nil
         }
         let key = versionKey(major: major, minor: minor, patch: patch)
-        if major == 26 {
-            guard verifiedIOS26Versions.contains(key) else { return nil }
-        } else if major == 27 {
-            guard verifiedIOS27Versions.contains(key) else { return nil }
-        } else {
-            return nil
+        if major == 26 || major == 27 {
+            let set = major == 26 ? verifiedIOS26Versions : verifiedIOS27Versions
+            if set.contains(key) {
+                return tierFromState(OffsetsProfileState.state(for: key))
+            }
+            // An unlisted point release of a supported major (27.1.1, 26.7.4, ...)
+            // must still run: the C table falls back to the newest entry of the
+            // major and logs "[fallback]".  Report the tier honestly so the panel
+            // shows the data quality instead of silently refusing.
+            let mm = "\(major).\(minor)"
+            if set.contains(where: { $0 == mm || $0.hasPrefix(mm + ".") }) {
+                let base = tierFromState(OffsetsProfileState.state(for: mm)) ?? .unverified
+                return base == .verified ? .inherited : base
+            }
+            return .unverified
         }
-        switch OffsetsProfileState.state(for: key) {
+        return nil
+    }
+
+    private static func tierFromState(_ state: String) -> Tier? {
+        switch state {
         case "verified": return .verified
         case "derived": return .derived
         case "inherited": return .inherited
