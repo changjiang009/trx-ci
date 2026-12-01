@@ -328,6 +328,11 @@ static bool ios_off_version_supported(void) {
             return true;
         }
     }
+    /* 26 and newer never hard-stop: a major we have no table for (28.x, 29.x, ...)
+     * reuses the newest table and says so with "[fallback-major]". */
+    if (M >= 26) {
+        return true;
+    }
     return false;
 }
 
@@ -337,9 +342,15 @@ static bool ios_off_version_supported(void) {
 static void ios_off_apply_current(void) {
     int M, m, p;
     ios_off_version_tuple(&M, &m, &p);
-    const ios_off_entry *hit = NULL, *fallback = NULL;
+    const ios_off_entry *hit = NULL, *fallback = NULL, *global = NULL;
     for (size_t i = 0; i < sizeof(kIosOffTable) / sizeof(kIosOffTable[0]); i++) {
         const ios_off_entry *e = &kIosOffTable[i];
+        if (!global || e->major > global->major ||
+            (e->major == global->major &&
+             (e->minor > global->minor ||
+              (e->minor == global->minor && e->patch > global->patch)))) {
+            global = e;
+        }
         if (e->major != M) {
             continue;
         }
@@ -352,12 +363,12 @@ static void ios_off_apply_current(void) {
             fallback = e;
         }
     }
-    const ios_off_entry *use = hit ? hit : fallback;
+    const ios_off_entry *use = hit ? hit : (fallback ? fallback : global);
     if (!use) {
         return;
     }
     printf("[offsets] iOS %d.%d.%d -> profile %s (%s)%s\\n", M, m, p, use->label,
-           use->state, hit ? "" : " [fallback]");
+           use->state, hit ? "" : (fallback ? " [fallback]" : " [fallback-major]"));
     use->apply();
 }
 """)
@@ -367,7 +378,7 @@ static void ios_off_apply_current(void) {
 IOS26_VERSIONS = ["26.0", "26.0.1", "26.1", "26.2", "26.2.1", "26.3", "26.3.1",
                   "26.4", "26.4.1", "26.4.2", "26.5", "26.5.1", "26.5.2", "26.6",
                   "26.6.1", "26.6.2", "26.7", "26.7.1", "26.7.2", "26.7.3"]
-IOS27_VERSIONS = ["27.0", "27.0.1", "27.1", "27.2", "27.2.1"]
+IOS27_VERSIONS = ["27.0", "27.0.1", "27.1", "27.2", "27.2.1", "27.3"]
 
 
 def _vkey(v):

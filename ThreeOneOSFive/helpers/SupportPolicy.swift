@@ -68,15 +68,17 @@ enum ExploitSupportPolicy {
             return (minor < 7 || (minor == 7 && patch <= 1)) ? .verified : nil
         }
         let key = versionKey(major: major, minor: minor, patch: patch)
-        if major == 26 || major == 27 {
-            let set = major == 26 ? verifiedIOS26Versions : verifiedIOS27Versions
+        if major >= 26 {
+            // 26 and newer is always allowed.  An exact entry uses its recorded
+            // data quality, an unlisted point release of a known minor inherits
+            // that minor's tier, and a future major (28.x, 29.x, ...) reports
+            // .unverified but still runs: the C table falls back to the newest
+            // profile it has and logs "[fallback]" / "[fallback-major]".
+            let set: Set<String> = major == 26 ? verifiedIOS26Versions
+                                 : (major == 27 ? verifiedIOS27Versions : [])
             if set.contains(key) {
                 return tierFromState(OffsetsProfileState.state(for: key))
             }
-            // An unlisted point release of a supported major (27.1.1, 26.7.4, ...)
-            // must still run: the C table falls back to the newest entry of the
-            // major and logs "[fallback]".  Report the tier honestly so the panel
-            // shows the data quality instead of silently refusing.
             let mm = "\(major).\(minor)"
             if set.contains(where: { $0 == mm || $0.hasPrefix(mm + ".") }) {
                 let base = tierFromState(OffsetsProfileState.state(for: mm)) ?? .unverified
