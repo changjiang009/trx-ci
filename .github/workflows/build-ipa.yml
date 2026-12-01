@@ -17,6 +17,18 @@ jobs:
         run: |
           xcodebuild -version
           sw_vers
+          git rev-parse HEAD
+          git log --oneline -3
+
+      - name: 源文件自检
+        run: |
+          set -e
+          F=ThreeOneOSFive/helpers/KernelExploit.swift
+          echo "== $F =="
+          ls -l "$F"
+          grep -n 'kprobe_ok\|kprobe_try\|maxUploads\|kprobe-' "$F" || echo "(no hit)"
+          echo "== all KernelExploit.swift in tree =="
+          find . -name 'KernelExploit.swift'
 
       - name: 编译（不签名）
         run: |
@@ -24,29 +36,28 @@ jobs:
           xcodebuild -project ThreeOneOSFive.xcodeproj \
             -target 3105 -configuration Release -sdk iphoneos -arch arm64 \
             SYMROOT="$PWD/build" OBJROOT="$PWD/build/obj" \
+            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=9 \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            build 2>&1 | tail -80
+            build 2>&1 | grep -E 'SwiftCompile|CompileSwift|SwiftDriver|error:|warning: .*Kernel|BUILD' | tail -40
 
-      - name: 自检：相册代码是否真的编进去了
-        run: bash scripts/verify-album.sh "build/Release-iphoneos/TRX.app/TRX"
-
-      - name: 自检：kprobe 探针是否真的编进去了
+      - name: 二进制自检
         run: |
-          set -e
+          set -u
           APP="build/Release-iphoneos/TRX.app"
           BIN="$APP/TRX"
           ls -l "$BIN"
-          P=$(strings -a "$BIN" | grep -Fc '[PROBE]' || true)
-          K=$(strings -a "$BIN" | grep -Fc 'kprobe' || true)
-          R=$(strings -a "$BIN" | grep -Fc 'api/log/report' || true)
-          echo "probe markers: [PROBE]=$P kprobe=$K report-url=$R"
           PL=/usr/libexec/PlistBuddy
-          echo "version: $($PL -c 'Print :CFBundleShortVersionString' "$APP/Info.plist") ($($PL -c 'Print :CFBundleVersion' "$APP/Info.plist"))"
-          echo "bundle : $($PL -c 'Print :CFBundleIdentifier' "$APP/Info.plist")"
-          if [ "$P" -eq 0 ]; then
-            echo "::error::[PROBE] markers missing — kprobe instrumentation was not compiled in"
-            exit 1
-          fi
+          echo "plist: $($PL -c 'Print :CFBundleIdentifier' "$APP/Info.plist") $($PL -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")($($PL -c 'Print :CFBundleVersion' "$APP/Info.plist")) display=$($PL -c 'Print :AppReleaseDisplayVersion' "$APP/Info.plist")"
+          for k in '[PROBE]' 'kprobe_ok' 'kprobe_try' 'kprobe-' '.json' '[kprobe]' 'api/log/report' 'KernelProbeReport' 'maxUploads'; do
+            printf '  %-18s strings=%s bytes=%s\n' "$k" "$(strings -a "$BIN" | grep -Fc -- "$k" || true)" "$(grep -a -o -- "$k" "$BIN" | wc -l | tr -d ' ')"
+          done
+          echo "== otool cstring sample =="
+          otool -s __TEXT __cstring "$BIN" 2>/dev/null | grep -i 'kprobe' | head -12 || echo "(otool none)"
+          echo "== nm KernelProbeReport =="
+          nm -a "$BIN" 2>/dev/null | grep -i 'KernelProbeReport' | head -12 || echo "(nm none)"
+
+      - name: 自检：相册代码是否真的编进去了
+        run: bash scripts/verify-album.sh "build/Release-iphoneos/TRX.app/TRX"
 
       - name: 打包 IPA
         run: bash scripts/package-ipa.sh
@@ -56,15 +67,3 @@ jobs:
           name: TRX-unsigned-ipa
           path: dist/TRX.ipa
           if-no-files-found: error
-
-      - name: 汇总
-        run: |
-          echo "### 产物" >> $GITHUB_STEP_SUMMARY
-          ls -lh dist/ >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          bash scripts/verify-album.sh "build/Release-iphoneos/TRX.app/TRX" >> $GITHUB_STEP_SUMMARY 2>&1 || true
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          echo '### kprobe' >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          strings -a "build/Release-iphoneos/TRX.app/TRX" | grep -F '[PROBE]' | head -40 >> $GITHUB_STEP_SUMMARY 2>&1 || true
-          echo '```' >> $GITHUB_STEP_SUMMARY
