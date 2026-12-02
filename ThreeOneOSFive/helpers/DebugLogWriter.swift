@@ -29,14 +29,19 @@ final class DebugLogWriter {
         queue.async { [self] in
             let line = formatter.string(from: Date()) + " " + msg + "\n"
             let url = URL(fileURLWithPath: logPath)
-            if let handle = FileHandle(forWritingAtPath: url.path) {
-                handle.seekToEndOfFile()
-                if let d = line.data(using: .utf8) {
+            // Flush every line to disk. Without this the bytes sit in the
+            // FileHandle buffer, the process is killed by the exploit, and the
+            // file keeps its allocated size (4 KB) while reading back empty -
+            // exactly the "log2 is 4 KB but blank" symptom.
+            if let d = line.data(using: .utf8) {
+                if let handle = FileHandle(forWritingAtPath: url.path) {
+                    handle.seekToEndOfFile()
                     handle.write(d)
+                    try? handle.synchronize()
+                    try? handle.close()
+                } else {
+                    try? d.write(to: url, options: .atomic)
                 }
-                try? handle.close()
-            } else {
-                try? line.data(using: .utf8)?.write(to: url)
             }
         }
     }
