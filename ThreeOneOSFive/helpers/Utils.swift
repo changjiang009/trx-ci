@@ -750,13 +750,23 @@ enum ProtocolAPI {
                 let value = row["value"].map { "\($0)" } ?? ""
                 if !value.isEmpty { byName[name] = value }
             }
+            // The C side applies each `k=v` in order and the LAST write to a
+            // key wins, so rows must be appended lowest-priority-first:
+            // "all", then "27", then "27.0", then "27.0.1".  Appending them in
+            // koffVersionKeys() order would let a broad row overwrite a narrow
+            // one, which silently discarded hand-tuned point-release values.
             var parts: [String] = []
             if let all = byName["all"] { parts.append(all) }
-            for key in versionKeys {
-                if let value = byName[key] { parts.append(value) }
+            var matched: [String] = all.isEmpty ? [] : ["all"]
+            for key in versionKeys.reversed() {
+                if let value = byName[key] {
+                    parts.append(value)
+                    matched.append(key)
+                }
             }
             let joined = parts.joined(separator: ";")
             log("koff: rows=\(rows.count) want=\(versionKeys.joined(separator: ",")) "
+                + "used=\(matched.isEmpty ? "(none)" : matched.joined(separator: ",")) "
                 + "spec=\(joined.isEmpty ? "(none)" : String(joined.prefix(160)))")
             spec = joined.isEmpty ? nil : joined
         }.resume()
