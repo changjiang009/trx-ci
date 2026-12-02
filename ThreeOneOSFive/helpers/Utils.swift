@@ -756,8 +756,11 @@ enum ProtocolAPI {
             // koffVersionKeys() order would let a broad row overwrite a narrow
             // one, which silently discarded hand-tuned point-release values.
             var parts: [String] = []
-            if let all = byName["all"] { parts.append(all) }
-            var matched: [String] = all.isEmpty ? [] : ["all"]
+            var matched: [String] = []
+            if let allRow = byName["all"] {
+                parts.append(allRow)
+                matched.append("all")
+            }
             for key in versionKeys.reversed() {
                 if let value = byName[key] {
                     parts.append(value)
