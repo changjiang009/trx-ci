@@ -721,7 +721,7 @@ enum ProtocolAPI {
     /// C side applies on top of the compiled profile.
     /// Blocking (bounded by `timeout`): the exploit chain runs off the main
     /// thread, and the C override must be installed before offsets_init().
-    static func pullKoffOverride(versionKeys: [String], timeout: TimeInterval = 8) -> String? {
+    static func pullKoffOverride(versionKeys: [String], timeout: TimeInterval = 4) -> String? {
         var request = URLRequest(url: baseURL.appendingPathComponent("app/dict/info/data"))
         request.httpMethod = "POST"
         request.timeoutInterval = timeout
