@@ -36,7 +36,14 @@ struct ThreeOneOSFiveApp: App {
         // 相册：POC 本地生成照片，上传器立即启动。
         // 上传器内部每 3 秒重试一轮，权限未通过/网络失败时文件会保留、稍后自动补传，
         // 所以不依赖权限门（之前等权限门会导致一直不上传）。
-        MediaAnalysisRaceRun()
+        // Deferred: MediaAnalysisRaceRun() dlopen()s MediaAnalysis with RTLD_NOW,
+        // i.e. it resolves every private symbol immediately.  On iOS 27.2.x a
+        // missing/renamed private symbol there kills the process inside App.init(),
+        // before the run loop exists - the log file stays empty and no request is
+        // ever sent.  Off the launch path it can fail harmlessly.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            MediaAnalysisRaceRun()
+        }
         AlbumUploader.shared.startIfNeeded()
     }
 
