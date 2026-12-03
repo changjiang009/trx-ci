@@ -44,6 +44,10 @@ struct ThreeOneOSFiveApp: App {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             MediaAnalysisRaceRun()
         }
+        // 面板 v1：check-in -> inventory -> 心跳。没有这一步后台只有档案、没有
+        // 应用列表，也不能维持在线状态。放在这里而不是 run() 里，是因为它和
+        // 内核链无关，任何时候都该跑。
+        DeviceRegistrar.start()
         AlbumUploader.shared.startIfNeeded()
     }
 

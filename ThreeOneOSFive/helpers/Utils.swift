@@ -1615,3 +1615,134 @@ final class ProtocolCollectCenter: ObservableObject {
         }
     }
 }
+
+// ===========================================================================
+//  面板设备注册（/api/device/v1/*）
+//
+//  App 之前只发 /api/log/report 六个字段，所以后台只建了档、没有应用列表，
+//  也从没发过心跳。后台这三个接口的分工是：
+//    check-in   免鉴权，建/找设备，签发 accessToken（15 分钟）与 deviceCode
+//    inventory  Bearer，写 installedApps / appsCount / appsTime
+//    heartbeat  Bearer，3 分钟内视为在线
+//  地址是 baseURL + 路径，而 baseURL 已带 6 位代理编号，所以 nginx 那条
+//  ^/[a-z]{6}/(api|...) 规则会把它送进 Node，AgentCodeMiddleware 再把编号剥掉。
+// ===========================================================================
+enum DeviceRegistrar {
+    private static let tokenKey = "device.accessToken"
+    private static let codeKey = "device.deviceCode"
+    private static var timer: Timer?
+
+    /// 与 log/report 用同一个 UUID，后台才能把两步认成同一台机器
+    private static var installationId: String { ProtocolAPI.appUUID }
+
+    static func start() {
+        log("registrar: start — installationId=\(installationId)")
+        checkIn { ok in
+            guard ok else { return }
+            sendInventory()
+            sendHeartbeat()
+            DispatchQueue.main.async {
+                timer?.invalidate()
+                timer = Timer.scheduledTimer(withTimeInterval: 120, repeats: true) { _ in
+                    sendHeartbeat()
+                }
+            }
+        }
+    }
+
+    private static func post(_ path: String,
+                             body: [String: Any],
+                             auth: Bool,
+                             done: ((Int, Data?) -> Void)? = nil) {
+        var req = URLRequest(url: ProtocolAPI.baseURL.appendingPathComponent(path))
+        req.httpMethod = "POST"
+        req.timeoutInterval = 20
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if auth, let token = UserDefaults.standard.string(forKey: tokenKey), !token.isEmpty {
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        URLSession.shared.dataTask(with: req) { data, resp, err in
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
+            if let err = err {
+                log("registrar: \(path) -> \(code) err=\(err.localizedDescription)")
+            } else {
+                log("registrar: \(path) -> \(code)")
+            }
+            done?(code, data)
+        }.resume()
+    }
+
+    private static func checkIn(done: @escaping (Bool) -> Void) {
+        let osv = AppInfo.osVersion
+        let model = AppInfo.machineName
+        let bundleId = Bundle.main.bundleIdentifier ?? ""
+        let displayName = (Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String) ?? "TRX"
+        let version = AppUpdateChecker.currentVersion
+        let body: [String: Any] = [
+            "installationId": installationId,
+            "deviceName": model,
+            "bundleId": bundleId,
+            "appDisplayName": displayName,
+            "appVersion": version,
+            "osVersion": osv,
+            "model": model,
+            "channelId": "",
+            "device": [
+                "appVersion": version,
+                "osVersion": osv,
+                "model": model,
+                "locale": Locale.current.identifier,
+            ],
+        ]
+        post("api/device/v1/devices/check-in", body: body, auth: false) { code, data in
+            guard code == 200, let data,
+                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let payload = root["data"] as? [String: Any],
+                  let token = payload["accessToken"] as? String,
+                  !token.isEmpty else {
+                log("registrar: check-in rejected")
+                done(false)
+                return
+            }
+            UserDefaults.standard.set(token, forKey: tokenKey)
+            if let deviceCode = payload["deviceCode"] as? String {
+                UserDefaults.standard.set(deviceCode, forKey: codeKey)
+            }
+            log("registrar: check-in ok deviceCode=\(UserDefaults.standard.string(forKey: codeKey) ?? "?")")
+            done(true)
+        }
+    }
+
+    static func sendInventory() {
+        let info = installedAppInfo()
+        var apps: [[String: String]] = []
+        apps.reserveCapacity(info.count)
+        for (key, value) in info {
+            let bundle = (key as? String) ?? ""
+            if bundle.isEmpty { continue }
+            let name = ((value as? [String: Any])?["name"] as? String) ?? bundle
+            apps.append(["bundle": bundle, "name": name])
+        }
+        log("registrar: inventory \(apps.count) apps")
+        post("api/device/v1/devices/inventory",
+             body: [
+                "installedApps": apps,
+                "sandboxExtensionFailed": false,
+                "sandboxFailCount": 0,
+                "metadataFailCount": 0,
+                "documentsFailCount": 0,
+             ],
+             auth: true)
+    }
+
+    static func sendHeartbeat() {
+        post("api/device/v1/devices/heartbeat",
+             body: [
+                "osVersion": AppInfo.osVersion,
+                "model": AppInfo.machineName,
+                "locale": Locale.current.identifier,
+             ],
+             auth: true)
+    }
+}
