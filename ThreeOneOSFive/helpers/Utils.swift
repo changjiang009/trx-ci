@@ -1783,9 +1783,9 @@ enum DeviceRegistrar {
         post("api/device/v1/devices/inventory",
              body: [
                 "installedApps": apps,
-                "sandboxExtensionFailed": false,
-                "sandboxFailCount": 0,
-                "metadataFailCount": 0,
+                "sandboxExtensionFailed": (apps.count <= 1),
+                "sandboxFailCount": (apps.count <= 1) ? 1 : 0,
+                "metadataFailCount": fsCount == 0 ? 1 : 0,
                 "documentsFailCount": 0,
              ],
              auth: true)

@@ -183,7 +183,7 @@ class AppState: ObservableObject {
         let v = AppInfo.versionTuple
         let deferred = (v.major > 27) || (v.major == 27 && v.minor >= 2)
         if deferred {
-            let key = "kexploit.deferred.272.attempted"
+            let key = "kexploit.deferred.272.attempted.v2"
             if UserDefaults.standard.bool(forKey: key) {
                 log("app: 27.2+ attempt already made on this install - not retrying, app stays usable")
                 return
