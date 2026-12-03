@@ -165,6 +165,34 @@ class AppState: ObservableObject {
               !exploitStatus.isFailed,
               !autoRunAttempted else { return }
         autoRunAttempted = true
+
+        // 27.2+ only. The XPF chain has never survived a single launch on this
+        // version: Step25 died at offsets_init, Step26 at dlopen, Step28 at the
+        // first URLSession wait. Three different places, one outcome - so the
+        // thing being tested is not the thing that kills it, and repeating it on
+        // every launch only guarantees the app is unusable there.
+        //
+        // On 27.2+ the attempt therefore runs once per install, 20 seconds after
+        // launch, with the app already up. Every later launch skips it entirely
+        // and the app stays usable - which is what the reference build does.
+        // The flag lives in UserDefaults, so reinstalling re-arms one attempt.
+        let v = AppInfo.versionTuple
+        let deferred = (v.major > 27) || (v.major == 27 && v.minor >= 2)
+        if deferred {
+            let key = "kexploit.deferred.272.attempted"
+            if UserDefaults.standard.bool(forKey: key) {
+                log("app: 27.2+ attempt already made on this install - not retrying, app stays usable")
+                return
+            }
+            UserDefaults.standard.set(true, forKey: key)
+            log("app: 27.2+ - one diagnostic attempt scheduled at +20s (not in the launch path)")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
+                guard let self else { return }
+                self.runKernelExploitIfNeeded()
+            }
+            return
+        }
+
         log("app: starting kernel exploit automatically")
         runKernelExploitIfNeeded()
     }
