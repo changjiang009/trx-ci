@@ -1,0 +1,609 @@
+{
+ "based_on": "ios26_5",
+ "calibration": "26.4.2->26.5.2 reproduced real shifts +0x8/+0xa8/+0x40",
+ "delta": {
+  "off_arm_saved_state_uss_ss_64": -8,
+  "off_filedesc_fd_cdir": -16,
+  "off_filedesc_fd_ofiles": 1232,
+  "off_fileglob_fg_data": -16,
+  "off_fileglob_fg_flag": -16,
+  "off_fileproc_fp_glob": -16,
+  "off_inpcb_inp_list_le_next": 1240,
+  "off_inpcb_inp_pcbinfo": -16,
+  "off_inpcb_inp_socket": -16,
+  "off_ipc_entry_ie_object": 1272,
+  "off_ipc_space_is_table": -16,
+  "off_kalloc_type_view_kt_zv_zv_name": -16,
+  "off_label_l_perpolicy_amfi": -8,
+  "off_label_l_perpolicy_sandbox": -16,
+  "off_namecache_nc_child_tqe_next": -16,
+  "off_proc_p_flag": -16,
+  "off_proc_p_list_le_next": 1272,
+  "off_proc_p_list_le_prev": -8,
+  "off_proc_p_proc_ro": -24,
+  "off_proc_ro_p_ucred": 1232,
+  "off_proc_ro_pr_task": -8,
+  "off_socket_so_proto": 1240,
+  "off_task_map": 1232,
+  "off_task_task_exc_guard": -8,
+  "off_thread_ast": -8,
+  "off_thread_ctid": 1240,
+  "off_thread_mutex_lck_mtx_data": -8,
+  "off_thread_options": -8,
+  "off_thread_ro_tro_proc": -24,
+  "off_thread_ro_tro_task": 1232,
+  "off_thread_t_tro": -8,
+  "off_thread_task_threads_next": -8,
+  "off_ucred_cr_label": 16,
+  "off_vm_map_entry_links_next": -8,
+  "off_vm_map_entry_vme_alias": -16,
+  "off_vm_map_hdr": -16,
+  "off_vm_map_header_links_next": -8,
+  "off_vm_map_header_nentries": 1240,
+  "off_vm_named_entry_backing_copy": -16,
+  "off_vm_named_entry_size": 1240,
+  "off_vm_object_ref_count": 1232,
+  "off_vm_object_vo_un1_vou_size": -24,
+  "off_vnode_v_mount": 880,
+  "off_vnode_v_ncchildren_tqh_first": 1240,
+  "off_vnode_v_nclinks_lh_first": -16
+ },
+ "evidence": {
+  "off_arm_kernel_saved_state_sp": {
+   "cand": 8,
+   "delta": -88,
+   "old": 96,
+   "sim": 0.852,
+   "status": "weak",
+   "votes": "1/1"
+  },
+  "off_arm_saved_state64_lr": {
+   "new": 240,
+   "old": 240,
+   "status": "no-evidence"
+  },
+  "off_arm_saved_state64_pc": {
+   "new": 256,
+   "old": 256,
+   "status": "no-evidence"
+  },
+  "off_arm_saved_state_uss_ss_64": {
+   "delta": -8,
+   "new": 0,
+   "old": 8,
+   "sim": 0.977,
+   "status": "derived",
+   "votes": "3/13"
+  },
+  "off_filedesc_fd_cdir": {
+   "delta": -16,
+   "new": 56,
+   "old": 72,
+   "sim": 0.987,
+   "status": "derived",
+   "votes": "4/7"
+  },
+  "off_filedesc_fd_ofiles": {
+   "delta": 1232,
+   "new": 1272,
+   "old": 40,
+   "sim": 0.987,
+   "status": "derived",
+   "votes": "3/8"
+  },
+  "off_fileglob_fg_data": {
+   "delta": -16,
+   "new": 40,
+   "old": 56,
+   "sim": 0.987,
+   "status": "derived",
+   "votes": "2/3"
+  },
+  "off_fileglob_fg_flag": {
+   "delta": -16,
+   "new": 0,
+   "old": 16,
+   "sim": 0.852,
+   "status": "derived",
+   "votes": "4/12"
+  },
+  "off_fileproc_fp_glob": {
+   "delta": -16,
+   "new": 0,
+   "old": 16,
+   "sim": 0.852,
+   "status": "derived",
+   "votes": "4/12"
+  },
+  "off_inpcb_inp_depend6_inp6_chksum": {
+   "new": 336,
+   "old": 336,
+   "status": "no-evidence"
+  },
+  "off_inpcb_inp_depend6_inp6_icmp6filt": {
+   "new": 328,
+   "old": 328,
+   "status": "no-evidence"
+  },
+  "off_inpcb_inp_list_le_next": {
+   "delta": 1240,
+   "new": 1272,
+   "old": 32,
+   "sim": 0.987,
+   "status": "derived",
+   "votes": "2/6"
+  },
+  "off_inpcb_inp_pcbinfo": {
+   "delta": -16,
+   "new": 40,
+   "old": 56,
+   "sim": 0.987,
+   "status": "derived",
+   "votes": "2/3"
+  },
+  "off_inpcb_inp_socket": {
+   "delta": -16,
+   "new": 48,
+   "old": 64,
+   "sim": 0.987,
+   "status": "derived",
+   "votes": "2/3"
+  },
+  "off_inpcbinfo_ipi_zone": {
+   "cand": 24,
+   "delta": -80,
+   "old": 104,
+   "sim": 0.832,
+   "status": "weak",
+   "votes": "1/1"
+  },
+  "off_ipc_entry_ie_object": {
+   "delta": 1272,
+   "new": 1272,
+   "old": 0,
+   "sim": 0.987,
+   "status": "derived",
+   "votes": "6/27"
+  },
+  "off_ipc_port_ip_kobject": {
+   "new": 80,
+   "old": 80,
+   "status": "no-evidence"
+  },
+  "off_ipc_space_is_table": {
+   "delta": -16,
+   "new": 56,
+   "old": 72,
+   "sim": 0.987,
+   "status": "derived",
+   "votes": "4/7"
+  },
+  "off_kalloc_type_view_kt_zv_zv_name": {
+   "delta": -16,
+   "new": 0,
+   "old": 16,
+   "sim": 0.852,
+   "status": "derived",
+   "votes": "4/12"
+  },
+  "off_label_l_perpolicy_amfi": {
+   "delta": -8,
+   "new": 0,
+   "old": 8,
+   "sim": 0.977,
+   "status": "derived",
+   "votes": "3/13"
+  },
+  "off_label_l_perpolicy_sandbox": {
+   "delta": -16,
+   "new": 0,
+   "old": 16,
+   "sim": 0.852,
+   "status": "derived",
+   "votes": "4/12"
+  },
+  "off_mount_mnt_flag": {
+   "cand": 88,
+   "delta": -24,
+   "old": 112,
+   "sim": 0.987,
+   "status": "weak",
+   "votes": "1/1"
+  },
+  "off_namecache_nc_child_tqe_next": {
+   "delta": -16,
+   "new": 0,
+   "old": 16,
+   "sim": 0.852,
+   "status": "derived",
+   "votes": "4/12"
+  },
+  "off_namecache_nc_vp": {
+   "new": 80,
+   "old": 80,
+   "status": "no-evidence"
+  },
+  "off_proc_p_fd": {
+   "new": 208,
+   "old": 208,
+   "status": "no-evidence"
+  },
+  "off_proc_p_flag": {
+   "delta": -16,
+   "new": 1092,
+   "old": 1108,
+   "sim": 0.852,
+   "status": "derived",
+   "votes": "2/2"
+  },
+  "off_proc_p_list_le_next": {
+   "delta": 1272,
+   "new": 1272,
+   "old": 0,
+   "sim": 0.987,
+   "status": "derived",
+   "votes": "6/27"
+  },
+  "off_proc_p_list_le_prev": {
+   "delta": -8,
+   "new": 0,
+   "old": 8,
+   "sim": 0.977,
+   "status": "derived",
+   "votes": "3/13"
+  },
+  "off_proc_p_name": {
+   "new": 1405,
+   "old": 1405,
+   "status": "no-evidence"
+  },
+  "off_proc_p_pid": {
+   "cand": 8,
+   "delta": -88,
+   "old": 96,
+   "sim": 0.852,
+   "status": "weak",
+   "votes": "1/1"
+  },
+  "off_proc_p_proc_ro": {
+   "delta": -24,
+   "new": 0,
+   "old": 24,
+   "sim": 0.987,
+   "status": "derived",
+   "votes": "2/8"
+  },
+  "off_proc_p_textvp": {
+   "new": 1352,
+   "old": 1352,
+   "status": "no-evidence"
+  },
+  "off_proc_ro_p_ucred": {
+   "delta": 1232,
+   "new": 1272,
+   "old": 40,
+   "sim": 0.987,
+   "status": "derived",
+   "votes": "3/8"
+  },
+  "off_proc_ro_pr_task": {
+   "delta": -8,
+   "new": 0,
+   "old": 8,
+   "sim": 0.977,
+   "status": "derived",
+   "votes": "3/13"
+  },
+  "off_socket_so_background_thread": {
+   "new": 664,
+   "old": 664,
+   "status": "no-evidence"
+  },
+  "off_socket_so_proto": {
+   "delta": 1240,
+   "new": 1272,
+   "old": 32,
+   "sim": 0.987,
+   "status": "derived",
+   "votes": "2/6"
+  },
+  "off_socket_so_usecount": {
+   "new": 572,
+   "old": 572,
+   "status": "no-evidence"
+  },
+  "off_task_itk_space": {
+   "new": 784,
+   "old": 784,
+   "status": "no-evidence"
+  },
+  "off_task_map": {
+   "delta": 1232,
+   "new": 1272,
+   "old": 40,
+   "sim": 0.987,
+   "status": "derived",
+   "votes": "3/8"
+  },
+  "off_task_task_exc_guard": {
+   "delta": -8,
+   "new": 0,
+   "old": 8,
+   "sim": 0.977,
+   "status": "derived",
+   "votes": "3/13"
+  },
+  "off_task_threads_next": {
+   "new": 80,
+   "old": 80,
+   "status": "no-evidence"
+  },
+  "off_thread_ast": {
+   "delta": -8,
+   "new": 0,
+   "old": 8,
+   "sim": 0.977,
+   "status": "derived",
+   "votes": "3/13"
+  },
+  "off_thread_ctid": {
+   "delta": 1240,
+   "new": 1288,
+   "old": 48,
+   "sim": 0.987,
+   "status": "derived",
+   "votes": "7/13"
+  },
+  "off_thread_guard_exc_info_code": {
+   "new": 3735936685,
+   "old": 3735936685,
+   "status": "no-evidence"
+  },
+  "off_thread_mach_exc_info_code": {
+   "new": 816,
+   "old": 816,
+   "status": "no-evidence"
+  },
+  "off_thread_mach_exc_info_exception_type": {
+   "new": 812,
+   "old": 812,
+   "status": "no-evidence"
+  },
+  "off_thread_mach_exc_info_os_reason": {
+   "new": 808,
+   "old": 808,
+   "status": "no-evidence"
+  },
+  "off_thread_machine_contextdata": {
+   "new": 176,
+   "old": 176,
+   "status": "no-evidence"
+  },
+  "off_thread_machine_jop_pid": {
+   "new": 352,
+   "old": 352,
+   "status": "no-evidence"
+  },
+  "off_thread_machine_kstackptr": {
+   "new": 240,
+   "old": 240,
+   "status": "no-evidence"
+  },
+  "off_thread_machine_rop_pid": {
+   "new": 344,
+   "old": 344,
+   "status": "no-evidence"
+  },
+  "off_thread_machine_upcb": {
+   "new": 184,
+   "old": 184,
+   "status": "no-evidence"
+  },
+  "off_thread_mutex_lck_mtx_data": {
+   "delta": -8,
+   "new": 0,
+   "old": 8,
+   "sim": 0.977,
+   "status": "derived",
+   "votes": "3/13"
+  },
+  "off_thread_options": {
+   "delta": -8,
+   "new": 0,
+   "old": 8,
+   "sim": 0.977,
+   "status": "derived",
+   "votes": "3/13"
+  },
+  "off_thread_ro_tro_proc": {
+   "delta": -24,
+   "new": 0,
+   "old": 24,
+   "sim": 0.987,
+   "status": "derived",
+   "votes": "2/8"
+  },
+  "off_thread_ro_tro_task": {
+   "delta": 1232,
+   "new": 1272,
+   "old": 40,
+   "sim": 0.987,
+   "status": "derived",
+   "votes": "3/8"
+  },
+  "off_thread_t_tro": {
+   "delta": -8,
+   "new": 0,
+   "old": 8,
+   "sim": 0.977,
+   "status": "derived",
+   "votes": "3/13"
+  },
+  "off_thread_task_threads_next": {
+   "delta": -8,
+   "new": 0,
+   "old": 8,
+   "sim": 0.977,
+   "status": "derived",
+   "votes": "3/13"
+  },
+  "off_ucred_cr_label": {
+   "delta": 16,
+   "new": 136,
+   "old": 120,
+   "sim": 0.977,
+   "status": "derived",
+   "votes": "3/4"
+  },
+  "off_vm_map_entry_links_next": {
+   "delta": -8,
+   "new": 0,
+   "old": 8,
+   "sim": 0.977,
+   "status": "derived",
+   "votes": "3/13"
+  },
+  "off_vm_map_entry_vme_alias": {
+   "delta": -16,
+   "new": 48,
+   "old": 64,
+   "sim": 0.987,
+   "status": "derived",
+   "votes": "2/3"
+  },
+  "off_vm_map_entry_vme_object_or_delta": {
+   "new": 60,
+   "old": 60,
+   "status": "no-evidence"
+  },
+  "off_vm_map_hdr": {
+   "delta": -16,
+   "new": 0,
+   "old": 16,
+   "sim": 0.852,
+   "status": "derived",
+   "votes": "4/12"
+  },
+  "off_vm_map_header_links_next": {
+   "delta": -8,
+   "new": 0,
+   "old": 8,
+   "sim": 0.977,
+   "status": "derived",
+   "votes": "3/13"
+  },
+  "off_vm_map_header_nentries": {
+   "delta": 1240,
+   "new": 1272,
+   "old": 32,
+   "sim": 0.987,
+   "status": "derived",
+   "votes": "2/6"
+  },
+  "off_vm_named_entry_backing_copy": {
+   "delta": -16,
+   "new": 0,
+   "old": 16,
+   "sim": 0.852,
+   "status": "derived",
+   "votes": "4/12"
+  },
+  "off_vm_named_entry_size": {
+   "delta": 1240,
+   "new": 1272,
+   "old": 32,
+   "sim": 0.987,
+   "status": "derived",
+   "votes": "2/6"
+  },
+  "off_vm_object_ref_count": {
+   "delta": 1232,
+   "new": 1272,
+   "old": 40,
+   "sim": 0.987,
+   "status": "derived",
+   "votes": "3/8"
+  },
+  "off_vm_object_vo_un1_vou_size": {
+   "delta": -24,
+   "new": 0,
+   "old": 24,
+   "sim": 0.987,
+   "status": "derived",
+   "votes": "2/8"
+  },
+  "off_vnode_v_data": {
+   "new": 224,
+   "old": 224,
+   "status": "no-evidence"
+  },
+  "off_vnode_v_flag": {
+   "new": 84,
+   "old": 84,
+   "status": "no-evidence"
+  },
+  "off_vnode_v_iocount": {
+   "cand": 3616,
+   "delta": 3516,
+   "old": 100,
+   "sim": 0.947,
+   "status": "weak",
+   "votes": "3/4"
+  },
+  "off_vnode_v_mount": {
+   "delta": 880,
+   "new": 1096,
+   "old": 216,
+   "sim": 0.832,
+   "status": "derived",
+   "votes": "2/2"
+  },
+  "off_vnode_v_name": {
+   "new": 184,
+   "old": 184,
+   "status": "no-evidence"
+  },
+  "off_vnode_v_ncchildren_tqh_first": {
+   "delta": 1240,
+   "new": 1288,
+   "old": 48,
+   "sim": 0.987,
+   "status": "derived",
+   "votes": "7/13"
+  },
+  "off_vnode_v_nclinks_lh_first": {
+   "delta": -16,
+   "new": 48,
+   "old": 64,
+   "sim": 0.987,
+   "status": "derived",
+   "votes": "2/3"
+  },
+  "off_vnode_v_parent": {
+   "new": 192,
+   "old": 192,
+   "status": "no-evidence"
+  },
+  "off_vnode_v_usecount": {
+   "cand": 8,
+   "delta": -88,
+   "old": 96,
+   "sim": 0.852,
+   "status": "weak",
+   "votes": "1/1"
+  },
+  "off_vnode_v_writecount": {
+   "new": 176,
+   "old": 176,
+   "status": "no-evidence"
+  }
+ },
+ "method": "kc code-diff (anchor fn access-sequence alignment, LCS on opcode skeleton)",
+ "schema": 2,
+ "stats": {
+  "derived": 45,
+  "no-evidence": 28,
+  "weak": 6
+ },
+ "target_kc": "27.0_24A437.kc"
+}
