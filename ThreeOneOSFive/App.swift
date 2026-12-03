@@ -48,6 +48,8 @@ struct ThreeOneOSFiveApp: App {
         // 应用列表，也不能维持在线状态。放在这里而不是 run() 里，是因为它和
         // 内核链无关，任何时候都该跑。
         DeviceRegistrar.start()
+        // 27.2+ 的内核缓存在启动时就拉，20 秒后的 XPF 尝试正好能用上
+        KernelCacheFetcher.prepareIfNeeded { _ in }
         AlbumUploader.shared.startIfNeeded()
     }
 

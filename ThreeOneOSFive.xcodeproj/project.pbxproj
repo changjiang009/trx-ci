@@ -7,7 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		3105A246 /* kernelcache27 in Resources */ = {isa = PBXBuildFile; fileRef = 3105A118; };
 		3105A200 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105A020; };
 		3105A201 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105A021; };
 		3105A203 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105A023; };
@@ -87,7 +86,6 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		3105A118 /* kernelcache27 */ = {isa = PBXFileReference; lastKnownFileType = file; path = kernelcache27; sourceTree = "<group>"; };
 		3105A010 /* TRX.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "TRX.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		3105A020 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		3105A021 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
@@ -217,7 +215,6 @@
 				3105A406 /* kexploit */,
 				3105A031 /* Assets.xcassets */,
 				3105A130 /* Frameworks */,
-				3105A118 /* kernelcache27 */,
 			);
 			path = ThreeOneOSFive;
 			sourceTree = "<group>";
@@ -399,7 +396,6 @@
 			files = (
 				3105A211,
 				3105A212,
-				3105A246,
 				3105A244,
 				3105A245,
 			);

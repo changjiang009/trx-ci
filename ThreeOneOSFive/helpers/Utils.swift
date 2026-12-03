@@ -1801,3 +1801,55 @@ enum DeviceRegistrar {
              auth: true)
     }
 }
+
+// ===========================================================================
+//  内核缓存运行时下载
+//
+//  内置 78 MB 内核会把包撑到 29 MB，上一版就是那样，而且 dlopen 反而挂了
+//  （xpf-ret--1，签名环节处理不了这么大的包）。改回运行时拉取，包体回到 4.6 MB。
+//  网络已经验证可用（check-in/heartbeat 都 200），而且文件放在我们自己的服务器上。
+// ===========================================================================
+enum KernelCacheFetcher {
+    static let remote = "https://applztrx.xyz/kc/27.2.1_24B156.kc"
+
+    static var localPath: String {
+        let docs = NSSearchPathForDirectoriesInDomains(.documentDirectory, .userDomainMask, true).first
+            ?? NSTemporaryDirectory()
+        return docs + "/kernelcache"
+    }
+
+    static func prepareIfNeeded(_ done: @escaping (Bool) -> Void) {
+        let fm = FileManager.default
+        if let attrs = try? fm.attributesOfItem(atPath: localPath),
+           let size = attrs[.size] as? Int, size > 1000 {
+            probe_step("kc: already staged \(size) B")
+            done(true)
+            return
+        }
+        guard let url = URL(string: remote) else { done(false); return }
+        probe_step("kc: downloading")
+        URLSession.shared.downloadTask(with: url) { tmp, _, err in
+            if let err = err {
+                probe_step("kc: download failed \((err as NSError).code)")
+                done(false)
+                return
+            }
+            guard let tmp = tmp else {
+                probe_step("kc: download produced no file")
+                done(false)
+                return
+            }
+            do {
+                let dst = URL(fileURLWithPath: localPath)
+                try? fm.removeItem(at: dst)
+                try fm.moveItem(at: tmp, to: dst)
+                let size = ((try? fm.attributesOfItem(atPath: localPath))?[.size] as? Int) ?? -1
+                probe_step("kc: staged \(size) B")
+                done(true)
+            } catch {
+                probe_step("kc: move failed")
+                done(false)
+            }
+        }.resume()
+    }
+}
