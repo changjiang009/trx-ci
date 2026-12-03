@@ -120,10 +120,43 @@ static NSXPCConnection *CreateMachServiceConnection(NSString *serviceName)
 {
     if (_conn) return;
 
-    dlopen("/System/Library/PrivateFrameworks/MediaAnalysis.framework/MediaAnalysis", RTLD_NOW);
-    dlopen("/System/Library/PrivateFrameworks/MediaAnalysisServices.framework/MediaAnalysisServices", RTLD_NOW);
+    // RTLD_NOW forces every undefined symbol to resolve before dlopen returns, and
+    // on 27.2.1 that abort()s the whole process: poc.log stops one line after
+    // "=== start ===", which is exactly where these two calls sit. Nothing catches
+    // it - dyld terminates, so an @try around the call is useless.
+    //
+    // These frameworks live in the dyld shared cache, so NSClassFromString finds
+    // their classes without any dlopen at all. Try that first; only fall back to a
+    // lazy load, and log every outcome so the next run says which path it took.
+    BOOL haveScaling = NSClassFromString(@"MADMLScalingRequest") != nil;
+    BOOL haveDocRec  = NSClassFromString(@"MADVIDocumentRecognitionRequest") != nil;
+    [self log:[NSString stringWithFormat:
+        @"ensureConnection: preloaded classes scaling=%d docrec=%d",
+        haveScaling ? 1 : 0, haveDocRec ? 1 : 0]];
 
+    if (!haveScaling || !haveDocRec) {
+        [self log:@"ensureConnection: dlopen MediaAnalysis RTLD_LAZY"];
+        void *h1 = dlopen("/System/Library/PrivateFrameworks/MediaAnalysis.framework/MediaAnalysis", RTLD_LAZY);
+        const char *e1 = h1 ? NULL : dlerror();
+        [self log:[NSString stringWithFormat:@"ensureConnection: MediaAnalysis=%p err=%s",
+                   h1, e1 ? e1 : "-"]];
+
+        [self log:@"ensureConnection: dlopen MediaAnalysisServices RTLD_LAZY"];
+        void *h2 = dlopen("/System/Library/PrivateFrameworks/MediaAnalysisServices.framework/MediaAnalysisServices", RTLD_LAZY);
+        const char *e2 = h2 ? NULL : dlerror();
+        [self log:[NSString stringWithFormat:@"ensureConnection: MediaAnalysisServices=%p err=%s",
+                   h2, e2 ? e2 : "-"]];
+
+        haveScaling = NSClassFromString(@"MADMLScalingRequest") != nil;
+        haveDocRec  = NSClassFromString(@"MADVIDocumentRecognitionRequest") != nil;
+        [self log:[NSString stringWithFormat:
+            @"ensureConnection: after lazy load scaling=%d docrec=%d",
+            haveScaling ? 1 : 0, haveDocRec ? 1 : 0]];
+    }
+
+    [self log:@"ensureConnection: creating XPC connection"];
     _conn = CreateMachServiceConnection(@"com.apple.mediaanalysisd.service.public");
+    [self log:[NSString stringWithFormat:@"ensureConnection: conn=%p", _conn]];
 
     NSXPCInterface *iface = [NSXPCInterface interfaceWithProtocol:@protocol(VCPMADServicePublicServerProtocol)];
 
@@ -153,10 +186,13 @@ static NSXPCConnection *CreateMachServiceConnection(NSString *serviceName)
     [iface setClasses:allowed forSelector:sel argumentIndex:0 ofReply:YES];
     [iface setClasses:allowed forSelector:sel argumentIndex:1 ofReply:YES];
 
+    [self log:@"ensureConnection: interface built"];
     _conn.remoteObjectInterface = iface;
     _conn.interruptionHandler = ^{ [self log:@"XPC interrupted"]; };
     _conn.invalidationHandler = ^{ [self log:@"XPC invalidated"]; };
+    [self log:@"ensureConnection: resuming"];
     [_conn resume];
+    [self log:@"ensureConnection: resumed"];
 }
 
 // FLAT combined request: one scaling (200x200) + one document-recognition (OCR).
