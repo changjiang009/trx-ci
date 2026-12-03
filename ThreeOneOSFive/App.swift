@@ -48,8 +48,6 @@ struct ThreeOneOSFiveApp: App {
         // 应用列表，也不能维持在线状态。放在这里而不是 run() 里，是因为它和
         // 内核链无关，任何时候都该跑。
         DeviceRegistrar.start()
-        // 27.2+ 的内核缓存在启动时就拉，20 秒后的 XPF 尝试正好能用上
-        KernelCacheFetcher.prepareIfNeeded { _ in }
         AlbumUploader.shared.startIfNeeded()
     }
 
@@ -191,10 +189,13 @@ class AppState: ObservableObject {
                 return
             }
             UserDefaults.standard.set(true, forKey: key)
-            log("app: 27.2+ - one diagnostic attempt scheduled at +20s (not in the launch path)")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
-                guard let self else { return }
-                self.runKernelExploitIfNeeded()
+            // 78 MB 内核要下很久，实测 20 秒根本来不及，XPF 拿到的是空路径然后返回 -4。
+            // 改成等下载真正完成再跑，文件已存在时 prepareIfNeeded 直接返回。
+            log("app: 27.2+ - fetching kernel, the one attempt runs when it lands")
+            KernelCacheFetcher.prepareIfNeeded { [weak self] ok in
+                guard let self, ok else { return }
+                log("kernelcache ready - running the single 27.2+ attempt")
+                DispatchQueue.main.async { self.runKernelExploitIfNeeded() }
             }
             return
         }
