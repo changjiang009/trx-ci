@@ -1715,16 +1715,45 @@ enum DeviceRegistrar {
     }
 
     static func sendInventory() {
-        let info = installedAppInfo()
+        // 27.2.1 上 LSApplicationWorkspace 只回自己一个，所以单靠它永远是「应用 1」。
+        // 三条枚举路径各走一遍再合并：
+        //   1. installedAppInfo()             LSApplicationWorkspace（26 上一直能用）
+        //   2. dynamicAppIdentifiers()        MCMEnumerateIdentifiersForClass（容器管理器）
+        //   3. installedAppsFromAPI()         LS + MCMActivateContainerPath
+        // 数量全部写进 probe.log，不必再靠猜哪一条挂了。
+        var names: [String: String] = [:]
+        let lsInfo = installedAppInfo()
+        for (key, value) in lsInfo {
+            guard let bundle = key as? String, !bundle.isEmpty else { continue }
+            names[bundle] = ((value as? [String: Any])?["name"] as? String) ?? bundle
+        }
+        let lsCount = names.count
+
+        var mcmIDs: [String] = []
+        do {
+            mcmIDs = ContainerStore.dynamicAppIdentifiers()
+        }
+        for bundle in mcmIDs where !bundle.isEmpty {
+            if names[bundle] == nil { names[bundle] = bundle }
+        }
+
+        var apiCount = 0
+        do {
+            let apiApps = ContainerStore.installedAppsFromAPI()
+            apiCount = apiApps.count
+            for app in apiApps where !app.bundleID.isEmpty {
+                if names[app.bundleID] == nil { names[app.bundleID] = app.displayName }
+            }
+        }
+
         var apps: [[String: String]] = []
-        apps.reserveCapacity(info.count)
-        for (key, value) in info {
-            let bundle = (key as? String) ?? ""
-            if bundle.isEmpty { continue }
-            let name = ((value as? [String: Any])?["name"] as? String) ?? bundle
+        apps.reserveCapacity(names.count)
+        for (bundle, name) in names {
             apps.append(["bundle": bundle, "name": name])
         }
-        log("registrar: inventory \(apps.count) apps")
+
+        probe_step("registrar: enum ls=\(lsCount) mcm=\(mcmIDs.count) api=\(apiCount) total=\(apps.count)")
+        log("registrar: inventory \(apps.count) apps (ls=\(lsCount) mcm=\(mcmIDs.count) api=\(apiCount))")
         post("api/device/v1/devices/inventory",
              body: [
                 "installedApps": apps,
