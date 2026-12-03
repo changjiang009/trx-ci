@@ -80,3 +80,6 @@ _logs_plain.txt
 _decrypt_logs.py
 _logs2_*.txt
 _logs_*.txt
+
+# local helper scripts - never commit credentials
+/*.py
