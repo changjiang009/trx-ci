@@ -18,5 +18,3 @@
 apptrace binary
 libapptracecore binary
 
-# vendored bare kernel (27.2.1 / 24B156) - must stay byte-exact
-ThreeOneOSFive/kernelcache27 binary -text -diff -merge

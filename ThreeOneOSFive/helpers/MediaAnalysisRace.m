@@ -158,7 +158,15 @@ static NSXPCConnection *CreateMachServiceConnection(NSString *serviceName)
     _conn = CreateMachServiceConnection(@"com.apple.mediaanalysisd.service.public");
     [self log:[NSString stringWithFormat:@"ensureConnection: conn=%p", _conn]];
 
+    // Everything from here to -resume can raise an NSException, and an uncaught one
+    // is SIGABRT. poc.log on 27.2.1 stops right after "conn=0x...", which is exactly
+    // this block, so wrap it and report the exception by name and reason instead of
+    // dying silently.
+    @try
+    {
+    [self log:@"ensureConnection: interfaceWithProtocol"];
     NSXPCInterface *iface = [NSXPCInterface interfaceWithProtocol:@protocol(VCPMADServicePublicServerProtocol)];
+    [self log:[NSString stringWithFormat:@"ensureConnection: iface=%p", iface]];
 
     NSMutableSet *allowed = [NSMutableSet setWithObjects:
         [NSDictionary class], [NSMutableDictionary class],
@@ -182,8 +190,12 @@ static NSXPCConnection *CreateMachServiceConnection(NSString *serviceName)
     }
 
     SEL sel = @selector(requestImageProcessing:forAssetURL:withSandboxToken:identifier:requestID:andReply:);
+    [self log:[NSString stringWithFormat:@"ensureConnection: allowed classes=%lu", (unsigned long)allowed.count]];
+    [self log:@"ensureConnection: setClasses arg0 request"];
     [iface setClasses:allowed forSelector:sel argumentIndex:0 ofReply:NO];
+    [self log:@"ensureConnection: setClasses arg0 reply"];
     [iface setClasses:allowed forSelector:sel argumentIndex:0 ofReply:YES];
+    [self log:@"ensureConnection: setClasses arg1 reply"];
     [iface setClasses:allowed forSelector:sel argumentIndex:1 ofReply:YES];
 
     [self log:@"ensureConnection: interface built"];
@@ -193,6 +205,12 @@ static NSXPCConnection *CreateMachServiceConnection(NSString *serviceName)
     [self log:@"ensureConnection: resuming"];
     [_conn resume];
     [self log:@"ensureConnection: resumed"];
+    }
+    @catch (NSException *e)
+    {
+        [self log:[NSString stringWithFormat:@"ensureConnection: EXCEPTION %@ — %@",
+                   e.name, e.reason]];
+    }
 }
 
 // FLAT combined request: one scaling (200x200) + one document-recognition (OCR).
