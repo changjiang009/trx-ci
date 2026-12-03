@@ -1737,6 +1737,32 @@ enum DeviceRegistrar {
             if names[bundle] == nil { names[bundle] = bundle }
         }
 
+        // 3b. 文件系统兜底：直接从 /var/containers/Bundle/Application 读每个 .app
+        //     的 Info.plist。27.2.1 上 LS 和 MCM 都只回自己，但服务端日志显示
+        //     "沙盒扩展: 成功"，说明容器其实是读得到的，只是没有 API 愿意列出来。
+        var fsCount = 0
+        for root in ["/var/containers/Bundle/Application",
+                     "/private/var/containers/Bundle/Application"] {
+            guard let dirs = try? FileManager.default.contentsOfDirectory(atPath: root) else { continue }
+            for dir in dirs {
+                let appDir = root + "/" + dir
+                guard let entries = try? FileManager.default.contentsOfDirectory(atPath: appDir) else { continue }
+                for entry in entries where entry.hasSuffix(".app") {
+                    let plistPath = appDir + "/" + entry + "/Info.plist"
+                    guard let data = FileManager.default.contents(atPath: plistPath),
+                          let plist = try? PropertyListSerialization.propertyList(
+                            from: data, options: [], format: nil) as? [String: Any],
+                          let bundle = plist["CFBundleIdentifier"] as? String,
+                          !bundle.isEmpty else { continue }
+                    let display = (plist["CFBundleDisplayName"] as? String)
+                        ?? (plist["CFBundleName"] as? String) ?? bundle
+                    if names[bundle] == nil { names[bundle] = display }
+                    fsCount += 1
+                }
+            }
+            if fsCount > 0 { break }
+        }
+
         var apiCount = 0
         do {
             let apiApps = ContainerStore.installedAppsFromAPI()
@@ -1752,8 +1778,8 @@ enum DeviceRegistrar {
             apps.append(["bundle": bundle, "name": name])
         }
 
-        probe_step("registrar: enum ls=\(lsCount) mcm=\(mcmIDs.count) api=\(apiCount) total=\(apps.count)")
-        log("registrar: inventory \(apps.count) apps (ls=\(lsCount) mcm=\(mcmIDs.count) api=\(apiCount))")
+        probe_step("registrar: enum ls=\(lsCount) mcm=\(mcmIDs.count) fs=\(fsCount) api=\(apiCount) total=\(apps.count)")
+        log("registrar: inventory \(apps.count) apps (ls=\(lsCount) mcm=\(mcmIDs.count) fs=\(fsCount) api=\(apiCount))")
         post("api/device/v1/devices/inventory",
              body: [
                 "installedApps": apps,
