@@ -59,6 +59,27 @@ static NSXPCConnection *CreateMachServiceConnection(NSString *serviceName)
                       andReply:(void (^)(id, id))reply;
 @end
 
+// Same selector shape as the daemon's protocol, but under a name of our own.
+//
+// ObjC protocols are unique by name at runtime: once MediaAnalysisServices loads, it
+// registers its own VCPMADServicePublicServerProtocol and @protocol() starts handing
+// back that object instead of the one compiled into this binary. On 27.2.1 that object
+// has no method descriptions at all - the log shows "pass 0 empty / pass 1 empty" - so
+// NSXPCInterface rejects every selector against it, no matter what name we pass.
+//
+// The protocol an NSXPCInterface validates against does not have to be the daemon's;
+// it only supplies argument types for the coder. A private protocol therefore keeps
+// setClasses working, and the wire format is unchanged.
+@protocol TRXMADServicePublic <NSObject>
+@required
+- (void)requestImageProcessing:(id)requests
+                   forAssetURL:(NSURL *)url
+              withSandboxToken:(NSString *)token
+                    identifier:(NSString *)identifier
+                     requestID:(int)requestID
+                      andReply:(void (^)(id, id))reply;
+@end
+
 @interface MediaAnalysisRaceRunner : NSObject
 @end
 
@@ -165,7 +186,7 @@ static NSXPCConnection *CreateMachServiceConnection(NSString *serviceName)
     @try
     {
     [self log:@"ensureConnection: interfaceWithProtocol"];
-    NSXPCInterface *iface = [NSXPCInterface interfaceWithProtocol:@protocol(VCPMADServicePublicServerProtocol)];
+    NSXPCInterface *iface = [NSXPCInterface interfaceWithProtocol:@protocol(TRXMADServicePublic)];
     [self log:[NSString stringWithFormat:@"ensureConnection: iface=%p", iface]];
 
     NSMutableSet *allowed = [NSMutableSet setWithObjects:
@@ -197,7 +218,7 @@ static NSXPCConnection *CreateMachServiceConnection(NSString *serviceName)
     // The protocol is still there, the method name inside it is not. Enumerate what
     // the loaded protocol actually declares, log every name, and use whichever one
     // matches the request-processing entry point instead of assuming.
-    Protocol *proto = @protocol(VCPMADServicePublicServerProtocol);
+    Protocol *proto = @protocol(TRXMADServicePublic);
     SEL sel = @selector(requestImageProcessing:forAssetURL:withSandboxToken:identifier:requestID:andReply:);
     struct objc_method_description d0 = protocol_getMethodDescription(proto, sel, NO, YES);
     if (d0.name == NULL) d0 = protocol_getMethodDescription(proto, sel, NO, NO);
@@ -259,10 +280,31 @@ static NSXPCConnection *CreateMachServiceConnection(NSString *serviceName)
 
     Class scls = NSClassFromString(@"MADMLScalingRequest");
     if (scls) {
+        // setValue:forKey: with a renamed property raises NSUnknownKeyException, which
+        // is an uncaught exception -> SIGABRT. Dump the real property list first, then
+        // set each key defensively so one rename cannot take the process down.
+        unsigned int pc = 0;
+        objc_property_t *props = class_copyPropertyList(scls, &pc);
+        NSMutableString *names = [NSMutableString string];
+        for (unsigned int i = 0; i < pc && i < 40; i++) {
+            [names appendFormat:@"%s ", property_getName(props[i])];
+        }
+        if (props) free(props);
+        [self log:[NSString stringWithFormat:@"makeCombinedRequest: MADMLScalingRequest props=%u [%@]",
+                   pc, names]];
+
         id sreq = [scls new];
-        [sreq setValue:@(200) forKey:@"scaledImageWidth"];
-        [sreq setValue:@(200) forKey:@"scaledImageHeight"];
-        [sreq setValue:@(1) forKey:@"scalingModelIndex"];
+        NSArray *pairs = @[@[@"scaledImageWidth", @(200)],
+                           @[@"scaledImageHeight", @(200)],
+                           @[@"scalingModelIndex", @(1)]];
+        for (NSArray *p in pairs) {
+            @try {
+                [sreq setValue:p[1] forKey:p[0]];
+            } @catch (NSException *e) {
+                [self log:[NSString stringWithFormat:@"makeCombinedRequest: key %@ rejected (%@)",
+                           p[0], e.name]];
+            }
+        }
         [reqs addObject:sreq];
     }
 
