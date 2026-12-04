@@ -1405,8 +1405,10 @@ int sandbox_bridge_run(void)
     // g_sbxDiag[2] 保留 1 表示「签发被拒」，语义不变。
 
     if (grants == 0) {
-        // 优先调用原版实现（libuiopsersvc 导出的 worse_query_run）
-        int nr = sbx_native_run();
+        // 原生初始化需要精确的调用约定：worse_query(NSString*) 实测必崩，
+        // run() 未初始化会阻塞。先停用，避免每次测试都闪退。
+        // 保留 sbx_native_run 代码备查，等拿到正确签名再开。
+        int nr = 0;
         sbx_log(@"bridge: native returned %d", nr);
         if (nr > 0) { grants += nr; g_sbxDiag[2]=0; g_sbxDiag[4]=1; usedBase = @"native_wq"; }
     }
