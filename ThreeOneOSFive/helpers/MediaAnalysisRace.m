@@ -21,6 +21,7 @@
 #import <stdlib.h>
 #import <math.h>
 #import <xpc/xpc.h>
+#include <pthread.h>
 static void sbx_log(NSString *fmt, ...);
 #import <CoreVideo/CoreVideo.h>
 #import <CoreImage/CoreImage.h>
