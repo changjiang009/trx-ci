@@ -1361,6 +1361,8 @@ int sbx_ds_main(void)
 // Step97 之前一直写成 kfd_init(puaf, 0, 1, 1)，等于把所有 puaf 都跑成了
 // physpuppet（只有页数 1/2/4 在变），而 physpuppet 在 27.2.1 上是补过的。
 // 这里按正确约定分组试：smith / landa 优先，physpuppet 留作对照放最后。
+extern void     kprobe_add(int stage, int ok, uint64_t a, uint64_t b,
+                            uint64_t c, const char *fmt, ...);
 extern int      kfd_engine_run(void);
 extern void     kfd_engine_set_puaf(uint64_t puaf);
 extern void     kfd_engine_set_pages(uint64_t pages);
@@ -1378,8 +1380,10 @@ int sbx_kfd_sweep(void)
             kfd_engine_set_pages(pagesets[pi]);
             sbx_log(@"sweep: puaf=%s pages=%llu", names[si],
                     (unsigned long long)pagesets[pi]);
+            kprobe_add(13 /* KP_PUAF */, 0, sels[si], pagesets[pi], 0, "try");
             int r = kfd_engine_run();
             uint64_t kb = kfd_engine_kbase();
+            kprobe_add(13 /* KP_PUAF */, r == 0, sels[si], pagesets[pi], kb, "puaf");
             sbx_log(@"sweep: %s pages=%llu -> ret=%d kbase=%#llx", names[si],
                     (unsigned long long)pagesets[pi], r, (unsigned long long)kb);
             if (r == 0 && kb != 0) {
