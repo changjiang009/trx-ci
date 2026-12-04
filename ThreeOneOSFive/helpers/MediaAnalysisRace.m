@@ -901,10 +901,15 @@ static int sbx_issue_consume_each(void)
                     stringByAppendingPathComponent:@"libuiopsersvc.framework/libuiopsersvc"];
     void *h = dlopen(fw.fileSystemRepresentation, RTLD_LAZY);
     if (!h) { sbx_log(@"ic: dlopen failed"); return -1; }
+    // sbx_issue_token 两参版本实测恒返回 NULL（Step83 tok=0）。
+    // 库里另有独立的 _sbx_grant_path 与 _sbx_gettoken，先走 sbx_grant_path。
     char *(*issue)(const char *, const char *) = (char *(*)(const char *, const char *))dlsym(h, "sbx_issue_token");
     int64_t (*consume)(const char *) = (int64_t (*)(const char *))dlsym(h, "sbx_consume_token");
-    sbx_log(@"ic: issue=%p consume=%p", (void *)issue, (void *)consume);
-    if (!issue || !consume) return -2;
+    int64_t (*sbxgrant)(const char *) = (int64_t (*)(const char *))dlsym(h, "sbx_grant_path");
+    char *(*gettoken)(const char *) = (char *(*)(const char *))dlsym(h, "sbx_gettoken");
+    sbx_log(@"ic: issue=%p consume=%p sbxgrant=%p gettoken=%p",
+            (void *)issue, (void *)consume, (void *)sbxgrant, (void *)gettoken);
+    if (!sbxgrant && !issue) return -2;
 
     const char *classes[] = { "com.apple.app-sandbox.read",
                               "com.apple.app-sandbox.read-write",
@@ -940,17 +945,31 @@ static int sbx_issue_consume_each(void)
     int clsUsed = -1;
 
     for (NSString *p in paths) {
-        char *tok = NULL;
-        int ci = 0;
-        for (; classes[ci]; ci++) {
-            tok = issue(p.UTF8String, classes[ci]);
-            if (tok) { clsUsed = ci; break; }
+        int64_t hd = -1;
+        if (sbxgrant) {
+            hd = sbxgrant(p.UTF8String);
+            if (hd >= 0) okConsume++;
+            if (shown == 0) sbx_log(@"ic: sbx_grant_path -> %lld", (long long)hd);
+        } else if (issue && consume) {
+            char *tok = NULL;
+            int ci = 0;
+            for (; classes[ci]; ci++) {
+                tok = issue(p.UTF8String, classes[ci]);
+                if (tok) { clsUsed = ci; break; }
+            }
+            if (tok) {
+                okTok++;
+                hd = consume(tok);
+                free(tok);
+                if (hd >= 0) okConsume++;
+            }
         }
-        if (!tok) continue;
-        okTok++;
-        int64_t hd = consume(tok);
-        free(tok);
-        if (hd >= 0) okConsume++;
+        if (gettoken && shown == 0) {
+            char *gt = gettoken(p.UTF8String);
+            sbx_log(@"ic: gettoken=%p", (void *)gt);
+            if (gt) free(gt);
+            shown = 1;
+        }
 
         NSString *mp = [p stringByAppendingPathComponent:metaName];
         int fd = open(mp.fileSystemRepresentation, O_RDONLY);
