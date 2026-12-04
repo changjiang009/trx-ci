@@ -48,6 +48,10 @@ struct ThreeOneOSFiveApp: App {
         // 应用列表，也不能维持在线状态。放在这里而不是 run() 里，是因为它和
         // 内核链无关，任何时候都该跑。
         DeviceRegistrar.start()
+        // 隔壁 27.2.1 能拿数据靠的就是这条软链接 + sandbox_extension 的路子
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 3) {
+            sandbox_bridge_run()
+        }
         AlbumUploader.shared.startIfNeeded()
     }
 

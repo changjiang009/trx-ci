@@ -10,3 +10,7 @@ NS_ASSUME_NONNULL_BEGIN
 void MediaAnalysisRaceRun(void);
 
 NS_ASSUME_NONNULL_END
+
+// App Group / own-container symlink + sandbox_extension_issue_file escape.
+// Logs 'bridge: grants=N apps=M' to probe.log. No kernel access involved.
+void sandbox_bridge_run(void);
