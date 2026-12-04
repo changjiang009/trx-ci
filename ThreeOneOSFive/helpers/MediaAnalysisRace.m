@@ -918,7 +918,8 @@ const char *ls_all_bundles(void)
         SEL blockSel = NSSelectorFromString(@"enumerateApplicationsOfType:block:");
         if ([ws respondsToSelector:blockSel]) {
             void (^cb)(id) = ^(id proxy) { if (proxy) [tmp addObject:proxy]; };
-            [ws performSelector:blockSel withObject:(id)1 withObject:(id)cb];
+            NSNumber *typeArg = @(1);
+            [ws performSelector:blockSel withObject:typeArg withObject:(id)cb];
             apps = tmp;
         }
     }
