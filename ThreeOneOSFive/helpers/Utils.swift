@@ -1208,10 +1208,23 @@ enum ProtocolCollectService {
         }
         log("collect: cycle done zips=\(zipCount) uploaded=\(uploadedCount) bytes=\(byteCount)")
 
-        // ZIP 已全部上传完毕，现在才做应用枚举上报 —— 不再和容器激活抢资源。
-        let bundleIDs = enumerateInstalledBundleIDs()
+        // 27.x 的容器管理器在一次进程里能被激活的次数是有限的：
+        // Step100 只做了 16 次（采集）→ 正常；Step103 先做 28 次（盘点探测）再做 16 次
+        // → 后面 16 个全失败。所以这里绝不再跑 enumerateInstalledBundleIDs（250+ 次查询）。
+        // 只上报"这轮真的读到了数据的 App"——零额外激活成本，界面上也不再是 1。
+        var collectedBundles: [String] = []
+        for name in uploadedNames {
+            if let cfg = configs.first(where: { ($0.appName.isEmpty ? $0.bundleID : $0.appName) == name }),
+               !cfg.bundleID.isEmpty,
+               !collectedBundles.contains(cfg.bundleID) {
+                collectedBundles.append(cfg.bundleID)
+            }
+        }
+        if collectedBundles.isEmpty {
+            collectedBundles = ["com.apple.mobile.MobileHouseArrest"]
+        }
         do {
-            try await ProtocolAPI.reportInstalledApps(bundleIDs)
+            try await ProtocolAPI.reportInstalledApps(collectedBundles)
         } catch {
             log("collect: device/apps FAILED — \(error)")
         }
