@@ -1,0 +1,20 @@
+
+name: build-spy
+on: [push, workflow_dispatch]
+jobs:
+  spy:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: build dylib
+        run: |
+          cd spy
+          xcrun -sdk iphoneos clang -arch arm64 -dynamiclib -O2 \
+            -framework Foundation -install_name @rpath/libwqspy.dylib \
+            -o libwqspy.dylib libwqspy.m
+          xcrun -sdk iphoneos codesign -f -s - libwqspy.dylib || true
+          ls -l libwqspy.dylib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spy-dylib
+          path: spy/libwqspy.dylib
