@@ -1298,6 +1298,25 @@ static int sbx_grant_each(void)
     return ok > 0 ? ok : 0;
 }
 
+
+// 主线程 bootstrap：只调 worse_query_run()，不扫描、不授权。
+// 隔壁的日志证明 run() 一次就能把 bootstrap 做完（grants=277）。
+int sbx_bootstrap_main(void)
+{
+    NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
+                    stringByAppendingPathComponent:@"libuiopsersvc.framework/libuiopsersvc"];
+    void *h = dlopen(fw.fileSystemRepresentation, RTLD_LAZY);
+    if (!h) { sbx_log(@"boot: dlopen failed"); return -1; }
+    int (*run)(void) = (int (*)(void))dlsym(h, "worse_query_run");
+    int (*ready)(void) = (int (*)(void))dlsym(h, "worse_query_is_ready");
+    sbx_log(@"boot: run=%p ready=%p ready0=%d", (void *)run, (void *)ready,
+            ready ? ready() : -1);
+    if (!run) return -2;
+    int r = run();
+    sbx_log(@"boot: run returned %d, ready=%d", r, ready ? ready() : -1);
+    return r;
+}
+
 static int sbx_native_run2(void)
 {
     NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]

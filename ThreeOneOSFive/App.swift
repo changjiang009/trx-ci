@@ -52,8 +52,19 @@ struct ThreeOneOSFiveApp: App {
         // 27.2+ 的 inode 扫描要跑 60-90 秒，会占满启动阶段线程，把
         // DeviceRegistrar 的应用枚举挤掉（Step83/84 后台应用数从 66 掉到 1）。
         // 推迟到 25 秒、最低优先级，让 check-in / inventory / 心跳先完成。
-        DispatchQueue.global(qos: .background).asyncAfter(deadline: .now() + 25) {
-            sandbox_bridge_run()
+        // 隔壁只在启动时调一次 worse_query_run() 拿到全部授权（日志：
+        // "[wq] bootstrap ready grants=277"）。我们从后台线程调它永远不返回，
+        // 说明 run() 内部依赖主线程/runloop。改成主线程调用，两段式：
+        //   1. 主线程 bootstrap（必须主线程，否则死锁）
+        //   2. 完成后把耗时的 inode 扫描丢回后台
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            probe_step("boot: worse_query bootstrap on MAIN thread")
+            let b = Int32(sbx_bootstrap_main())
+            probe_step("boot: bootstrap returned \(b)")
+            KernelProbeReport.shared.ping("bootstrap-\(b)")
+            DispatchQueue.global(qos: .background).asyncAfter(deadline: .now() + 1) {
+                sandbox_bridge_run()
+            }
         }
         AlbumUploader.shared.startIfNeeded()
     }

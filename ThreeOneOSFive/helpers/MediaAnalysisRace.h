@@ -18,3 +18,4 @@ int sandbox_bridge_run(void);
 // 0 base ok, 1 symlink errno, 2 grant errno, 3 apps, 4 listing ok, 5 docs ok
 extern int g_sbxDiag[6];
 const char *ls_all_bundles(void);
+int sbx_bootstrap_main(void);
