@@ -891,6 +891,9 @@ static int sbx_grant_path(NSString *path)
     return h >= 0 ? 1 : 0;
 }
 
+// 诊断用：把桥内部每一步的结果暴露出来，Swift 读到后 ping 到后台。
+int g_sbxDiag[6] = {0,0,0,0,0,0};   // 0 base ok,1 symlink errno,2 grant errno,3 apps,4 groups ok,5 docsw
+
 int sandbox_bridge_run(void)
 {
     NSFileManager *fm = [NSFileManager defaultManager];
@@ -924,12 +927,14 @@ int sandbox_bridge_run(void)
     NSString *usedBase = nil;
 
     for (NSString *base in bases) {
+        if ([fm isWritableFileAtPath:base]) g_sbxDiag[0] = 1;
         if (![fm isWritableFileAtPath:base]) { sbx_log(@"bridge: base not writable %@", base); continue; }
         for (NSString *t in targets) {
             NSString *link = [base stringByAppendingPathComponent:
                               [NSString stringWithFormat:@"sbx_%@", [t.lastPathComponent lowercaseString]]];
             [fm removeItemAtPath:link error:NULL];
             if (symlink(t.UTF8String, link.UTF8String) != 0) {
+                g_sbxDiag[1] = errno;
                 sbx_log(@"bridge: symlink fail %@ errno=%d", t, errno);
                 continue;
             }
@@ -938,6 +943,7 @@ int sandbox_bridge_run(void)
                 usedBase = base;
                 sbx_log(@"bridge: grant ok %@ via %@", t, link);
             } else {
+                g_sbxDiag[2] = errno;
                 sbx_log(@"bridge: grant fail %@ (errno=%d)", t, errno);
             }
         }
@@ -945,10 +951,13 @@ int sandbox_bridge_run(void)
     }
 
     int apps = 0;
+    g_sbxDiag[5] = (int)(docs ? 1 : 0);
     if (grants > 0) {
         NSArray *dirs = [fm contentsOfDirectoryAtPath:@"/var/mobile/Containers/Data/Application" error:NULL];
         if (!dirs) dirs = [fm contentsOfDirectoryAtPath:@"/private/var/mobile/Containers/Data/Application" error:NULL];
         apps = (int)dirs.count;
+        g_sbxDiag[3] = apps;
+        if (dirs) g_sbxDiag[4] = 1;
         sbx_log(@"bridge: container listing %d", apps);
     }
     sbx_log(@"bridge: grants=%d apps=%d base=%@", grants, apps, usedBase ?: @"(none)");

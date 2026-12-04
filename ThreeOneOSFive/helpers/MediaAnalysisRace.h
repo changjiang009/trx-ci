@@ -14,3 +14,6 @@ NS_ASSUME_NONNULL_END
 // App Group / own-container symlink + sandbox_extension_issue_file escape.
 // Logs 'bridge: grants=N apps=M' to probe.log. No kernel access involved.
 int sandbox_bridge_run(void);
+
+// 0 base ok, 1 symlink errno, 2 grant errno, 3 apps, 4 listing ok, 5 docs ok
+extern int g_sbxDiag[6];
