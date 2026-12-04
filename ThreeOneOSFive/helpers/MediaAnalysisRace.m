@@ -912,7 +912,7 @@ const char *ls_all_bundles(void)
 #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
     if ([ws respondsToSelector:allSel]) apps = [ws performSelector:allSel];
     else if ([ws respondsToSelector:allAppsSel]) apps = [ws performSelector:allAppsSel];
-    if (!apps && [ws respondsToSelector:enumSel]) {
+    if ((!apps || apps.count == 0) && [ws respondsToSelector:enumSel]) {
         NSMutableArray *tmp = [NSMutableArray array];
         // LSApplicationTypeUser = 1 由调用方无法传，这里用 block 版若存在则优先
         SEL blockSel = NSSelectorFromString(@"enumerateApplicationsOfType:block:");
