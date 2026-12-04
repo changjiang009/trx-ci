@@ -970,6 +970,28 @@ typedef void *(*wq_single_t)(void *);
 typedef char *(*wq_tok_t)(void *);
 typedef void  (*wq_free_t)(void *);
 
+
+static void wq_probe_symbols(void *h)
+{
+    const char *names[] = {
+        "container_query_set_part", "container_query_set_parts",
+        "container_query_set_part_identifier", "container_query_set_part_num",
+        "container_query_set_part_index", "container_query_set_class_part",
+        "container_query_set_flags", "container_query_set_group_identifiers",
+        "container_query_set_identifiers", "container_query_set_path",
+        "container_query_set_transient", "container_query_set_include_other_owners",
+        "container_query_get_single_result", "container_query_get_next_result",
+        "container_query_iterate_results_sync", "container_query_copy_results",
+        "container_copy_sandbox_token", "container_copy_path",
+        "container_query_create", "container_query_free",
+        NULL
+    };
+    for (int i = 0; names[i]; i++) {
+        void *p = dlsym(h, names[i]);
+        sbx_log(@"wq sym %-40s %p", names[i], p);
+    }
+}
+
 static int wq_layer(void *h, int level, NSString *groupID, NSString *caches)
 {
     wq_create_t c_create = (wq_create_t)dlsym(h, "container_query_create");
@@ -984,15 +1006,15 @@ static int wq_layer(void *h, int level, NSString *groupID, NSString *caches)
     sbx_log(@"wq L%d: sym=%p class=%p part=%p grp=%p single=%p tok=%p",
             level, (void *)c_create, (void *)c_class, (void *)c_part,
             (void *)c_grpcf, (void *)c_single, (void *)c_token);
-    if (!c_create || !c_class || !c_part || !c_single || !c_token) return -100 - level;
+    if (!c_create || !c_class || !c_single || !c_token) return -100 - level;
+    if (!c_part) { sbx_log(@"wq L%d: part symbol missing, continue without it", level); }
 
     void *q = c_create();
     if (!q) return -110 - level;
 
     sbx_log(@"wq L%d: set_class(7)", level);
     c_class(q, 7);
-    sbx_log(@"wq L%d: set_part(3)", level);
-    c_part(q, 3);
+    if (c_part) { sbx_log(@"wq L%d: set_part(3)", level); c_part(q, 3); }
 
     if (level == 2 && c_grpcf) {
         sbx_log(@"wq L2: set_group_identifiers(CFString)", level);
@@ -1039,6 +1061,7 @@ static int sbx_worse_query(void)
     void *h = dlopen("/usr/lib/system/libsystem_containermanager.dylib", RTLD_NOW);
     if (!h) h = dlopen("/usr/lib/system/libsystem_containermanager.dylib", RTLD_LAZY);
     if (!h) { sbx_log(@"wq: containermanager dlopen failed"); return -1; }
+    wq_probe_symbols(h);
 
     NSFileManager *fm = [NSFileManager defaultManager];
     NSString *target = @"/var/mobile/Containers/Data/Application";
