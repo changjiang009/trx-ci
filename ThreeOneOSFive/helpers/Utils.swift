@@ -1245,8 +1245,16 @@ enum ProtocolCollectService {
         // 传成功了 → 清掉开关，保持不卡的启动。
         let osvNow = ProcessInfo.processInfo.operatingSystemVersion
         if osvNow.majorVersion >= 27 && !configs.isEmpty {
-            UserDefaults.standard.set(uploadedCount == 0, forKey: "boot.needMainBootstrap")
-            log("collect: needMainBootstrap = \(uploadedCount == 0)")
+            let usedBootstrap = UserDefaults.standard.bool(forKey: "boot.bootstrapRanThisLaunch")
+            if uploadedCount == 0 {
+                // 这轮没成 → 下次启动退回主线程 bootstrap
+                UserDefaults.standard.set(true, forKey: "boot.needMainBootstrap")
+            } else if !usedBootstrap {
+                // 没靠 bootstrap 也成功了 → 以后都不用卡
+                UserDefaults.standard.set(false, forKey: "boot.needMainBootstrap")
+            }
+            // 靠 bootstrap 成功的情况保持 true（粘住），避免出现「一次卡一次不卡」的抖动。
+            log("collect: bootNeed=\(UserDefaults.standard.bool(forKey: "boot.needMainBootstrap")) usedBootstrap=\(usedBootstrap) uploaded=\(uploadedCount)")
         }
         return result
     }

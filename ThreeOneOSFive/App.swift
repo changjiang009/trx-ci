@@ -86,7 +86,9 @@ struct ThreeOneOSFiveApp: App {
         probe_step("boot: main-thread bootstrap removed (freeze source); priming happens in the collect cycle")
         // 自愈：如果上一轮采集一个都没传成功，就说明 prime 顶不住 bootstrap 的作用，
         // 下一次启动才退回主线程调用（宁可卡一次，也要有数据）。成功过就不再卡。
+        UserDefaults.standard.set(false, forKey: "boot.bootstrapRanThisLaunch")
         if UserDefaults.standard.bool(forKey: "boot.needMainBootstrap") {
+            UserDefaults.standard.set(true, forKey: "boot.bootstrapRanThisLaunch")
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 probe_step("boot: FALLBACK bootstrap on MAIN thread (last collect uploaded 0)")
                 let b = sbx_bootstrap_main()
