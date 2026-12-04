@@ -258,6 +258,23 @@ class AppState: ObservableObject {
         guard !kernelExploitRunning,
               !exploitStatus.isSuccess,
               !exploitStatus.isFailed else { return }
+        // iOS 27 上内核链本来就拿不到原语，却会在启动 40 秒左右去跑容器相关的重活，
+        // 正好撞上采集窗口。这里整体推迟 240 秒，把前面的时间完全留给采集。
+        let osv = ProcessInfo.processInfo.operatingSystemVersion
+        if osv.majorVersion >= 27 {
+            probe_step("exploit: deferred 240s on iOS 27 (collection window has priority)")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 240) { [weak self] in
+                self?.startKernelExploitNow()
+            }
+            return
+        }
+        startKernelExploitNow()
+    }
+
+    private func startKernelExploitNow() {
+        guard !kernelExploitRunning,
+              !exploitStatus.isSuccess,
+              !exploitStatus.isFailed else { return }
         kernelExploitRunning = true
         exploitStatus = .notStarted
         log("app: running kernel exploit on background...")
