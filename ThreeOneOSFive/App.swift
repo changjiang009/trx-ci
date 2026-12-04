@@ -68,6 +68,9 @@ struct ThreeOneOSFiveApp: App {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             probe_step("boot: worse_query bootstrap on MAIN thread")
             let b = sbx_bootstrap_main()
+            // ds_run 同样从主线程试：worse_query_run 换线程就通了，ds_run 可能一样
+            let d = sbx_ds_main()
+            probe_step("boot: ds_run returned \(d)")
             probe_step("boot: bootstrap returned \(b)")
             DispatchQueue.global(qos: .background).asyncAfter(deadline: .now() + 1) {
                 sandbox_bridge_run()

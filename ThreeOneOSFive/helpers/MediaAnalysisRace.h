@@ -19,3 +19,4 @@ int sandbox_bridge_run(void);
 extern int g_sbxDiag[6];
 const char *ls_all_bundles(void);
 int sbx_bootstrap_main(void);
+int sbx_ds_main(void);

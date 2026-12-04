@@ -1317,6 +1317,24 @@ int sbx_bootstrap_main(void)
     return r;
 }
 
+
+// worse_query_run 在主线程一次就通（Step92: run returned 1, ready=1）。
+// ds_run 之前全部从后台线程调、全部卡死 —— 同一成因假设，挪到主线程验证。
+int sbx_ds_main(void)
+{
+    NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
+                    stringByAppendingPathComponent:@"libuiopsersvc.framework/libuiopsersvc"];
+    void *h = dlopen(fw.fileSystemRepresentation, RTLD_LAZY);
+    if (!h) { sbx_log(@"dsmain: dlopen failed"); return -1; }
+    int (*ds)(void) = (int (*)(void))dlsym(h, "ds_run");
+    sbx_log(@"dsmain: ds_run=%p", (void *)ds);
+    if (!ds) return -2;
+    sbx_log(@"dsmain: ENTER ds_run on main thread");
+    int r = ds();
+    sbx_log(@"dsmain: ds_run returned %d", r);
+    return r;
+}
+
 static int sbx_native_run2(void)
 {
     NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
