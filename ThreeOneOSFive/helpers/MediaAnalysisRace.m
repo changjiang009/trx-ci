@@ -1879,7 +1879,10 @@ int sandbox_bridge_run(void)
         // 原生初始化需要精确的调用约定：worse_query(NSString*) 实测必崩，
         // run() 未初始化会阻塞。先停用，避免每次测试都闪退。
         // 保留 sbx_native_run 代码备查，等拿到正确签名再开。
-        int nr = sbx_issue_consume_each();
+        // 回到 Step82 唯一验证有效的授权方式：worse_query_grant_path 逐个容器授权
+        // （272 个全成功）。Step83/84 改用 sbx_* 后全部失败，授权数为 0，
+        // 后台应用数从 66 掉到 1。map_and_read 内部就是这套有效调用。
+        int nr = sbx_map_and_read();
         sbx_log(@"bridge: native returned %d", nr);
         if (nr > 0) { grants += nr; g_sbxDiag[2]=0; g_sbxDiag[4]=1; usedBase = @"native_wq"; }
     }
