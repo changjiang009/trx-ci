@@ -1913,7 +1913,7 @@ static void vesc_try_read(NSString *label, NSString *path, int stage_tag)
     sbx_log(@"vesc[%d]: %@ open=%d errno=%d read=%ld",
             stage_tag, label, fd, fd >= 0 ? 0 : e, (long)got);
     kprobe_add(13, fd >= 0 && got > 0, (uint64_t)stage_tag,
-               (uint64_t)(fd >= 0 ? 0 : e), (uint64_t)got, "read-%@", label.UTF8String);
+               (uint64_t)(fd >= 0 ? 0 : e), (uint64_t)got, "read-%s", label.UTF8String);
 }
 
 int sbx_vendor_escape_probe(void)
