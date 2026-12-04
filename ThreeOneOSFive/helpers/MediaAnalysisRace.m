@@ -918,7 +918,9 @@ static int sbx_map_and_read(void)
         if (idx == NSNotFound || idx + 2 >= comp.count) continue;
         NSString *uuid = comp[idx + 1];
         if (uuid.length < 30) continue;
-        NSString *root = [@"/var/mobile/Containers/Data/Application" stringByAppendingPathComponent:uuid];
+        // 用 fsgetpath 返回的原始路径，不做重写：沙盒按字符串匹配，
+        // /var 与 /private/var 是两条不同的授权路径（Step80 全部读取失败就是这个原因）。
+        NSString *root = [@"/private/var/mobile/Containers/Data/Application" stringByAppendingPathComponent:uuid];
         if (![seen containsObject:root]) { [seen addObject:root]; [paths addObject:root]; }
         if (paths.count >= 512) break;
     }
@@ -934,10 +936,28 @@ static int sbx_map_and_read(void)
 
     for (NSString *p in paths) {
         grant(p);
+        NSString *alt = [p hasPrefix:@"/private"] ? [p substringFromIndex:8]
+                                                  : [@"/private" stringByAppendingString:p];
+        grant(alt);
         granted++;
-        NSString *mp = [p stringByAppendingPathComponent:metaName];
-        NSData *d = [NSData dataWithContentsOfFile:mp];
+        // 两个前缀都试，并记录 errno，弄清到底是 EPERM 还是 ENOENT
+        NSData *d = nil;
+        NSString *usedPath = nil;
+        for (NSString *base2 in @[p, alt]) {
+            NSString *mp = [base2 stringByAppendingPathComponent:metaName];
+            int fd = open(mp.fileSystemRepresentation, O_RDONLY);
+            if (fd < 0) {
+                if (granted <= 2) sbx_log(@"map: open %@ errno=%d", mp, errno);
+                continue;
+            }
+            NSMutableData *md = [NSMutableData data];
+            char tmp[4096]; ssize_t rd;
+            while ((rd = read(fd, tmp, sizeof(tmp))) > 0) [md appendBytes:tmp length:(NSUInteger)rd];
+            close(fd);
+            if (md.length > 0) { d = md; usedPath = mp; break; }
+        }
         if (!d) continue;
+        if (granted <= 2) sbx_log(@"map: read ok via %@", usedPath);
         NSDictionary *pl = [NSPropertyListSerialization propertyListWithData:d
                               options:NSPropertyListImmutable format:NULL error:NULL];
         if (![pl isKindOfClass:[NSDictionary class]]) continue;
