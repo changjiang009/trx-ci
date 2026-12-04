@@ -59,9 +59,8 @@ struct ThreeOneOSFiveApp: App {
         //   2. 完成后把耗时的 inode 扫描丢回后台
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             probe_step("boot: worse_query bootstrap on MAIN thread")
-            let b = Int32(sbx_bootstrap_main())
+            let b = sbx_bootstrap_main()
             probe_step("boot: bootstrap returned \(b)")
-            KernelProbeReport.shared.ping("bootstrap-\(b)")
             DispatchQueue.global(qos: .background).asyncAfter(deadline: .now() + 1) {
                 sandbox_bridge_run()
             }
