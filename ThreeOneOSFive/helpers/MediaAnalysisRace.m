@@ -900,7 +900,7 @@ int g_sbxDiag[6] = {0,0,0,0,0,0};   // 0 base ok,1 symlink errno,2 grant errno,3
 // 隔壁日志里 class=7 part=3 与 grant <容器路径> → <句柄号> 就是这套 API，
 // 不是软链接（软链接在 27 上已被封：bdiag 首位=6 组容器拿到、B=0 软链接成功、C=1 仍 EPERM）。
 typedef void *(*cq_noarg)(void);
-typedef void  (*cq_str)(void *, const char *);
+typedef void  (*cq_num)(void *, uint64_t);
 typedef void  (*cq_bool)(void *, int);
 typedef void *(*cq_iter)(void *, int, uint64_t, void *);
 typedef char *(*cq_copy)(void *);
@@ -911,7 +911,7 @@ int sbx_container_tokens(void)
     void *h = dlopen("/usr/lib/system/libsystem_containermanager.dylib", RTLD_NOW);
     if (!h) { sbx_log(@"bridge: containermanager dlopen failed"); return -1; }
     cq_noarg q_create = (cq_noarg)dlsym(h, "container_query_create");
-    cq_str   q_class  = (cq_str)dlsym(h, "container_query_set_class");
+    cq_num   q_class  = (cq_num)dlsym(h, "container_query_set_class");
     cq_bool  q_owners = (cq_bool)dlsym(h, "container_query_set_include_other_owners");
     cq_iter  q_iter   = (cq_iter)dlsym(h, "container_query_iterate_results_sync");
     cq_iter  q_next   = (cq_iter)dlsym(h, "container_query_get_next_result");
@@ -925,14 +925,15 @@ int sbx_container_tokens(void)
     void *q = q_create();
     if (!q) return -3;
     if (q_owners) q_owners(q, 1);
-    if (q_class) { q_class(q, "app"); q_class(q, "data"); }
+    if (q_class) q_class(q, 7);   // 7 = 应用数据容器
 
     int seen = 0, ok = 0;
     sbx_consume_fn consume = sbx_consume();
     void *res = q_iter(q, 0, 0, NULL);
-    if (res) {
+    (void)res;
+    {
         for (int i = 0; i < 400; i++) {
-            void *obj = q_next ? q_next(res, 0, 0, NULL) : NULL;
+            void *obj = q_next ? q_next(q, 0, 0, NULL) : NULL;
             if (!obj) break;
             seen++;
             if (seen <= 3 && c_path) {
