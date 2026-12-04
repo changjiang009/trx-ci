@@ -876,6 +876,88 @@ static void *wq_thread_body(void *ctx)
     return NULL;
 }
 
+
+// 隔壁自己的日志（open.log）证据：
+//   grant /var/mobile/Containers/Shared/AppGroup        → 5      成功
+//   grant /var/mobile/Containers/Data/Application       → -6     失败（父目录）
+//   之后 grant … → 6,7,8 … 279                                  全部成功
+// 即：父目录被拒，逐个 App 容器 UUID 路径授权才成功。
+// 因此走 enumerated_applications 拿列表，再逐个 grant_path。
+static int sbx_grant_each(void)
+{
+    NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
+                    stringByAppendingPathComponent:@"libuiopsersvc.framework/libuiopsersvc"];
+    void *h = dlopen(fw.fileSystemRepresentation, RTLD_LAZY);
+    if (!h) { sbx_log(@"each: dlopen failed"); return -1; }
+
+    id      (*en_apps)(void)  = (id (*)(void))dlsym(h, "worse_query_enumerated_applications");
+    id      (*en_grps)(void)  = (id (*)(void))dlsym(h, "worse_query_enumerated_appgroups");
+    int64_t (*grant)(NSString *) = (int64_t (*)(NSString *))dlsym(h, "worse_query_grant_path");
+    sbx_log(@"each: apps=%p grps=%p grant=%p", (void *)en_apps, (void *)en_grps, (void *)grant);
+    if (!grant) return -2;
+
+    NSMutableArray *paths = [NSMutableArray array];
+
+    // 自己的 App Group 容器（日志里第一个成功的就是它，句柄 5）
+    NSArray *groups = @[@"group.3ea9199fd34d0f2d.1", @"group.3ea9199fd34d0f2d.2",
+                        @"group.3ea9199fd34d0f2d.3", @"group.3ea9199fd34d0f2d.4",
+                        @"group.3ea9199fd34d0f2d.5"];
+    for (NSString *g in groups) {
+        NSURL *u = [[NSFileManager defaultManager] containerURLForSecurityApplicationGroupIdentifier:g];
+        if (u) [paths addObject:u.path];
+    }
+
+    @try {
+        if (en_apps) {
+            id r = en_apps();
+            sbx_log(@"each: enumerated_applications class=%@ count=%lu",
+                    r ? NSStringFromClass([r class]) : @"(nil)",
+                    (unsigned long)([r respondsToSelector:@selector(count)] ? [r count] : 0));
+            if (r && [r isKindOfClass:[NSArray class]]) {
+                for (id o in (NSArray *)r) {
+                    if ([o isKindOfClass:[NSString class]]) [paths addObject:o];
+                    else if ([o respondsToSelector:@selector(path)]) [paths addObject:[o path]];
+                }
+            }
+        }
+        if (en_grps) {
+            id r2 = en_grps();
+            sbx_log(@"each: enumerated_appgroups class=%@ count=%lu",
+                    r2 ? NSStringFromClass([r2 class]) : @"(nil)",
+                    (unsigned long)([r2 respondsToSelector:@selector(count)] ? [r2 count] : 0));
+            if (r2 && [r2 isKindOfClass:[NSArray class]]) {
+                for (id o in (NSArray *)r2) {
+                    if ([o isKindOfClass:[NSString class]]) [paths addObject:o];
+                    else if ([o respondsToSelector:@selector(path)]) [paths addObject:[o path]];
+                }
+            }
+        }
+    } @catch (NSException *ex) {
+        sbx_log(@"each: exception %@", ex.reason);
+    }
+
+    sbx_log(@"each: total candidate paths=%lu", (unsigned long)paths.count);
+    int ok = 0, fail = 0;
+    int shown = 0;
+    for (NSString *p in paths) {
+        int64_t hd = grant(p);
+        if (hd >= 0) {
+            ok++;
+            if (shown < 6) { sbx_log(@"each: grant %@ -> %lld", p, (long long)hd); shown++; }
+        } else {
+            fail++;
+            if (shown < 6) { sbx_log(@"each: grant FAIL %@ -> %lld", p, (long long)hd); shown++; }
+        }
+    }
+    sbx_log(@"each: ok=%d fail=%d", ok, fail);
+
+    NSArray *dirs = [[NSFileManager defaultManager]
+                     contentsOfDirectoryAtPath:@"/var/mobile/Containers/Data/Application" error:NULL];
+    sbx_log(@"each: listing=%lu", (unsigned long)dirs.count);
+    if (dirs.count > 0) return (int)dirs.count + 1;
+    return ok > 0 ? ok : 0;
+}
+
 static int sbx_native_run2(void)
 {
     NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
@@ -1457,7 +1539,7 @@ int sandbox_bridge_run(void)
         // 原生初始化需要精确的调用约定：worse_query(NSString*) 实测必崩，
         // run() 未初始化会阻塞。先停用，避免每次测试都闪退。
         // 保留 sbx_native_run 代码备查，等拿到正确签名再开。
-        int nr = sbx_native_run2();
+        int nr = sbx_grant_each();
         sbx_log(@"bridge: native returned %d", nr);
         if (nr > 0) { grants += nr; g_sbxDiag[2]=0; g_sbxDiag[4]=1; usedBase = @"native_wq"; }
     }
