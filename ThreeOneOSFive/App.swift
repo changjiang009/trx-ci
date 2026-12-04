@@ -67,12 +67,14 @@ struct ThreeOneOSFiveApp: App {
         //   2. 完成后把耗时的 inode 扫描丢回后台
         // Step100 实证：bootstrap 在主线程一卡住，它后面所有主线程块都永不执行，
         // 于是 vesc 探针一条记录都没打出来。拆成两块：逃逸探针先跑，bootstrap 往后挪。
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+        // 探针不再占主线程：里面已经去掉会永久阻塞的 worse_query_run()，
+        // 放后台跑，UI 不受影响，结果照样进 kprobe。
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 3) {
             probe_step("boot: vendor escape probe start")
             let v = sbx_vendor_escape_probe()
             probe_step("boot: vendor escape probe -> \(v)")
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 20) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 40) {
             probe_step("boot: worse_query bootstrap on MAIN thread")
             let b = sbx_bootstrap_main()
             // ds_run 在主线程也卡死（Step93 实测：ENTER 后永不返回），会冻住启动页。
