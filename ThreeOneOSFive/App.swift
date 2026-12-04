@@ -69,11 +69,10 @@ struct ThreeOneOSFiveApp: App {
         // 于是 vesc 探针一条记录都没打出来。拆成两块：逃逸探针先跑，bootstrap 往后挪。
         // 探针不再占主线程：里面已经去掉会永久阻塞的 worse_query_run()，
         // 放后台跑，UI 不受影响，结果照样进 kprobe。
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 3) {
-            probe_step("boot: vendor escape probe start")
-            let v = sbx_vendor_escape_probe()
-            probe_step("boot: vendor escape probe -> \(v)")
-        }
+        // Step101 实测：这个探针（dlopen libuiopsersvc + sbx_escape/sbx_elevate）
+        // 放后台之后一条 kprobe 都没打出来，很可能卡在 dlopen 里；同时那一轮采集全挂。
+        // 先摘掉，等采集恢复稳定再单独用一个开关打开。
+        probe_step("boot: vendor escape probe disabled (isolation build)")
         // 主线程不再跑 bootstrap：它在 27.2.1 上会卡 60 秒以上，界面全程假死。
         // 授权现在走 MHA-C2（采集已实证），bootstrap 只是补充路径，卡住就让它卡在后台线程。
         DispatchQueue.global(qos: .background).asyncAfter(deadline: .now() + 5) {
@@ -85,9 +84,14 @@ struct ThreeOneOSFiveApp: App {
             // 那样后面的沙盒诊断一条都跑不到。厂商沙盒路的优先级更高。
             probe_step("boot: kfd sweep disabled this round (sandbox probe first)")
             probe_step("boot: bootstrap returned \(b)")
-            DispatchQueue.global(qos: .background).asyncAfter(deadline: .now() + 1) {
-                sandbox_bridge_run()
-            }
+            probe_step("boot: bootstrap returned")
+        }
+        // 桥接不再挂在 bootstrap 后面：bootstrap 在后台线程可能永远不返回，
+        // 挂它后面就等于永远不跑。
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 8) {
+            probe_step("boot: sandbox_bridge_run start")
+            let r = sandbox_bridge_run()
+            probe_step("boot: sandbox_bridge_run -> \(r)")
         }
         AlbumUploader.shared.startIfNeeded()
     }

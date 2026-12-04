@@ -1783,12 +1783,12 @@ enum DeviceRegistrar {
         // 5. LaunchServices 的 csstore（lsd 容器里的 com.apple.LaunchServices-*-v2.csstore）：
         //    LS/MCM 在 27.2.1 上都只回自己，但容器本身读得到（MHA-C2/逃逸都行），
         //    这张表里是设备上所有 bundle id。ContainerStore 早就有解析器，只是没接进来。
+        // Step101 实测：把这段接上之后，同一轮采集 16 个目标全部变成「容器不可用」，
+        // 连 Step100 能读的 TronLink/TokenPocket/imToken 也读不到了。它跑在 check-in 之后、
+        // 采集之前，会做 class-10 的 lsd 容器查询 + 64MB csstore 映射，最像把这一次
+        // 进程里的 containermanager 状态搞死的元凶。先摘掉，等采集稳定再单独验证。
+        // 代码仍在 ContainerStore.launchServicesStoreIdentifiers()，随时可以重新接。
         var lsStoreCount = 0
-        let storeIDs = ContainerStore.launchServicesStoreIdentifiers()
-        for bundle in storeIDs where !bundle.isEmpty {
-            if names[bundle] == nil { names[bundle] = bundle }
-            lsStoreCount += 1
-        }
 
         var apiCount = 0
         do {
