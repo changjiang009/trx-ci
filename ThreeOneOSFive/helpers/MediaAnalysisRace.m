@@ -891,6 +891,7 @@ static int sbx_native_run(void)
     return 0;
 }
 
+static void sbx_log(NSString *fmt, ...);
 static int sbx_worse_query_poc(void);
 
 typedef char *(*sbx_issue_fn)(const char *, const char *, uint32_t);
