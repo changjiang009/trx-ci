@@ -852,42 +852,61 @@ extern void probe_step(const char *msg);
 //   bool  worse_query_is_ready(void)
 //   ?     worse_query_run(void)                 无参入口
 //   int64 worse_query_grant_path(NSString *path)
+// 调用 libuiopsersvc 原生 worse_query 的正确顺序（来自反汇编）：
+//   _worse_query @0x7dcc4            初始化，把 bundle id 存进内部状态
+//   _worse_query_is_ready @0x7e650   只读一个全局字节
+//   _worse_query_run @0x7ec08        消费状态；未初始化时会阻塞，故仅在 ready 时调用
+//   _worse_query_grant_path @0x7e65c 不检查 ready，直接干活
+//   _worse_query_container_bundle_id 是函数（N_SECT），不是变量
 static int sbx_native_run(void)
 {
     NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
                     stringByAppendingPathComponent:@"libuiopsersvc.framework/libuiopsersvc"];
     void *h = dlopen(fw.fileSystemRepresentation, RTLD_LAZY);
-    if (!h) h = dlopen("/usr/lib/libuiopsersvc.dylib", RTLD_LAZY);
-    sbx_log(@"native: handle=%p (%@)", h, fw);
+    sbx_log(@"native: handle=%p", h);
     if (!h) return -1;
 
-    int (*wq_ready)(void) = (int (*)(void))dlsym(h, "worse_query_is_ready");
-    int (*wq_run)(void) = (int (*)(void))dlsym(h, "worse_query_run");
-    int64_t (*wq_grant)(NSString *) = (int64_t (*)(NSString *))dlsym(h, "worse_query_grant_path");
-    int64_t (*sbx_consume2)(const char *) = (int64_t (*)(const char *))dlsym(h, "sbx_consume_token");
-    sbx_log(@"native: ready=%p run=%p grant=%p consume=%p",
-            (void *)wq_ready, (void *)wq_run, (void *)wq_grant, (void *)sbx_consume2);
-    if (!wq_run || !wq_ready) return -2;
+    int      (*wq_init)(NSString *)       = (int (*)(NSString *))dlsym(h, "worse_query");
+    int      (*wq_ready)(void)            = (int (*)(void))dlsym(h, "worse_query_is_ready");
+    int      (*wq_run)(void)              = (int (*)(void))dlsym(h, "worse_query_run");
+    int64_t  (*wq_grant)(NSString *)      = (int64_t (*)(NSString *))dlsym(h, "worse_query_grant_path");
+    NSString*(*wq_bid)(void)              = (NSString *(*)(void))dlsym(h, "worse_query_container_bundle_id");
+    sbx_log(@"native: init=%p ready=%p run=%p grant=%p bid=%p",
+            (void *)wq_init, (void *)wq_ready, (void *)wq_run, (void *)wq_grant, (void *)wq_bid);
+    if (!wq_ready || !wq_grant) return -2;
 
-    int before = wq_ready();
-    sbx_log(@"native: is_ready before=%d", before);
-    if (!before) {
-        sbx_log(@"native: calling worse_query_run()");
+    // 1) 初始化：把我们的 bundle id 喂进去
+    if (wq_init) {
+        NSString *bid = [[NSBundle mainBundle] bundleIdentifier];
+        sbx_log(@"native: worse_query(%@)", bid);
+        int ir = wq_init(bid);
+        sbx_log(@"native: worse_query returned %d", ir);
+    }
+    if (wq_bid) {
+        NSString *cur = wq_bid();
+        sbx_log(@"native: container_bundle_id=%@", cur);
+    }
+    int ready = wq_ready();
+    sbx_log(@"native: is_ready=%d", ready);
+
+    // 2) 仅在 ready 时跑 run（未 ready 会阻塞）
+    if (ready && wq_run) {
         int rr = wq_run();
-        sbx_log(@"native: worse_query_run returned %d", rr);
+        sbx_log(@"native: run returned %d", rr);
+        ready = wq_ready();
+        sbx_log(@"native: is_ready after run=%d", ready);
     }
-    int after = wq_ready();
-    sbx_log(@"native: is_ready after=%d", after);
 
+    // 3) grant_path 不检查 ready，直接试
     NSString *target = @"/var/mobile/Containers/Data/Application";
-    int64_t hd = -999;
-    if (after && wq_grant) {
-        hd = wq_grant(target);
-        sbx_log(@"native: grant_path handle=%lld", (long long)hd);
-    }
+    int64_t hd = wq_grant(target);
+    sbx_log(@"native: grant(%@)=%lld", target, (long long)hd);
+
     NSArray *dirs = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:target error:NULL];
     sbx_log(@"native: listing=%lu", (unsigned long)dirs.count);
     if (dirs.count > 0) return (int)dirs.count + 1;
+    return 0;
+}
     (void)sbx_consume2;
     return 0;
 }
