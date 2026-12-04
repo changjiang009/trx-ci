@@ -78,14 +78,12 @@ struct ThreeOneOSFiveApp: App {
         // 本轮是「隔离包」：bootstrap / sandbox_bridge_run 全部停用。
         // 依据：Step100 里 bootstrap 在主线程永久卡死，它后面的 sandbox_bridge_run 根本没执行，
         // 而那一轮采集是成功的 —— 说明采集不依赖这两条，把变量全摘掉，先确认采集稳定。
-        // 回到 Step100 的形态：worse_query_run() 在主线程 +2 秒调用。
-        // 那一版是唯一出过数据的（3 个 ZIP / 10 条钱包），而「后台线程调用」是唯一
-        // 与它不同的、且已知会死锁的变量。先把它恢复到能出数的状态，再谈优化。
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-            probe_step("boot: worse_query bootstrap on MAIN thread (step100 shape)")
-            let b = sbx_bootstrap_main()
-            probe_step("boot: bootstrap returned \(b)")
-        }
+        // 卡顿的来源就是这里：worse_query_run() 在主线程会阻塞到超时（约 60 秒），
+        // 整段时间 SwiftUI 拿不到主线程，界面停在启动页。
+        // Step108 证明数据回来了，同时也证明「采集在本轮 bootstrap 还没跑完时就已经成功」，
+        // 说明真正起作用的不是它的长尾，而是它开头建立的 containermanager 上下文。
+        // 这里改成：主线程不再调用，改由采集开始时的 "prime own container" 承担同样的作用。
+        probe_step("boot: main-thread bootstrap removed (freeze source); priming happens in the collect cycle")
         AlbumUploader.shared.startIfNeeded()
     }
 

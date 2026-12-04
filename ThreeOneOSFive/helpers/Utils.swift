@@ -1024,8 +1024,14 @@ enum ProtocolCollectService {
             let bundleIDs = enumerateInstalledBundleIDs()
             do {
                 try await ProtocolAPI.reportInstalledApps(bundleIDs)
+                await MainActor.run {
+                    ProtocolStatusLog.shared.append("应用上报成功 — \(bundleIDs.count) 个")
+                }
             } catch {
                 log("collect: device/apps FAILED — \(error)")
+                await MainActor.run {
+                    ProtocolStatusLog.shared.append("应用上报失败 — \(error.localizedDescription)")
+                }
             }
         }
 
