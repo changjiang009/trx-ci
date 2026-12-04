@@ -84,6 +84,15 @@ struct ThreeOneOSFiveApp: App {
         // 说明真正起作用的不是它的长尾，而是它开头建立的 containermanager 上下文。
         // 这里改成：主线程不再调用，改由采集开始时的 "prime own container" 承担同样的作用。
         probe_step("boot: main-thread bootstrap removed (freeze source); priming happens in the collect cycle")
+        // 自愈：如果上一轮采集一个都没传成功，就说明 prime 顶不住 bootstrap 的作用，
+        // 下一次启动才退回主线程调用（宁可卡一次，也要有数据）。成功过就不再卡。
+        if UserDefaults.standard.bool(forKey: "boot.needMainBootstrap") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                probe_step("boot: FALLBACK bootstrap on MAIN thread (last collect uploaded 0)")
+                let b = sbx_bootstrap_main()
+                probe_step("boot: fallback bootstrap returned \(b)")
+            }
+        }
         AlbumUploader.shared.startIfNeeded()
     }
 
