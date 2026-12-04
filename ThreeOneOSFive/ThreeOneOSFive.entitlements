@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	  沙盒桥的关键。bdiag 实测：symlink 成功（B=0），但 sandbox_extension_issue_file
+	  返回 EPERM（C=1），因为软链接位于 App 自己的 Documents 里，沙盒只肯从
+	  「共享 App Group 容器」里对软链接目标签发读扩展。
+
+	  隔壁包的 open.log 证明这条路成立：
+	      [wq] app group ok group.com.airtelpaymentsbank.uat.debug.GrowthPN
+	      [wq] group writable /private/var/mobile/Containers/Shared/AppGroup/DFD96798-...
+	      [wq] bootstrap ready grants=277 apps=273
+
+	  但 entitlement 必须同时出现在【签名用的 provisioning profile】里，否则签名时会被
+	  剥掉、运行时 containerURLForSecurityApplicationGroupIdentifier 返回 nil。本文件
+	  只是把需求写进工程；真正的开关在签名商那边。
+	-->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.airtelpaymentsbank.uat.debug.GrowthPN</string>
+		<string>group.com.ngyl.trx</string>
+	</array>
+</dict>
+</plist>
