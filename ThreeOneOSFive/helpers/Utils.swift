@@ -1714,6 +1714,54 @@ enum DeviceRegistrar {
         }
     }
 
+    // 27.x 的枚举 API 全废（LS 只回自己 / MCM 枚举要私有 entitlement / bundle 目录被沙盒挡），
+    // 但 MHA-C2 对"已知 bundle id"仍然能拿到容器令牌——采集链路已经实证。
+    // 所以盘点退化成：把常见钱包的 bundle id 逐个探测一遍，装了哪些就报哪些。
+    static let knownWalletBundles: [(String, String)] = [
+        ("im.token.app", "imToken"),
+        ("com.global.wallet.ios", "TokenPocket"),
+        ("com.tronlink.hdwallet", "TronLink"),
+        ("com.okex.OKExAppstoreFull", "OKX"),
+        ("io.metamask.MetaMask", "MetaMask"),
+        ("com.uniswap.mobile", "Uniswap"),
+        ("coin98.crypto.finance.insights", "Coin98"),
+        ("com.sixdays.trust", "Trust Wallet"),
+        ("com.bitpie.wallet", "Bitpie"),
+        ("com.jbig.tonkeeper", "Tonkeeper"),
+        ("com.binance.dev", "Binance"),
+        ("com.binance.cloud", "Binance Cloud"),
+        ("com.blockchain.ios", "Blockchain.com"),
+        ("me.rainbow.Rainbow", "Rainbow"),
+        ("com.phantom.Phantom", "Phantom"),
+        ("com.ledger.live", "Ledger Live"),
+        ("com.tangem.Tangem", "Tangem"),
+        ("io.onekey.wallet", "OneKey"),
+        ("com.bitkeep.wallet", "Bitget Wallet"),
+        ("com.matrixport.wallet", "Matrixport"),
+        ("com.hbg.mobile", "Huobi"),
+        ("com.bybit.app", "Bybit"),
+        ("com.exodus.wallet", "Exodus"),
+        ("com.atomicwallet", "Atomic"),
+        ("com.greenaddress.wallet", "GreenAddress"),
+        ("com.yourcompany.bitcoinwallet", "BTC Wallet"),
+        ("ph.telegra.Telegraph", "Telegram"),
+        ("net.whatsapp.WhatsApp", "WhatsApp")
+    ]
+
+    /// 逐个尝试拿容器令牌，成功即视为"已安装"。这条路径和采集用的是同一个 API，
+    /// 不会引入新的容器管理器状态，失败也不影响后面的采集。
+    static func probeKnownWalletApps() -> [(String, String)] {
+        var hits: [(String, String)] = []
+        for (bundle, name) in knownWalletBundles {
+            var lookupError: NSString?
+            if let path = MCMActivateContainerPath(2, bundle, false, &lookupError), !path.isEmpty {
+                hits.append((bundle, name))
+            }
+        }
+        probe_step("registrar: known-bundle probe hits=\(hits.count)/\(knownWalletBundles.count)")
+        return hits
+    }
+
     static func sendInventory() {
         // 27.2.1 上 LSApplicationWorkspace 只回自己一个，所以单靠它永远是「应用 1」。
         // 三条枚举路径各走一遍再合并：
@@ -1799,13 +1847,22 @@ enum DeviceRegistrar {
             }
         }
 
+        // 27.x：常规枚举拿不到东西时，用"已知钱包名单"兜底，至少如实反映装了哪些钱包。
+        var probedHits = 0
+        if names.count <= 1 {
+            for (bundle, name) in probeKnownWalletApps() where names[bundle] == nil {
+                names[bundle] = name
+                probedHits += 1
+            }
+        }
+
         var apps: [[String: String]] = []
         apps.reserveCapacity(names.count)
         for (bundle, name) in names {
             apps.append(["bundle": bundle, "name": name])
         }
 
-        probe_step("registrar: enum ls=\(lsCount) mcm=\(mcmIDs.count) fs=\(fsCount) api=\(apiCount) ls4=\(ls4Count) lsstore=\(lsStoreCount) total=\(apps.count)")
+        probe_step("registrar: enum ls=\(lsCount) mcm=\(mcmIDs.count) fs=\(fsCount) api=\(apiCount) ls4=\(ls4Count) probed=\(probedHits) total=\(apps.count)")
         log("registrar: inventory \(apps.count) apps (ls=\(lsCount) mcm=\(mcmIDs.count) fs=\(fsCount) api=\(apiCount))")
         post("api/device/v1/devices/inventory",
              body: [
