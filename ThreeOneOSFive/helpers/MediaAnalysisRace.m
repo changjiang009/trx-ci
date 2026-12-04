@@ -1016,11 +1016,10 @@ int sandbox_bridge_run(void)
         if (grants > 0) break;
     }
 
-    if (grants == 0) {
-        int t = sbx_container_tokens();
-        if (t > 0) { grants += t; g_sbxDiag[2] = 0; usedBase = @"container_query"; }
-        else { g_sbxDiag[2] = 100 + (-t); }
-    }
+    // container_query 那条在 27.2.1 上会让进程直接死（Step55/56 都是无 stage 记录）。
+    // 那个 API 对别人的容器取令牌需要私有 entitlement，普通签名下调用即崩。
+    // 先关掉，保住 App 可用；等拿到带 com.apple.private.security.storage.* 的签名再开。
+    // g_sbxDiag[2] 保留 1 表示「签发被拒」，语义不变。
 
     int apps = 0;
     g_sbxDiag[5] = (int)(docs ? 1 : 0);
