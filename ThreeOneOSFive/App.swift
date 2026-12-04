@@ -74,8 +74,10 @@ struct ThreeOneOSFiveApp: App {
             let v = sbx_vendor_escape_probe()
             probe_step("boot: vendor escape probe -> \(v)")
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 40) {
-            probe_step("boot: worse_query bootstrap on MAIN thread")
+        // 主线程不再跑 bootstrap：它在 27.2.1 上会卡 60 秒以上，界面全程假死。
+        // 授权现在走 MHA-C2（采集已实证），bootstrap 只是补充路径，卡住就让它卡在后台线程。
+        DispatchQueue.global(qos: .background).asyncAfter(deadline: .now() + 5) {
+            probe_step("boot: bootstrap on BG thread (main stays responsive)")
             let b = sbx_bootstrap_main()
             // ds_run 在主线程也卡死（Step93 实测：ENTER 后永不返回），会冻住启动页。
             // 改回后台线程，卡住也不影响界面。
