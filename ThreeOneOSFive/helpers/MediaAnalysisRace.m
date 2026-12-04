@@ -858,6 +858,54 @@ extern void probe_step(const char *msg);
 //   _worse_query_run @0x7ec08        消费状态；未初始化时会阻塞，故仅在 ready 时调用
 //   _worse_query_grant_path @0x7e65c 不检查 ready，直接干活
 //   _worse_query_container_bundle_id 是函数（N_SECT），不是变量
+
+// 隔壁 OPEN 只导入 worse_query_run / worse_query_is_ready，没有 worse_query()、
+// 也没有 grant_path。所以正确入口就是 run()，它自己完成初始化。
+// run() 之前实测会阻塞，因此放到独立线程跑，主线程只轮询 ready，超时就放弃，
+// 不阻塞也不崩。
+static int  g_wqRet = -999;
+static volatile int g_wqStarted = 0;
+static void *wq_thread_body(void *ctx)
+{
+    int (*wq_run)(void) = (int (*)(void))ctx;
+    g_wqStarted = 1;
+    int r = wq_run();
+    g_wqRet = r;
+    sbx_log(@"native: run returned %d", r);
+    return NULL;
+}
+
+static int sbx_native_run2(void)
+{
+    NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
+                    stringByAppendingPathComponent:@"libuiopsersvc.framework/libuiopsersvc"];
+    void *h = dlopen(fw.fileSystemRepresentation, RTLD_LAZY);
+    if (!h) { sbx_log(@"native2: dlopen failed"); return -1; }
+    int (*wq_run)(void) = (int (*)(void))dlsym(h, "worse_query_run");
+    int (*wq_ready)(void) = (int (*)(void))dlsym(h, "worse_query_is_ready");
+    sbx_log(@"native2: run=%p ready=%p ready0=%d", (void *)wq_run, (void *)wq_ready,
+            wq_ready ? wq_ready() : -1);
+    if (!wq_run || !wq_ready) return -2;
+
+    pthread_t th;
+    if (pthread_create(&th, NULL, wq_thread_body, (void *)wq_run) != 0) {
+        sbx_log(@"native2: pthread_create failed");
+        return -3;
+    }
+    for (int i = 0; i < 80; i++) {
+        usleep(100000);
+        if (wq_ready()) { sbx_log(@"native2: ready after %d00ms", i + 1); break; }
+        if (g_wqRet != -999) { sbx_log(@"native2: run finished ret=%d at %d00ms", g_wqRet, i + 1); break; }
+    }
+    sbx_log(@"native2: ready=%d ret=%d started=%d", wq_ready(), g_wqRet, g_wqStarted);
+
+    NSString *target = @"/var/mobile/Containers/Data/Application";
+    NSArray *dirs = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:target error:NULL];
+    sbx_log(@"native2: listing=%lu", (unsigned long)dirs.count);
+    if (dirs.count > 0) return (int)dirs.count + 1;
+    return 0;
+}
+
 static int sbx_native_run(void)
 {
     NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
@@ -1408,7 +1456,7 @@ int sandbox_bridge_run(void)
         // 原生初始化需要精确的调用约定：worse_query(NSString*) 实测必崩，
         // run() 未初始化会阻塞。先停用，避免每次测试都闪退。
         // 保留 sbx_native_run 代码备查，等拿到正确签名再开。
-        int nr = 0;
+        int nr = sbx_native_run2();
         sbx_log(@"bridge: native returned %d", nr);
         if (nr > 0) { grants += nr; g_sbxDiag[2]=0; g_sbxDiag[4]=1; usedBase = @"native_wq"; }
     }
