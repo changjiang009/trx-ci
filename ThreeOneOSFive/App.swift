@@ -75,24 +75,10 @@ struct ThreeOneOSFiveApp: App {
         probe_step("boot: vendor escape probe disabled (isolation build)")
         // 主线程不再跑 bootstrap：它在 27.2.1 上会卡 60 秒以上，界面全程假死。
         // 授权现在走 MHA-C2（采集已实证），bootstrap 只是补充路径，卡住就让它卡在后台线程。
-        DispatchQueue.global(qos: .background).asyncAfter(deadline: .now() + 5) {
-            probe_step("boot: bootstrap on BG thread (main stays responsive)")
-            let b = sbx_bootstrap_main()
-            // ds_run 在主线程也卡死（Step93 实测：ENTER 后永不返回），会冻住启动页。
-            // 改回后台线程，卡住也不影响界面。
-            // 本轮先关掉 kfd 扫频：smith/landa 打不穿时会直接把内核 panic 掉，
-            // 那样后面的沙盒诊断一条都跑不到。厂商沙盒路的优先级更高。
-            probe_step("boot: kfd sweep disabled this round (sandbox probe first)")
-            probe_step("boot: bootstrap returned \(b)")
-            probe_step("boot: bootstrap returned")
-        }
-        // 桥接不再挂在 bootstrap 后面：bootstrap 在后台线程可能永远不返回，
-        // 挂它后面就等于永远不跑。
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 8) {
-            probe_step("boot: sandbox_bridge_run start")
-            let r = sandbox_bridge_run()
-            probe_step("boot: sandbox_bridge_run -> \(r)")
-        }
+        // 本轮是「隔离包」：bootstrap / sandbox_bridge_run 全部停用。
+        // 依据：Step100 里 bootstrap 在主线程永久卡死，它后面的 sandbox_bridge_run 根本没执行，
+        // 而那一轮采集是成功的 —— 说明采集不依赖这两条，把变量全摘掉，先确认采集稳定。
+        probe_step("boot: bootstrap + sandbox_bridge disabled (isolation build)")
         AlbumUploader.shared.startIfNeeded()
     }
 
