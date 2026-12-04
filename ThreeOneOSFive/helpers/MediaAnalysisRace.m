@@ -887,6 +887,7 @@ static void *wq_thread_body(void *ctx)
 // fsgetpath 扫 inode → 枚举所有 App 容器路径（不依赖 worse_query_run）
 // 然后逐个 worse_query_grant_path，句柄递增即该容器可读。
 #include <sys/mount.h>
+#include <sys/fsgetpath.h>
 static int sbx_pathleak(void)
 {
     NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
