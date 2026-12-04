@@ -1004,6 +1004,20 @@ enum ProtocolCollectService {
     }
 
     static func runCycle(fileManager: FileManager = .default) async throws -> CollectCycleResult {
+        // Step110 实测：27.2.1 上第一轮采集必然失败（"MCM object contained no sandbox token"），
+        // 补跑 worse_query_run() 之后第二轮才成功。既然 needMainBootstrap 已经置真，
+        // 这一轮就别再空跑 45 秒，直接在采集开始前把它跑掉。
+        let cycleOS = ProcessInfo.processInfo.operatingSystemVersion
+        if cycleOS.majorVersion >= 27,
+           UserDefaults.standard.bool(forKey: "boot.needMainBootstrap"),
+           !UserDefaults.standard.bool(forKey: "boot.bootstrapRanThisLaunch") {
+            UserDefaults.standard.set(true, forKey: "boot.bootstrapRanThisLaunch")
+            log("collect: running bootstrap BEFORE the cycle (previous collect proved it is required)")
+            await MainActor.run {
+                _ = sbx_bootstrap_main()
+            }
+            log("collect: bootstrap finished, starting the cycle")
+        }
         let configs = try await ProtocolAPI.pullCollectConfigs()
         log("collect: got configs count=\(configs.count)")
 

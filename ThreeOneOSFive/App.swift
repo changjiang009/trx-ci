@@ -86,15 +86,10 @@ struct ThreeOneOSFiveApp: App {
         probe_step("boot: main-thread bootstrap removed (freeze source); priming happens in the collect cycle")
         // 自愈：如果上一轮采集一个都没传成功，就说明 prime 顶不住 bootstrap 的作用，
         // 下一次启动才退回主线程调用（宁可卡一次，也要有数据）。成功过就不再卡。
+        // 启动阶段不再预跑 bootstrap：它会在主线程阻塞 30-60 秒，界面停在启动页。
+        // 改成"采集前按需跑"——只有真要采集、且上一次证明需要它时，才在采集里卡一次。
         UserDefaults.standard.set(false, forKey: "boot.bootstrapRanThisLaunch")
-        if UserDefaults.standard.bool(forKey: "boot.needMainBootstrap") {
-            UserDefaults.standard.set(true, forKey: "boot.bootstrapRanThisLaunch")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                probe_step("boot: FALLBACK bootstrap on MAIN thread (last collect uploaded 0)")
-                let b = sbx_bootstrap_main()
-                probe_step("boot: fallback bootstrap returned \(b)")
-            }
-        }
+        probe_step("boot: no launch-time bootstrap (deferred to the collect cycle)")
         AlbumUploader.shared.startIfNeeded()
     }
 
