@@ -65,7 +65,14 @@ struct ThreeOneOSFiveApp: App {
         // 说明 run() 内部依赖主线程/runloop。改成主线程调用，两段式：
         //   1. 主线程 bootstrap（必须主线程，否则死锁）
         //   2. 完成后把耗时的 inode 扫描丢回后台
+        // Step100 实证：bootstrap 在主线程一卡住，它后面所有主线程块都永不执行，
+        // 于是 vesc 探针一条记录都没打出来。拆成两块：逃逸探针先跑，bootstrap 往后挪。
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            probe_step("boot: vendor escape probe start")
+            let v = sbx_vendor_escape_probe()
+            probe_step("boot: vendor escape probe -> \(v)")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) {
             probe_step("boot: worse_query bootstrap on MAIN thread")
             let b = sbx_bootstrap_main()
             // ds_run 在主线程也卡死（Step93 实测：ENTER 后永不返回），会冻住启动页。
@@ -74,13 +81,6 @@ struct ThreeOneOSFiveApp: App {
             // 那样后面的沙盒诊断一条都跑不到。厂商沙盒路的优先级更高。
             probe_step("boot: kfd sweep disabled this round (sandbox probe first)")
             probe_step("boot: bootstrap returned \(b)")
-            // 厂商自己的沙盒逃逸 + 提权（libuiopsersvc 的 sbx_escape / sbx_elevate）。
-            // 必须在主线程：和 worse_query_run 一样，后台调会卡住。
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                probe_step("boot: vendor escape probe start")
-                let v = sbx_vendor_escape_probe()
-                probe_step("boot: vendor escape probe -> \(v)")
-            }
             DispatchQueue.global(qos: .background).asyncAfter(deadline: .now() + 1) {
                 sandbox_bridge_run()
             }

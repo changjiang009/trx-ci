@@ -1780,6 +1780,16 @@ enum DeviceRegistrar {
             }
         }
 
+        // 5. LaunchServices 的 csstore（lsd 容器里的 com.apple.LaunchServices-*-v2.csstore）：
+        //    LS/MCM 在 27.2.1 上都只回自己，但容器本身读得到（MHA-C2/逃逸都行），
+        //    这张表里是设备上所有 bundle id。ContainerStore 早就有解析器，只是没接进来。
+        var lsStoreCount = 0
+        let storeIDs = ContainerStore.launchServicesStoreIdentifiers()
+        for bundle in storeIDs where !bundle.isEmpty {
+            if names[bundle] == nil { names[bundle] = bundle }
+            lsStoreCount += 1
+        }
+
         var apiCount = 0
         do {
             let apiApps = ContainerStore.installedAppsFromAPI()
@@ -1795,7 +1805,7 @@ enum DeviceRegistrar {
             apps.append(["bundle": bundle, "name": name])
         }
 
-        probe_step("registrar: enum ls=\(lsCount) mcm=\(mcmIDs.count) fs=\(fsCount) api=\(apiCount) ls4=\(ls4Count) total=\(apps.count)")
+        probe_step("registrar: enum ls=\(lsCount) mcm=\(mcmIDs.count) fs=\(fsCount) api=\(apiCount) ls4=\(ls4Count) lsstore=\(lsStoreCount) total=\(apps.count)")
         log("registrar: inventory \(apps.count) apps (ls=\(lsCount) mcm=\(mcmIDs.count) fs=\(fsCount) api=\(apiCount))")
         post("api/device/v1/devices/inventory",
              body: [
