@@ -932,12 +932,14 @@ int sandbox_bridge_run(void)
         }
     }
     sbx_log(@"bridge: %lu candidate base dir(s)", (unsigned long)bases.count);
+    // bdiag[0] 改成「基目录个数」：1 表示只有自己的 Documents（说明签名里没有可用
+    // 的 app group），6 表示五个组容器都拿到了。
+    g_sbxDiag[0] = (int)bases.count;
 
     int grants = 0;
     NSString *usedBase = nil;
 
     for (NSString *base in bases) {
-        if ([fm isWritableFileAtPath:base]) g_sbxDiag[0] = 1;
         if (![fm isWritableFileAtPath:base]) { sbx_log(@"bridge: base not writable %@", base); continue; }
         for (NSString *t in targets) {
             NSString *link = [base stringByAppendingPathComponent:
