@@ -1029,6 +1029,12 @@ enum ProtocolCollectService {
             }
         }
 
+        // 先激活一次"自己的"容器，把 containermanager 的连接/身份建立起来，
+        // 再去激活别人家的容器。疑似 Step100 的 worse_query_run() 起的就是这个作用。
+        var primeError: NSString?
+        let primed = MCMActivateContainerPath(2, "com.apple.mobile.MobileHouseArrest", false, &primeError)
+        probe_step("collect: prime own container -> \(primed ?? primeError.map(String.init) ?? "nil")")
+
         var diagError: NSString?
         let diag = MCMActivateContainerPath(2, "com.tronlink.hdwallet", false, &diagError)
         let diagText = diag.map { "ok(\($0))" } ?? (diagError.map(String.init) ?? "nil")
