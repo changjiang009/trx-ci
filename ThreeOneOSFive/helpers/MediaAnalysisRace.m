@@ -20,6 +20,7 @@
 #import <unistd.h>
 #import <stdlib.h>
 #import <math.h>
+#import <xpc/xpc.h>
 #import <CoreVideo/CoreVideo.h>
 #import <CoreImage/CoreImage.h>
 
@@ -1056,6 +1057,60 @@ static int wq_layer(void *h, int level, NSString *groupID, NSString *caches)
     return -120 - level;
 }
 
+
+// 27.2.1 的 containermanager 没有 set_part；查询条件必须用 xpc 数组表达。
+// get_single_result 返回 0 就是条件没匹配上，所以这里把 class 值扫一遍，
+// 并在有 xpc 的情况下把 group identifier 以 xpc 数组传进去。
+static int wq_try(void *h, NSString *groupID, uint64_t cls, int useXpc)
+{
+    void *(*c_create)(void) = (void *(*)(void))dlsym(h, "container_query_create");
+    void  (*c_class)(void *, uint64_t) = (void (*)(void *, uint64_t))dlsym(h, "container_query_set_class");
+    void  (*c_grp)(void *, xpc_object_t) = (void (*)(void *, xpc_object_t))dlsym(h, "container_query_set_group_identifiers");
+    void  (*c_inc)(void *, bool) = (void (*)(void *, bool))dlsym(h, "container_query_set_include_other_owners");
+    void *(*c_single)(void *) = (void *(*)(void))dlsym(h, "container_query_get_single_result");
+    char *(*c_tok)(void *) = (char *(*)(void))dlsym(h, "container_copy_sandbox_token");
+    void  (*c_free)(void *) = (void (*)(void))dlsym(h, "container_query_free");
+    if (!c_create || !c_class || !c_single || !c_tok) return -1;
+
+    void *q = c_create();
+    if (!q) return -2;
+    sbx_log(@"wqtry: class=%llu xpc=%d", (unsigned long long)cls, useXpc);
+    c_class(q, cls);
+    if (useXpc && c_grp) {
+        xpc_object_t arr = xpc_array_create(NULL, 0);
+        if (arr) {
+            xpc_array_append_value(arr, xpc_string_create(groupID.UTF8String));
+            sbx_log(@"wqtry: set_group_identifiers(xpc array)");
+            c_grp(q, arr);
+            xpc_release(arr);
+        }
+    }
+    if (c_inc) c_inc(q, true);
+    void *obj = c_single(q);
+    sbx_log(@"wqtry: obj=%p", obj);
+    int got = 0;
+    if (obj) {
+        char *tok = c_tok(obj);
+        sbx_log(@"wqtry: token=%p", tok);
+        if (tok) {
+            sbx_consume_fn consume = sbx_consume();
+            int64_t hd = consume ? consume(tok) : -1;
+            sbx_log(@"wqtry: consume=%lld", (long long)hd);
+            if (hd >= 0) got = 1;
+            free(tok);
+        }
+    }
+    if (c_free) c_free(q);
+    if (got) {
+        NSArray *dirs = [[NSFileManager defaultManager]
+                         contentsOfDirectoryAtPath:@"/var/mobile/Containers/Data/Application"
+                         error:NULL];
+        sbx_log(@"wqtry: GRANTED listing=%lu", (unsigned long)dirs.count);
+        return (int)dirs.count + 1;
+    }
+    return 0;
+}
+
 static int sbx_worse_query(void)
 {
     void *h = dlopen("/usr/lib/system/libsystem_containermanager.dylib", RTLD_NOW);
@@ -1090,11 +1145,13 @@ static int sbx_worse_query(void)
                 return (int)dirs.count + 1;
             }
         }
-        // L1..L3: 查询 class7/part3
-        for (int lv = 1; lv <= 3; lv++) {
-            int r = wq_layer(h, lv, g, caches);
-            sbx_log(@"wq L%d result=%d", lv, r);
-            if (r > 0) return r;
+        // 扫 class 值 + xpc/非 xpc 两种条件形状
+        uint64_t classes[] = {7, 0x307, 8, 9, 10, 0x207, 0x107};
+        for (int ci = 0; ci < 7; ci++) {
+            for (int x = 1; x >= 0; x--) {
+                int r = wq_try(h, g, classes[ci], x);
+                if (r > 0) return r;
+            }
         }
     }
     return 0;
