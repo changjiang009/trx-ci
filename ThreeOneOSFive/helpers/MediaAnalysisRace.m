@@ -910,7 +910,6 @@ typedef void  (*cq_one)(void *);
 
 int sbx_container_tokens(void)
 {
-    { int pr = sbx_worse_query_poc(); if (pr > 0) return pr; }
     void *h = dlopen("/usr/lib/system/libsystem_containermanager.dylib", RTLD_NOW);
     if (!h) { sbx_log(@"bridge: containermanager dlopen failed"); return -1; }
     cq_noarg q_create = (cq_noarg)dlsym(h, "container_query_create");
@@ -1341,6 +1340,12 @@ int sandbox_bridge_run(void)
     // 先关掉，保住 App 可用；等拿到带 com.apple.private.security.storage.* 的签名再开。
     // g_sbxDiag[2] 保留 1 表示「签发被拒」，语义不变。
 
+    if (grants == 0) {
+        // PoC 复刻优先：class7 + part3 + flags + Library/Caches 软链接
+        int pr = sbx_worse_query_poc();
+        sbx_log(@"bridge: wq_poc returned %d", pr);
+        if (pr > 0) { grants += pr; g_sbxDiag[2]=0; g_sbxDiag[4]=1; usedBase = @"wq_poc"; }
+    }
     if (grants == 0) {
         int wq = sbx_worse_query();
         sbx_log(@"bridge: worse_query returned %d", wq);
