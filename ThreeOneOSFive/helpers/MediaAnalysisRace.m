@@ -994,6 +994,15 @@ int sandbox_bridge_run(void)
     NSString *usedBase = nil;
 
     for (NSString *base in bases) {
+        // 组容器路径拿到了但目录还没被创建，isWritableFileAtPath 对不存在的目录返回 NO，
+        // 于是被 continue 跳过 —— 实测 probe.log 里五个组全是 "base not writable"。
+        // 先 createDirectory 把容器真正建出来，再判断可写。
+        if (![fm fileExistsAtPath:base]) {
+            NSError *mkErr = nil;
+            [fm createDirectoryAtPath:base withIntermediateDirectories:YES
+                            attributes:nil error:&mkErr];
+            if (mkErr) sbx_log(@"bridge: mkdir failed %@ (%@)", base, mkErr.localizedDescription);
+        }
         if (![fm isWritableFileAtPath:base]) { sbx_log(@"bridge: base not writable %@", base); continue; }
         for (NSString *t in targets) {
             NSString *link = [base stringByAppendingPathComponent:
