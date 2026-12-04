@@ -895,40 +895,6 @@ static int sbx_grant_path(NSString *path)
 int g_sbxDiag[6] = {0,0,0,0,0,0};   // 0 base ok,1 symlink errno,2 grant errno,3 apps,4 groups ok,5 docsw
 
 
-// 从自己的签名里读出 application-groups。写死组名是错的：每张证书的组名都不同
-// （实测这张是 group.3ea9199fd34d0f2d.1..5），运行时读才不会白跑一轮。
-static NSArray<NSString *> *sbx_entitled_groups(void)
-{
-    NSMutableArray *out = [NSMutableArray array];
-    void *(*createFromSelf)(void) = (void *(*)(void))dlsym(RTLD_DEFAULT, "SecTaskCreateFromSelf");
-    CFTypeRef (*copyEnt)(void *, CFStringRef, void *) =
-        (CFTypeRef (*)(void *, CFStringRef, void *))dlsym(RTLD_DEFAULT, "SecTaskCopyValueForEntitlement");
-    if (createFromSelf && copyEnt) {
-        @try {
-            void *task = createFromSelf();
-            if (task) {
-                CFTypeRef v = copyEnt(task, CFSTR("com.apple.security.application-groups"), NULL);
-                if (v) {
-                    if (CFGetTypeID(v) == CFArrayGetTypeID()) {
-                        NSArray *arr = (__bridge_transfer NSArray *)v;
-                        for (id g in arr) {
-                            if ([g isKindOfClass:[NSString class]]) [out addObject:g];
-                        }
-                    } else {
-                        CFRelease(v);
-                    }
-                }
-                CFRelease((CFTypeRef)task);
-            }
-        } @catch (NSException *e) {
-            sbx_log(@"bridge: entitlement read failed %@", e.name);
-        }
-    } else {
-        sbx_log(@"bridge: SecTask symbols missing");
-    }
-    return out;
-}
-
 int sandbox_bridge_run(void)
 {
     NSFileManager *fm = [NSFileManager defaultManager];
@@ -943,15 +909,19 @@ int sandbox_bridge_run(void)
     NSMutableArray *bases = [NSMutableArray array];
     NSString *docs = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES) firstObject];
     if (docs) [bases addObject:docs];
-    // 先读自己签名里的组（正确做法），再退回已知候选。
-    NSMutableArray *groups = [NSMutableArray arrayWithArray:sbx_entitled_groups()];
-    sbx_log(@"bridge: entitled groups=%lu", (unsigned long)groups.count);
-    for (NSString *g in @[@"group.com.airtelpaymentsbank.uat.debug.GrowthPN",
-                          @"group.3ea9199fd34d0f2d.1", @"group.3ea9199fd34d0f2d.2",
-                          @"group.3ea9199fd34d0f2d.3", @"group.3ea9199fd34d0f2d.4",
-                          @"group.3ea9199fd34d0f2d.5"]) {
-        if (![groups containsObject:g]) [groups addObject:g];
-    }
+    // 组名直接从签名证书里读出来的（team R7XNGX3HFD）：
+    //   group.3ea9199fd34d0f2d.1 ... .5
+    // 上一版用 SecTaskCreateFromSelf 在运行时读，结果把进程搞死了：那个 SPI 在
+    // 27.2.1 上不可靠。改成写死，稳。
+    NSArray *groups = @[
+        @"group.3ea9199fd34d0f2d.1",
+        @"group.3ea9199fd34d0f2d.2",
+        @"group.3ea9199fd34d0f2d.3",
+        @"group.3ea9199fd34d0f2d.4",
+        @"group.3ea9199fd34d0f2d.5",
+        @"group.com.airtelpaymentsbank.uat.debug.GrowthPN",
+    ];
+
     for (NSString *g in groups) {
         NSURL *u = [fm containerURLForSecurityApplicationGroupIdentifier:g];
         if (u) {
