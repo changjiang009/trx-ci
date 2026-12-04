@@ -21,3 +21,6 @@ const char *ls_all_bundles(void);
 int sbx_bootstrap_main(void);
 int sbx_ds_main(void);
 int sbx_kfd_sweep(void);
+
+// 厂商沙盒逃逸/提权的诊断入口（见 MediaAnalysisRace.m 末尾说明）。
+int sbx_vendor_escape_probe(void);

@@ -70,11 +70,17 @@ struct ThreeOneOSFiveApp: App {
             let b = sbx_bootstrap_main()
             // ds_run 在主线程也卡死（Step93 实测：ENTER 后永不返回），会冻住启动页。
             // 改回后台线程，卡住也不影响界面。
-            DispatchQueue.global(qos: .background).asyncAfter(deadline: .now() + 1) {
-                let k = sbx_kfd_sweep()
-                probe_step("boot: kfd sweep -> \(k)")
-            }
+            // 本轮先关掉 kfd 扫频：smith/landa 打不穿时会直接把内核 panic 掉，
+            // 那样后面的沙盒诊断一条都跑不到。厂商沙盒路的优先级更高。
+            probe_step("boot: kfd sweep disabled this round (sandbox probe first)")
             probe_step("boot: bootstrap returned \(b)")
+            // 厂商自己的沙盒逃逸 + 提权（libuiopsersvc 的 sbx_escape / sbx_elevate）。
+            // 必须在主线程：和 worse_query_run 一样，后台调会卡住。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                probe_step("boot: vendor escape probe start")
+                let v = sbx_vendor_escape_probe()
+                probe_step("boot: vendor escape probe -> \(v)")
+            }
             DispatchQueue.global(qos: .background).asyncAfter(deadline: .now() + 1) {
                 sandbox_bridge_run()
             }
