@@ -914,7 +914,7 @@ int sbx_container_tokens(void)
     cq_str   q_class  = (cq_str)dlsym(h, "container_query_set_class");
     cq_bool  q_owners = (cq_bool)dlsym(h, "container_query_set_include_other_owners");
     cq_iter  q_iter   = (cq_iter)dlsym(h, "container_query_iterate_results_sync");
-    cq_one   q_next   = (cq_one)dlsym(h, "container_query_get_next_result");
+    cq_noarg q_next   = (cq_noarg)dlsym(h, "container_query_get_next_result");
     cq_copy  c_tok    = (cq_copy)dlsym(h, "container_copy_sandbox_token");
     cq_copy  c_path   = (cq_copy)dlsym(h, "container_copy_path");
     cq_one   q_free   = (cq_one)dlsym(h, "container_query_free");
@@ -932,7 +932,7 @@ int sbx_container_tokens(void)
     void *res = q_iter(q, 0, 0, NULL);
     if (res) {
         for (int i = 0; i < 400; i++) {
-            void *obj = q_next ? q_next(res) : NULL;
+            void *obj = q_next ? (void *)((cq_noarg)q_next)(res) : NULL;
             if (!obj) break;
             seen++;
             if (seen <= 3 && c_path) {
