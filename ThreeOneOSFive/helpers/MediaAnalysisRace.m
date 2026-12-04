@@ -1003,7 +1003,18 @@ int sandbox_bridge_run(void)
                             attributes:nil error:&mkErr];
             if (mkErr) sbx_log(@"bridge: mkdir failed %@ (%@)", base, mkErr.localizedDescription);
         }
-        if (![fm isWritableFileAtPath:base]) { sbx_log(@"bridge: base not writable %@", base); continue; }
+        // isWritableFileAtPath 底层是 access()，沙盒下对 App Group 目录会假阴性。
+        // 真写一个探针文件才是可信判定：失败才跳过。
+        {
+            NSString *probe = [base stringByAppendingPathComponent:@".sbxprobe"];
+            int pfd = open(probe.fileSystemRepresentation, O_WRONLY | O_CREAT, 0644);
+            if (pfd < 0) {
+                sbx_log(@"bridge: write test failed %@ errno=%d", base, errno);
+                continue;
+            }
+            close(pfd);
+            unlink(probe.fileSystemRepresentation);
+        }
         for (NSString *t in targets) {
             NSString *link = [base stringByAppendingPathComponent:
                               [NSString stringWithFormat:@"sbx_%@", [t.lastPathComponent lowercaseString]]];
