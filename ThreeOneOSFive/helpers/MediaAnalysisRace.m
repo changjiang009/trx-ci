@@ -907,9 +907,6 @@ static int sbx_native_run(void)
     if (dirs.count > 0) return (int)dirs.count + 1;
     return 0;
 }
-    (void)sbx_consume2;
-    return 0;
-}
 
 static int sbx_worse_query_poc(void);
 
