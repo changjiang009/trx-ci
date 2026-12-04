@@ -1202,6 +1202,8 @@ static int sbx_worse_query_poc(void)
     return 0;
 }
 
+static int sbx_worse_query_poc(void);
+
 static int sbx_worse_query(void)
 {
     void *h = dlopen("/usr/lib/system/libsystem_containermanager.dylib", RTLD_NOW);
