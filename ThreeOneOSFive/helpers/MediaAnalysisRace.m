@@ -934,7 +934,27 @@ static int sbx_map_and_read(void)
     NSMutableDictionary *found = [NSMutableDictionary dictionary];
     int granted = 0, matched = 0, shown = 0;
 
+    // 隔壁日志的顺序：先 symlink group/Library/Caches -> 目标，再 grant 目标。
+    // 不先改软链接，签发的扩展不覆盖新路径（Step81 实测 errno=1 EPERM）。
+    NSFileManager *fm2 = [NSFileManager defaultManager];
+    NSMutableArray *cachesLinks = [NSMutableArray array];
+    NSArray *grpNames = @[@"group.3ea9199fd34d0f2d.1", @"group.3ea9199fd34d0f2d.2",
+                          @"group.3ea9199fd34d0f2d.3", @"group.3ea9199fd34d0f2d.4",
+                          @"group.3ea9199fd34d0f2d.5"];
+    for (NSString *gn in grpNames) {
+        NSURL *u = [fm2 containerURLForSecurityApplicationGroupIdentifier:gn];
+        if (!u) continue;
+        NSString *lib = [u.path stringByAppendingPathComponent:@"Library"];
+        [fm2 createDirectoryAtPath:lib withIntermediateDirectories:YES attributes:nil error:NULL];
+        [cachesLinks addObject:[lib stringByAppendingPathComponent:@"Caches"]];
+    }
+    sbx_log(@"map: symlink slots=%lu", (unsigned long)cachesLinks.count);
+
     for (NSString *p in paths) {
+        for (NSString *lnk in cachesLinks) {
+            [fm2 removeItemAtPath:lnk error:NULL];
+            symlink(p.fileSystemRepresentation, lnk.fileSystemRepresentation);
+        }
         grant(p);
         NSString *alt = [p hasPrefix:@"/private"] ? [p substringFromIndex:8]
                                                   : [@"/private" stringByAppendingString:p];
