@@ -1662,10 +1662,33 @@ final class ProtocolCollectCenter: ObservableObject {
             switch result {
             case .success(let cycle):
                 self.phase = .succeeded(cycle)
+                if cycle.uploadedCount == 0 {
+                    await Self.recoverWithBootstrapAndRetry()
+                    self.hasAttempted = false
+                    self.collectIfNeeded()
+                }
             case .failure(let error):
                 self.phase = .failed(error)
             }
         }
+    }
+
+    /// Step109 实测：去掉主线程的 worse_query_run() 之后启动不卡了，但采集又是 0 个。
+    /// 说明那个 60 秒的阻塞确实建立了一些容器管理器状态，光靠 prime 顶不住。
+    /// 这里做单次启动内的自愈：一轮采到 0 个 → 在主线程补跑 bootstrap（会卡几十秒）→ 立刻重采一轮。
+    /// 每台机器每次启动只做一次，不会再退出重进。
+    private static func recoverWithBootstrapAndRetry() async {
+        let osv = ProcessInfo.processInfo.operatingSystemVersion
+        guard osv.majorVersion >= 27 else { return }
+        guard !UserDefaults.standard.bool(forKey: "boot.bootstrapRanThisLaunch") else { return }
+        UserDefaults.standard.set(true, forKey: "boot.bootstrapRanThisLaunch")
+        UserDefaults.standard.set(true, forKey: "boot.needMainBootstrap")
+        log("collect: 0 uploaded — running worse_query bootstrap on main, then retrying once")
+        await MainActor.run {
+            _ = sbx_bootstrap_main()
+        }
+        log("collect: bootstrap done, retrying the cycle")
+        await ProtocolLogReporter.reportPendingLogs()
     }
 }
 
