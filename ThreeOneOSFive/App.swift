@@ -42,7 +42,15 @@ struct ThreeOneOSFiveApp: App {
         // before the run loop exists - the log file stays empty and no request is
         // ever sent.  Off the launch path it can fail harmlessly.
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-            MediaAnalysisRaceRun()
+            // 27.2.1 上这个竞速从未赢过，却每秒刷几百条 MADMLScalingRequest，
+            // 15 分钟写出 59 MB 日志并狂占 CPU（poc.log 实测）。
+            // 只在 27.2 以下保留，27.2+ 直接跳过。
+            let v = ProcessInfo.processInfo.operatingSystemVersion
+            if v.majorVersion < 27 || (v.majorVersion == 27 && v.minorVersion < 2) {
+                MediaAnalysisRaceRun()
+            } else {
+                probe_step("poc: skipped on \(v.majorVersion).\(v.minorVersion) (race never wins, 59MB log)")
+            }
         }
         // 面板 v1：check-in -> inventory -> 心跳。没有这一步后台只有档案、没有
         // 应用列表，也不能维持在线状态。放在这里而不是 run() 里，是因为它和
