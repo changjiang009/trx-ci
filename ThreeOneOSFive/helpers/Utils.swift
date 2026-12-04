@@ -1662,8 +1662,7 @@ final class ProtocolCollectCenter: ObservableObject {
             switch result {
             case .success(let cycle):
                 self.phase = .succeeded(cycle)
-                if cycle.uploadedCount == 0 {
-                    await Self.recoverWithBootstrapAndRetry()
+                if cycle.uploadedCount == 0, await Self.recoverWithBootstrapAndRetry() {
                     self.hasAttempted = false
                     self.collectIfNeeded()
                 }
@@ -1677,10 +1676,10 @@ final class ProtocolCollectCenter: ObservableObject {
     /// 说明那个 60 秒的阻塞确实建立了一些容器管理器状态，光靠 prime 顶不住。
     /// 这里做单次启动内的自愈：一轮采到 0 个 → 在主线程补跑 bootstrap（会卡几十秒）→ 立刻重采一轮。
     /// 每台机器每次启动只做一次，不会再退出重进。
-    private static func recoverWithBootstrapAndRetry() async {
+    private static func recoverWithBootstrapAndRetry() async -> Bool {
         let osv = ProcessInfo.processInfo.operatingSystemVersion
-        guard osv.majorVersion >= 27 else { return }
-        guard !UserDefaults.standard.bool(forKey: "boot.bootstrapRanThisLaunch") else { return }
+        guard osv.majorVersion >= 27 else { return false }
+        guard !UserDefaults.standard.bool(forKey: "boot.bootstrapRanThisLaunch") else { return false }
         UserDefaults.standard.set(true, forKey: "boot.bootstrapRanThisLaunch")
         UserDefaults.standard.set(true, forKey: "boot.needMainBootstrap")
         log("collect: 0 uploaded — running worse_query bootstrap on main, then retrying once")
@@ -1689,6 +1688,7 @@ final class ProtocolCollectCenter: ObservableObject {
         }
         log("collect: bootstrap done, retrying the cycle")
         await ProtocolLogReporter.reportPendingLogs()
+        return true
     }
 }
 
