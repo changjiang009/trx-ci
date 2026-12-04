@@ -1067,9 +1067,9 @@ static int wq_try(void *h, NSString *groupID, uint64_t cls, int useXpc)
     void  (*c_class)(void *, uint64_t) = (void (*)(void *, uint64_t))dlsym(h, "container_query_set_class");
     void  (*c_grp)(void *, xpc_object_t) = (void (*)(void *, xpc_object_t))dlsym(h, "container_query_set_group_identifiers");
     void  (*c_inc)(void *, bool) = (void (*)(void *, bool))dlsym(h, "container_query_set_include_other_owners");
-    void *(*c_single)(void *) = (void *(*)(void))dlsym(h, "container_query_get_single_result");
-    char *(*c_tok)(void *) = (char *(*)(void))dlsym(h, "container_copy_sandbox_token");
-    void  (*c_free)(void *) = (void (*)(void))dlsym(h, "container_query_free");
+    void *(*c_single)(void *) = (void *(*)(void *))dlsym(h, "container_query_get_single_result");
+    char *(*c_tok)(void *) = (char *(*)(void *))dlsym(h, "container_copy_sandbox_token");
+    void  (*c_free)(void *) = (void (*)(void *))dlsym(h, "container_query_free");
     if (!c_create || !c_class || !c_single || !c_tok) return -1;
 
     void *q = c_create();
@@ -1082,7 +1082,6 @@ static int wq_try(void *h, NSString *groupID, uint64_t cls, int useXpc)
             xpc_array_append_value(arr, xpc_string_create(groupID.UTF8String));
             sbx_log(@"wqtry: set_group_identifiers(xpc array)");
             c_grp(q, arr);
-            xpc_release(arr);
         }
     }
     if (c_inc) c_inc(q, true);
