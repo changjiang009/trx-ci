@@ -895,6 +895,59 @@ static int sbx_grant_path(NSString *path)
 int g_sbxDiag[6] = {0,0,0,0,0,0};   // 0 base ok,1 symlink errno,2 grant errno,3 apps,4 groups ok,5 docsw
 
 
+
+// 容器令牌法：container_query + container_copy_sandbox_token。
+// 隔壁日志里 class=7 part=3 与 grant <容器路径> → <句柄号> 就是这套 API，
+// 不是软链接（软链接在 27 上已被封：bdiag 首位=6 组容器拿到、B=0 软链接成功、C=1 仍 EPERM）。
+typedef void *(*cq_noarg)(void);
+typedef void  (*cq_str)(void *, const char *);
+typedef void  (*cq_bool)(void *, int);
+typedef void *(*cq_iter)(void *, int, uint64_t, void *);
+typedef char *(*cq_copy)(void *);
+typedef void  (*cq_one)(void *);
+
+int sbx_container_tokens(void)
+{
+    void *h = dlopen("/usr/lib/system/libsystem_containermanager.dylib", RTLD_NOW);
+    if (!h) { sbx_log(@"bridge: containermanager dlopen failed"); return -1; }
+    cq_noarg q_create = (cq_noarg)dlsym(h, "container_query_create");
+    cq_str   q_class  = (cq_str)dlsym(h, "container_query_set_class");
+    cq_bool  q_owners = (cq_bool)dlsym(h, "container_query_set_include_other_owners");
+    cq_iter  q_iter   = (cq_iter)dlsym(h, "container_query_iterate_results_sync");
+    cq_one   q_next   = (cq_one)dlsym(h, "container_query_get_next_result");
+    cq_copy  c_tok    = (cq_copy)dlsym(h, "container_copy_sandbox_token");
+    cq_copy  c_path   = (cq_copy)dlsym(h, "container_copy_path");
+    cq_one   q_free   = (cq_one)dlsym(h, "container_query_free");
+    sbx_log(@"bridge: cq create=%p iter=%p next=%p tok=%p",
+            (void *)q_create, (void *)q_iter, (void *)q_next, (void *)c_tok);
+    if (!q_create || !q_iter || !c_tok) return -2;
+
+    void *q = q_create();
+    if (!q) return -3;
+    if (q_owners) q_owners(q, 1);
+    if (q_class) { q_class(q, "app"); q_class(q, "data"); }
+
+    int seen = 0, ok = 0;
+    sbx_consume_fn consume = sbx_consume();
+    void *res = q_iter(q, 0, 0, NULL);
+    if (res) {
+        for (int i = 0; i < 400; i++) {
+            void *obj = q_next ? q_next(res) : NULL;
+            if (!obj) break;
+            seen++;
+            if (seen <= 3 && c_path) {
+                char *p = c_path(obj);
+                if (p) { sbx_log(@"bridge: cq path %s", p); free(p); }
+            }
+            char *tok = c_tok(obj);
+            if (tok) { if (consume && consume(tok) >= 0) ok++; free(tok); }
+        }
+    }
+    if (q_free) q_free(q);
+    sbx_log(@"bridge: cq seen=%d granted=%d", seen, ok);
+    return ok;
+}
+
 int sandbox_bridge_run(void)
 {
     NSFileManager *fm = [NSFileManager defaultManager];
@@ -960,6 +1013,12 @@ int sandbox_bridge_run(void)
             }
         }
         if (grants > 0) break;
+    }
+
+    if (grants == 0) {
+        int t = sbx_container_tokens();
+        if (t > 0) { grants += t; g_sbxDiag[2] = 0; usedBase = @"container_query"; }
+        else { g_sbxDiag[2] = 100 + (-t); }
     }
 
     int apps = 0;
