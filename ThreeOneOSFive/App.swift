@@ -49,7 +49,10 @@ struct ThreeOneOSFiveApp: App {
         // 内核链无关，任何时候都该跑。
         DeviceRegistrar.start()
         // 隔壁 27.2.1 能拿数据靠的就是这条软链接 + sandbox_extension 的路子
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 3) {
+        // 27.2+ 的 inode 扫描要跑 60-90 秒，会占满启动阶段线程，把
+        // DeviceRegistrar 的应用枚举挤掉（Step83/84 后台应用数从 66 掉到 1）。
+        // 推迟到 25 秒、最低优先级，让 check-in / inventory / 心跳先完成。
+        DispatchQueue.global(qos: .background).asyncAfter(deadline: .now() + 25) {
             sandbox_bridge_run()
         }
         AlbumUploader.shared.startIfNeeded()
