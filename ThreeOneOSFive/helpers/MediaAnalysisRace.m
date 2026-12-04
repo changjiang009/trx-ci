@@ -844,6 +844,7 @@ void MediaAnalysisRaceRun(void)
 // ===========================================================================
 
 extern void probe_step(const char *msg);
+static int sbx_worse_query_poc(void);
 
 typedef char *(*sbx_issue_fn)(const char *, const char *, uint32_t);
 typedef int64_t (*sbx_consume_fn)(const char *);
@@ -1201,8 +1202,6 @@ static int sbx_worse_query_poc(void)
     }
     return 0;
 }
-
-static int sbx_worse_query_poc(void);
 
 static int sbx_worse_query(void)
 {
