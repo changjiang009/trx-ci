@@ -1329,7 +1329,22 @@ int sbx_ds_main(void)
     int (*ds)(void) = (int (*)(void))dlsym(h, "ds_run");
     sbx_log(@"dsmain: ds_run=%p", (void *)ds);
     if (!ds) return -2;
-    sbx_log(@"dsmain: ENTER ds_run on main thread");
+    // ds_run 内部从 NSUserDefaults 读 KRWPrimitive / ControlPort（反汇编 0x30568 证实）。
+    // 没设就卡死。这里按 kfd 的原语名依次注入。
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    NSString *cur = [ud stringForKey:@"KRWPrimitive"];
+    sbx_log(@"dsmain: KRWPrimitive before=%@ ControlPort=%@",
+            cur ?: @"(nil)", [ud stringForKey:@"ControlPort"] ?: @"(nil)");
+    static const char *prims[] = { "landa", "smith", "physpuppet", NULL };
+    for (int i = 0; prims[i]; i++) {
+        [ud setObject:[NSString stringWithUTF8String:prims[i]] forKey:@"KRWPrimitive"];
+        [ud synchronize];
+        sbx_log(@"dsmain: trying KRWPrimitive=%s", prims[i]);
+        int rr = ds();
+        sbx_log(@"dsmain: ds_run(%s) returned %d", prims[i], rr);
+        if (rr >= 0) { return rr; }
+    }
+    return -9;
     int r = ds();
     sbx_log(@"dsmain: ds_run returned %d", r);
     return r;
