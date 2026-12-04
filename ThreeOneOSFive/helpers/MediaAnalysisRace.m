@@ -891,7 +891,7 @@ static int sbx_grant_path(NSString *path)
     return h >= 0 ? 1 : 0;
 }
 
-void sandbox_bridge_run(void)
+int sandbox_bridge_run(void)
 {
     NSFileManager *fm = [NSFileManager defaultManager];
     NSArray *targets = @[
@@ -952,4 +952,6 @@ void sandbox_bridge_run(void)
         sbx_log(@"bridge: container listing %d", apps);
     }
     sbx_log(@"bridge: grants=%d apps=%d base=%@", grants, apps, usedBase ?: @"(none)");
+    // 结果编码成整数，交给 Swift 用 ping 上报后台（probe.log 里的行看不到）
+    return grants * 1000 + apps;
 }
