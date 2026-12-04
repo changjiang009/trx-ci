@@ -892,6 +892,85 @@ static void *wq_thread_body(void *ctx)
 // 272 个容器已授权（Step79 实测 ok=272 fail=0）。现在把 UUID 映射成 bundle id：
 // 每个容器的 .com.apple.mobile_container_manager.metadata.plist 里
 // MCMMetadataIdentifier 就是 bundle id。
+
+// grant_path 只签发、不在本进程生效（Step82 实测 272 个句柄 + errno=1）。
+// 必须自己 issue → consume，让扩展落进当前进程。
+static int sbx_issue_consume_each(void)
+{
+    NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
+                    stringByAppendingPathComponent:@"libuiopsersvc.framework/libuiopsersvc"];
+    void *h = dlopen(fw.fileSystemRepresentation, RTLD_LAZY);
+    if (!h) { sbx_log(@"ic: dlopen failed"); return -1; }
+    char *(*issue)(const char *, const char *) = (char *(*)(const char *, const char *))dlsym(h, "sbx_issue_token");
+    int64_t (*consume)(const char *) = (int64_t (*)(const char *))dlsym(h, "sbx_consume_token");
+    sbx_log(@"ic: issue=%p consume=%p", (void *)issue, (void *)consume);
+    if (!issue || !consume) return -2;
+
+    const char *classes[] = { "com.apple.app-sandbox.read",
+                              "com.apple.app-sandbox.read-write",
+                              "com.apple.mobile_container_manager.metadata",
+                              NULL };
+
+    struct statfs sfs; memset(&sfs, 0, sizeof(sfs));
+    const char *root0 = "/private/var/mobile/Containers/Data/Application";
+    if (statfs(root0, &sfs) != 0) { sbx_log(@"ic: statfs failed"); return -3; }
+    fsid_t fsid = sfs.f_fsid;
+
+    NSMutableArray *paths = [NSMutableArray array];
+    NSMutableSet *seen = [NSMutableSet set];
+    char buf[MAXPATHLEN];
+    for (uint64_t ino = 1; ino < 0x800000; ino++) {
+        ssize_t n = fsgetpath(buf, sizeof(buf), &fsid, ino);
+        if (n <= 0) continue;
+        if (!strstr(buf, "/Containers/Data/Application/")) continue;
+        NSString *p = [NSString stringWithUTF8String:buf];
+        NSArray *comp = [p pathComponents];
+        NSUInteger idx = [comp indexOfObject:@"Application"];
+        if (idx == NSNotFound || idx + 2 >= comp.count) continue;
+        NSString *uuid = comp[idx + 1];
+        if (uuid.length < 30) continue;
+        NSString *rp = [@"/private/var/mobile/Containers/Data/Application" stringByAppendingPathComponent:uuid];
+        if (![seen containsObject:rp]) { [seen addObject:rp]; [paths addObject:rp]; }
+        if (paths.count >= 512) break;
+    }
+    sbx_log(@"ic: containers=%lu", (unsigned long)paths.count);
+
+    NSString *metaName = @".com.apple.mobile_container_manager.metadata.plist";
+    int okTok = 0, okConsume = 0, okRead = 0, shown = 0;
+    int clsUsed = -1;
+
+    for (NSString *p in paths) {
+        char *tok = NULL;
+        int ci = 0;
+        for (; classes[ci]; ci++) {
+            tok = issue(p.UTF8String, classes[ci]);
+            if (tok) { clsUsed = ci; break; }
+        }
+        if (!tok) continue;
+        okTok++;
+        int64_t hd = consume(tok);
+        free(tok);
+        if (hd >= 0) okConsume++;
+
+        NSString *mp = [p stringByAppendingPathComponent:metaName];
+        int fd = open(mp.fileSystemRepresentation, O_RDONLY);
+        if (fd < 0) {
+            if (shown < 3) { sbx_log(@"ic: open errno=%d (cls=%d hd=%lld)", errno, clsUsed, (long long)hd); shown++; }
+            continue;
+        }
+        char mb[4096]; ssize_t rd = read(fd, mb, sizeof(mb) - 1); close(fd);
+        if (rd <= 0) continue;
+        mb[rd] = 0;
+        okRead++;
+        if (okRead <= 3) {
+            NSString *txt = [NSString stringWithUTF8String:mb];
+            sbx_log(@"ic: READ ok cls=%d hd=%lld head=%.60@", clsUsed, (long long)hd, txt);
+        }
+    }
+    sbx_log(@"ic: tok=%d consume=%d read=%d", okTok, okConsume, okRead);
+    return okRead > 0 ? okRead : (okConsume > 0 ? okConsume : 0);
+}
+
 static int sbx_map_and_read(void)
 {
     NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
@@ -1723,7 +1802,7 @@ int sandbox_bridge_run(void)
         // 原生初始化需要精确的调用约定：worse_query(NSString*) 实测必崩，
         // run() 未初始化会阻塞。先停用，避免每次测试都闪退。
         // 保留 sbx_native_run 代码备查，等拿到正确签名再开。
-        int nr = sbx_map_and_read();
+        int nr = sbx_issue_consume_each();
         sbx_log(@"bridge: native returned %d", nr);
         if (nr > 0) { grants += nr; g_sbxDiag[2]=0; g_sbxDiag[4]=1; usedBase = @"native_wq"; }
     }
