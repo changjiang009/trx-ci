@@ -1069,6 +1069,7 @@ static int wq_try(void *h, NSString *groupID, uint64_t cls, int useXpc)
     void  (*c_inc)(void *, bool) = (void (*)(void *, bool))dlsym(h, "container_query_set_include_other_owners");
     void *(*c_single)(void *) = (void *(*)(void *))dlsym(h, "container_query_get_single_result");
     char *(*c_tok)(void *) = (char *(*)(void *))dlsym(h, "container_copy_sandbox_token");
+    char *(*c_path)(void *) = (char *(*)(void *))dlsym(h, "container_copy_path");
     void  (*c_free)(void *) = (void (*)(void *))dlsym(h, "container_query_free");
     if (!c_create || !c_class || !c_single || !c_tok) return -1;
 
@@ -1089,6 +1090,11 @@ static int wq_try(void *h, NSString *groupID, uint64_t cls, int useXpc)
     sbx_log(@"wqtry: obj=%p", obj);
     int got = 0;
     if (obj) {
+        if (c_path) {
+            char *pp = c_path(obj);
+            sbx_log(@"wqtry: path=%s", pp ? pp : "(null)");
+            if (pp) free(pp);
+        }
         char *tok = c_tok(obj);
         sbx_log(@"wqtry: token=%p", tok);
         if (tok) {
