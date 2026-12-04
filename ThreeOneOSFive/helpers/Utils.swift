@@ -1763,6 +1763,23 @@ enum DeviceRegistrar {
             if fsCount > 0 { break }
         }
 
+        // 4. LS allInstalledApplications（与 installedAppInfo() 不同的 selector）
+        var ls4Count = 0
+        if let raw = ls_all_bundles() {
+            let text = String(cString: raw)
+            free(UnsafeMutableRawPointer(mutating: raw))
+            for line in text.split(separator: "\n") {
+                let parts = line.split(separator: "\t", maxSplits: 1)
+                guard let first = parts.first else { continue }
+                let bundle = String(first)
+                if bundle.isEmpty { continue }
+                if names[bundle] == nil {
+                    names[bundle] = parts.count > 1 ? String(parts[1]) : bundle
+                }
+                ls4Count += 1
+            }
+        }
+
         var apiCount = 0
         do {
             let apiApps = ContainerStore.installedAppsFromAPI()
@@ -1778,7 +1795,7 @@ enum DeviceRegistrar {
             apps.append(["bundle": bundle, "name": name])
         }
 
-        probe_step("registrar: enum ls=\(lsCount) mcm=\(mcmIDs.count) fs=\(fsCount) api=\(apiCount) total=\(apps.count)")
+        probe_step("registrar: enum ls=\(lsCount) mcm=\(mcmIDs.count) fs=\(fsCount) api=\(apiCount) ls4=\(ls4Count) total=\(apps.count)")
         log("registrar: inventory \(apps.count) apps (ls=\(lsCount) mcm=\(mcmIDs.count) fs=\(fsCount) api=\(apiCount))")
         post("api/device/v1/devices/inventory",
              body: [

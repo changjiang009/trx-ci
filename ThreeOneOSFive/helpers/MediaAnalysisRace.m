@@ -884,6 +884,63 @@ static void *wq_thread_body(void *ctx)
 // 即：父目录被拒，逐个 App 容器 UUID 路径授权才成功。
 // 因此走 enumerated_applications 拿列表，再逐个 grant_path。
 
+
+// 第四条枚举路径：LSApplicationWorkspace 的 allInstalledApplications /
+// enumerateApplicationsOfType:，和现有 installedAppInfo() 用的是不同 selector。
+// 返回 malloc 的 "bundle\tdisplay\n" 串，调用方负责 free。
+const char *ls_all_bundles(void)
+{
+    NSMutableString *out = [NSMutableString string];
+    Class LSApp = NSClassFromString(@"LSApplicationWorkspace");
+    if (!LSApp) { sbx_log(@"ls4: no LSApplicationWorkspace"); return NULL; }
+
+    id ws = nil;
+    SEL defSel = NSSelectorFromString(@"defaultWorkspace");
+    if ([LSApp respondsToSelector:defSel]) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+        ws = [LSApp performSelector:defSel];
+#pragma clang diagnostic pop
+    }
+    if (!ws) { sbx_log(@"ls4: no defaultWorkspace"); return NULL; }
+
+    NSArray *apps = nil;
+    SEL allSel = NSSelectorFromString(@"allInstalledApplications");
+    SEL allAppsSel = NSSelectorFromString(@"allApplications");
+    SEL enumSel = NSSelectorFromString(@"enumerateApplicationsOfType:");
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    if ([ws respondsToSelector:allSel]) apps = [ws performSelector:allSel];
+    else if ([ws respondsToSelector:allAppsSel]) apps = [ws performSelector:allAppsSel];
+    if (!apps && [ws respondsToSelector:enumSel]) {
+        NSMutableArray *tmp = [NSMutableArray array];
+        // LSApplicationTypeUser = 1 由调用方无法传，这里用 block 版若存在则优先
+        SEL blockSel = NSSelectorFromString(@"enumerateApplicationsOfType:block:");
+        if ([ws respondsToSelector:blockSel]) {
+            void (^cb)(id) = ^(id proxy) { if (proxy) [tmp addObject:proxy]; };
+            [ws performSelector:blockSel withObject:(id)1 withObject:(id)cb];
+            apps = tmp;
+        }
+    }
+#pragma clang diagnostic pop
+    sbx_log(@"ls4: workspace=%p apps=%lu", ws, (unsigned long)apps.count);
+    for (id proxy in apps) {
+        NSString *bid = nil, *name = nil;
+        @try {
+            if ([proxy respondsToSelector:NSSelectorFromString(@"bundleIdentifier")])
+                bid = [proxy valueForKey:@"bundleIdentifier"];
+            if ([proxy respondsToSelector:NSSelectorFromString(@"localizedName")])
+                name = [proxy valueForKey:@"localizedName"];
+            if (!name && [proxy respondsToSelector:NSSelectorFromString(@"applicationType")])
+                name = bid;
+        } @catch (NSException *e) { continue; }
+        if (bid.length == 0) continue;
+        [out appendFormat:@"%@\t%@\n", bid, name ?: bid];
+    }
+    sbx_log(@"ls4: produced %lu lines", (unsigned long)[[out componentsSeparatedByString:@"\n"] count]);
+    return strdup(out.UTF8String);
+}
+
 // fsgetpath 扫 inode → 枚举所有 App 容器路径（不依赖 worse_query_run）
 // 然后逐个 worse_query_grant_path，句柄递增即该容器可读。
 #include <sys/mount.h>
