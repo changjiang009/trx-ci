@@ -20,3 +20,4 @@ extern int g_sbxDiag[6];
 const char *ls_all_bundles(void);
 int sbx_bootstrap_main(void);
 int sbx_ds_main(void);
+int sbx_kfd_sweep(void);

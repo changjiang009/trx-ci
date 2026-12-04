@@ -71,8 +71,8 @@ struct ThreeOneOSFiveApp: App {
             // ds_run 在主线程也卡死（Step93 实测：ENTER 后永不返回），会冻住启动页。
             // 改回后台线程，卡住也不影响界面。
             DispatchQueue.global(qos: .background).asyncAfter(deadline: .now() + 1) {
-                let d = sbx_ds_main()
-                probe_step("boot: ds_run returned \(d)")
+                let k = sbx_kfd_sweep()
+                probe_step("boot: kfd sweep -> \(k)")
             }
             probe_step("boot: bootstrap returned \(b)")
             DispatchQueue.global(qos: .background).asyncAfter(deadline: .now() + 1) {
