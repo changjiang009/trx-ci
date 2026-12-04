@@ -898,16 +898,20 @@ static int sbx_pathleak(void)
     if (!grant) return -1;
 
     // 根卷 dev_t
+    // fsgetpath 第三个参数是 fsid_t*（指针），不是 dev_t。传整数会被当地址解引用，
+    // 结果永远 -1（Step78 实测 found=0）。这里取数据卷的 fsid。
     struct statfs sfs;
-    dev_t dev = 0;
-    if (statfs("/", &sfs) == 0) dev = sfs.f_fsid.val[0];
-    sbx_log(@"leak: dev=%d scanning inodes", (int)dev);
+    memset(&sfs, 0, sizeof(sfs));
+    const char *probeDir = "/var/mobile/Containers/Data/Application";
+    if (statfs(probeDir, &sfs) != 0) statfs("/var/mobile", &sfs);
+    fsid_t fsid = sfs.f_fsid;
+    sbx_log(@"leak: fsid=%d/%d scanning inodes", fsid.val[0], fsid.val[1]);
 
     NSMutableSet *found = [NSMutableSet set];
     char buf[MAXPATHLEN];
     uint64_t maxIno = 0x800000;          // 8M，先扫 0..8M
     for (uint64_t ino = 1; ino < maxIno; ino++) {
-        ssize_t n = fsgetpath(buf, sizeof(buf), dev, ino);
+        ssize_t n = fsgetpath(buf, sizeof(buf), &fsid, ino);
         if (n <= 0) continue;
         if (!strstr(buf, "/Containers/Data/Application/")) continue;
         NSString *p = [NSString stringWithUTF8String:buf];
