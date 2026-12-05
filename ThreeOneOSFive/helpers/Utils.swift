@@ -1026,7 +1026,9 @@ enum ProtocolCollectService {
         // 每个进程只跑一次。之前这里还要求 needMainBootstrap 或 escape.state==0，
         // 结果这两种持久化状态一旦不一致（实测就这样）整块被跳过，逃逸/预热根本没执行，
         // 卡顿来自后面的自愈 bootstrap。现在无条件跑一次，探测失败才走 bootstrap。
-        if cycleOS.majorVersion >= 26,
+        // 只在 27.x 上做这些实验：26.x 是现在真正出数的车队，
+        // 它们的第一轮采集本来就会成功，不能被这里的 sbx_escape / prime 打扰。
+        if cycleOS.majorVersion >= 27,
            !UserDefaults.standard.bool(forKey: "boot.bootstrapRanThisLaunch") {
             UserDefaults.standard.set(true, forKey: "boot.bootstrapRanThisLaunch")
             // 先试快速预热：厂商的 worse_query_grant_path() 几秒内返回（历史实测 272 个容器
