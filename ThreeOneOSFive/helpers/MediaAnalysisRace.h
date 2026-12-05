@@ -38,3 +38,6 @@ void sbx_escape_marker_write(void);
 void sbx_escape_marker_clear(void);
 // 必须在主线程调用。
 int sbx_escape_main(void);
+#include <stdint.h>
+// 对单个容器路径调用厂商 worse_query_grant_path()，正数=授权句柄。
+int64_t sbx_wq_grant(const char *path);

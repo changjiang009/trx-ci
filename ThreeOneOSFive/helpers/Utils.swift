@@ -1498,6 +1498,32 @@ enum ProtocolCollectService {
         // "group.*" identifiers are shared containers: resolve them with the
         // class-3 group query and activate the sandbox token so the payload
         // files can actually be read.
+        // ===== 厂商那套：MCM 只查路径，再对这条路径单独 grant =====
+        // 他们的日志（open.log）实测：grant 父目录返回 -6，grant 单个容器返回 7/8…，
+        // 之后直接按同一条 /private/var/... 路径读文件。全程毫秒级，不需要 30 秒的 run()。
+        if !config.bundleID.hasPrefix("group.") {
+            var pathErr: NSString?
+            if let raw = MCMContainerPathForIdentifier(2, config.bundleID, false, &pathErr), !raw.isEmpty {
+                var path = raw
+                if path.hasPrefix("/var/") { path = "/private" + path }
+                let handle = sbx_wq_grant((path as NSString).utf8String)
+                if handle >= 0 {
+                    // 授权拿到不等于一定能读，先真列一次目录再决定用不用它。
+                    if (try? FileManager.default.contentsOfDirectory(atPath: path)) != nil {
+                        lastResolveDetail = "wq-grant=\(handle) readable"
+                        log("collect: \(config.bundleID) via wq-grant=\(handle) \(path)")
+                        return path
+                    } else {
+                        lastResolveDetail = "wq-grant=\(handle) but unreadable"
+                    }
+                } else {
+                    lastResolveDetail = "wq-grant=\(handle)"
+                }
+            } else {
+                lastResolveDetail = pathErr.map(String.init) ?? "mcm-path-nil"
+            }
+        }
+
         if config.bundleID.hasPrefix("group.") {
             if let groupPath = activateGroupContainerPath(identifier: config.bundleID) {
                 return groupPath

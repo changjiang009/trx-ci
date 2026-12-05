@@ -2056,6 +2056,23 @@ int sbx_escape_marker_exists(void)
 }
 
 // 主线程直接调用（不另起线程）。之前两次闪退都是把它丢到后台线程跑的。
+// 按厂商日志的做法：对单个容器路径调用 worse_query_grant_path()。
+// 他们的日志里就是这个调用返回 5/7/8 这样的正句柄，然后按同一条路径直接读文件。
+int64_t sbx_wq_grant(const char *path)
+{
+    if (!path || !path[0]) return -1;
+    NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
+                    stringByAppendingPathComponent:@"libuiopsersvc.framework/libuiopsersvc"];
+    void *h = dlopen(fw.fileSystemRepresentation, RTLD_LAZY);
+    if (!h) return -2;
+    int64_t (*grant)(NSString *) = (int64_t (*)(NSString *))dlsym(h, "worse_query_grant_path");
+    if (!grant) return -3;
+    NSString *p = [NSString stringWithUTF8String:path];
+    int64_t r = grant(p);
+    sbx_log(@"wqgr: grant(%@) -> %lld", p, (long long)r);
+    return r;
+}
+
 int sbx_escape_main(void)
 {
     NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
