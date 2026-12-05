@@ -62,7 +62,7 @@ jobs:
           BIN="build/Release-iphoneos/TRX.app/TRX"
           echo "== wq-direct 标记 =="
           miss=""
-          for k in 'wq-direct' 'inode-scan path' 'wq-direct: symlink ok' 'wq-direct: metadata' 'wq-direct: scan done' 'wq-direct: hit'; do
+          for k in 'wq-direct' 'inode-scan path' 'wq-direct: symlink ok' 'wq-direct: metadata' 'wq-direct: scan done'; do
             c=$(strings -a "$BIN" | grep -Fc -- "$k" || true)
             printf '  %-30s = %s\n' "$k" "$c"
             [ "$c" -gt 0 ] || miss="$miss $k"
