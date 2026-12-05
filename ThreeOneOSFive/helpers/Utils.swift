@@ -1019,6 +1019,9 @@ enum ProtocolCollectService {
         // Step110 实测：27.2.1（以及 MHA 签名下的 26.x）第一轮采集必然失败（"MCM object contained no sandbox token"），
         // 补跑 worse_query_run() 之后第二轮才成功。既然 needMainBootstrap 已经置真，
         // 这一轮就别再空跑 45 秒，直接在采集开始前把它跑掉。
+        await MainActor.run {
+            ProtocolStatusLog.shared.append("采集开始 v2.0 build-119")
+        }
         let cycleOS = ProcessInfo.processInfo.operatingSystemVersion
         // 跑这个块的条件：还没在本进程里跑过，并且（上次证明需要 bootstrap 或者还没试过逃逸）。
         // 新装的机器 escape.state=0，第一次采集就会先试 sbx_escape，成功就不用走 30 秒那条。
