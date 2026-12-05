@@ -943,14 +943,21 @@ enum WQDirectContainerMap {
             return hit
         }
         let snap = scan(root: appRoot, component: "Application", cacheName: "app")
-        saveCache(snap)
+        if snap.identified > 0 {
+            saveCache(snap)
+        } else {
+            // 一个都没认出来就别写缓存：否则一次失败的扫描会把"空表"钉住 24 小时，
+            // 实测时第二次启动还是 0，看不出是新路径没通还是缓存。
+            log("wq-direct: 本次 metadata=0，不写缓存（下一轮重扫）")
+            probe_step("wq-direct: scan produced no bundle ids - cache not saved")
+        }
         return snap
     }
 
     private static func groupContainerPath(for identifier: String) -> String? {
         if let cached = loadGroupCache(), isFresh(cached) { return cached.bundleToPath[identifier] }
         let snap = scan(root: groupRoot, component: "AppGroup", cacheName: "group")
-        saveGroupCache(snap)
+        if !snap.bundleToPath.isEmpty { saveGroupCache(snap) }
         log("wq-direct: AppGroup 扫描 容器=\(snap.containers) 授权=\(snap.granted) "
             + "metadata=\(snap.identified)")
         return snap.bundleToPath[identifier]
