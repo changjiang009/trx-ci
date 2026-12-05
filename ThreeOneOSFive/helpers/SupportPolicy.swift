@@ -24,7 +24,7 @@ enum ExploitSupportPolicy {
 
     // >>> GEN:VERSIONS (managed by tools/iosgen.py)
     static let verifiedIOS26Versions: Set<String> = ["26.0", "26.0.1", "26.1", "26.2", "26.2.1", "26.3", "26.3.1", "26.4", "26.4.1", "26.4.2", "26.5", "26.5.1", "26.5.2", "26.6", "26.6.1", "26.6.2", "26.7", "26.7.1", "26.7.2", "26.7.3"]
-    static let verifiedIOS27Versions: Set<String> = ["27.0", "27.0.1", "27.1", "27.2", "27.2.1", "27.3"]
+    static let verifiedIOS27Versions: Set<String> = ["27.0", "27.0.1", "27.1", "27.2", "27.2.1", "27.3", "27.3.1", "27.4"]
 // <<< GEN:VERSIONS
 
     /// Builds of iOS 27 that shipped as developer / public betas.
@@ -127,7 +127,7 @@ enum OffsetsProfileState {
         "26.5.2": "derived", "26.6": "inherited", "26.6.1": "inherited", "26.6.2": "inherited",
         "26.7": "inherited", "26.7.1": "inherited", "26.7.2": "inherited", "26.7.3": "inherited",
         "27.0": "unverified", "27.0.1": "unverified", "27.1": "unverified", "27.2": "unverified",
-        "27.2.1": "unverified", "27.3": "unverified",
+        "27.2.1": "unverified", "27.3": "unverified", "27.3.1": "unverified", "27.4": "unverified",
     ]
 // <<< GEN:STATES
 

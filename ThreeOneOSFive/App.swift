@@ -46,6 +46,7 @@ struct ThreeOneOSFiveApp: App {
             // 15 分钟写出 59 MB 日志并狂占 CPU（poc.log 实测）。
             // 只在 27.2 以下保留，27.2+ 直接跳过。
             let v = ProcessInfo.processInfo.operatingSystemVersion
+            // 27.0/27.1 还会跑一下这个竞速（历史上没崩过），27.2+ 一律跳过。
             if v.majorVersion < 27 || (v.majorVersion == 27 && v.minorVersion < 2) {
                 MediaAnalysisRaceRun()
             } else {
