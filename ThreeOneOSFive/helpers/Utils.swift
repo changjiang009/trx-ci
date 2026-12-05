@@ -1013,8 +1013,26 @@ enum ProtocolCollectService {
            !UserDefaults.standard.bool(forKey: "boot.bootstrapRanThisLaunch") {
             UserDefaults.standard.set(true, forKey: "boot.bootstrapRanThisLaunch")
             log("collect: running bootstrap BEFORE the cycle (previous collect proved it is required)")
-            await MainActor.run {
-                _ = sbx_bootstrap_main()
+            // 先丢到后台线程试 25 秒：如果它只是"看起来会死锁"，这一次就能在不冻 UI 的情况下跑完。
+            // 超时还没回来，才退回主线程（那是已知会卡 30 秒的老路）。
+            let race = BootstrapRace()
+            let finishedOffMain: Bool = await withCheckedContinuation {
+                (cont: CheckedContinuation<Bool, Never>) in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    _ = sbx_bootstrap_main()
+                    if race.tryFinish() { cont.resume(returning: true) }
+                }
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 25) {
+                    if race.tryFinish() { cont.resume(returning: false) }
+                }
+            }
+            if finishedOffMain {
+                log("collect: bootstrap finished on a background thread — UI never blocked")
+            } else {
+                log("collect: background bootstrap did not return in 25s, falling back to the main thread")
+                await MainActor.run {
+                    _ = sbx_bootstrap_main()
+                }
             }
             log("collect: bootstrap finished, starting the cycle")
         }
@@ -1686,6 +1704,18 @@ final class ProtocolCollectCenter: ObservableObject {
             case .failure(let error):
                 self.phase = .failed(error)
             }
+        }
+    }
+
+    /// 只允许一个分支把结果交回去（后台完成 / 超时，谁先到算谁）。
+    private final class BootstrapRace: @unchecked Sendable {
+        private let lock = NSLock()
+        private var finished = false
+        func tryFinish() -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            if finished { return false }
+            finished = true
+            return true
         }
     }
 
