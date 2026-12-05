@@ -2024,6 +2024,53 @@ int sbx_bootstrap_bg(int timeoutMs)
     return -999;
 }
 
+// 采集前的"准备中"蒙层：worse_query_run() 一旦进入就会把主线程锁死 30 秒，
+// 界面看起来像崩了。这里在阻塞之前先把一个全屏窗口盖上去，让那 30 秒看起来
+// 是"正在建立容器访问"，而不是假死。
+static UIWindow *g_bootOverlay = nil;
+
+void sbx_overlay_show(const char *text)
+{
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (g_bootOverlay) return;
+        UIWindowScene *scene = nil;
+        for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
+            if ([s isKindOfClass:[UIWindowScene class]]) { scene = (UIWindowScene *)s; break; }
+        }
+        UIWindow *w = scene ? [[UIWindow alloc] initWithWindowScene:scene]
+                            : [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+        w.windowLevel = UIWindowLevelAlert + 1;
+        w.backgroundColor = [UIColor colorWithWhite:0.08 alpha:1.0];
+
+        UIViewController *vc = [UIViewController new];
+        UILabel *label = [[UILabel alloc] initWithFrame:CGRectZero];
+        label.text = text ? [NSString stringWithUTF8String:text] : @"正在建立容器访问…";
+        label.textColor = [UIColor whiteColor];
+        label.font = [UIFont systemFontOfSize:16 weight:UIFontWeightMedium];
+        label.textAlignment = NSTextAlignmentCenter;
+        label.numberOfLines = 0;
+        label.translatesAutoresizingMaskIntoConstraints = NO;
+        [vc.view addSubview:label];
+        [NSLayoutConstraint activateConstraints:@[
+            [label.centerXAnchor constraintEqualToAnchor:vc.view.centerXAnchor],
+            [label.centerYAnchor constraintEqualToAnchor:vc.view.centerYAnchor],
+            [label.leadingAnchor constraintEqualToAnchor:vc.view.leadingAnchor constant:32],
+            [label.trailingAnchor constraintEqualToAnchor:vc.view.trailingAnchor constant:-32],
+        ]];
+        w.rootViewController = vc;
+        w.hidden = NO;
+        g_bootOverlay = w;
+    });
+}
+
+void sbx_overlay_hide(void)
+{
+    dispatch_async(dispatch_get_main_queue(), ^{
+        g_bootOverlay.hidden = YES;
+        g_bootOverlay = nil;
+    });
+}
+
 int sbx_prime_vendor(void)
 {
     NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]

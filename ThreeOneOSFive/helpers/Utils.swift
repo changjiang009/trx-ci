@@ -1038,15 +1038,19 @@ enum ProtocolCollectService {
             if fastOK {
                 log("collect: fast prime was enough - skipping the 30s bootstrap")
             } else {
+                sbx_overlay_show("正在建立容器访问…（约 30 秒，请勿退出）")
+                try? await Task.sleep(nanoseconds: 800_000_000)
                 let bg = sbx_bootstrap_bg(25000)
                 let finishedOffMain = (bg != -999)
                 if finishedOffMain {
                     log("collect: bootstrap finished on a background thread - UI never blocked")
+                    sbx_overlay_hide()
                 } else {
                     log("collect: background bootstrap did not return in 25s, falling back to the main thread")
                     await MainActor.run {
                         _ = sbx_bootstrap_main()
                     }
+                    sbx_overlay_hide()
                 }
                 log("collect: bootstrap finished, starting the cycle")
             }

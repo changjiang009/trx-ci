@@ -28,3 +28,6 @@ int sbx_vendor_escape_probe(void);
 int sbx_prime_vendor(void);
 // runloop 线程上跑 worse_query_run()，超时返回 -999。
 int sbx_bootstrap_bg(int timeoutMs);
+// 采集前的准备蒙层（主线程会被阻塞，用静态界面替代假死观感）。
+void sbx_overlay_show(const char *text);
+void sbx_overlay_hide(void);
