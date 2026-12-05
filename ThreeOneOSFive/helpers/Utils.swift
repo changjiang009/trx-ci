@@ -1117,7 +1117,19 @@ enum ProtocolCollectService {
         for (index, config) in configs.enumerated() {
             let statusLabel = config.appName.isEmpty ? config.bundleID : config.appName
             log("collect: running \(index + 1)/\(configs.count) bundle=\(config.bundleID) appName=\(config.appName.isEmpty ? "-" : config.appName) items=\(config.items.count)")
-            // 已经扫到安装列表时，跳过没装的 App（群组容器除外，它们走另一套解析）。
+            // 判断"装没装"：直接用 MCM 查路径（不激活、不取令牌，几十毫秒）。
+            // 之前用 metadata 扫描的识别数一直是 0，所以这条路更可靠。
+            // 群组容器走另一套解析，不参与这个判断。
+            if !config.bundleID.hasPrefix("group.") {
+                var probeErr: NSString?
+                let exists = MCMContainerPathForIdentifier(2, config.bundleID, false, &probeErr)
+                if exists == nil || exists!.isEmpty {
+                    await MainActor.run {
+                        ProtocolStatusLog.shared.append("跳过 — \(statusLabel)：未安装")
+                    }
+                    continue
+                }
+            }
             if !installedSet.isEmpty, !config.bundleID.hasPrefix("group."),
                !installedSet.contains(config.bundleID) {
                 await MainActor.run {
