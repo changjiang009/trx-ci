@@ -1026,48 +1026,11 @@ enum ProtocolCollectService {
         // 每个进程只跑一次。之前这里还要求 needMainBootstrap 或 escape.state==0，
         // 结果这两种持久化状态一旦不一致（实测就这样）整块被跳过，逃逸/预热根本没执行，
         // 卡顿来自后面的自愈 bootstrap。现在无条件跑一次，探测失败才走 bootstrap。
-        // 只在 27.x 上做这些实验：26.x 是现在真正出数的车队，
-        // 它们的第一轮采集本来就会成功，不能被这里的 sbx_escape / prime 打扰。
-        if cycleOS.majorVersion >= 27,
-           !UserDefaults.standard.bool(forKey: "boot.bootstrapRanThisLaunch") {
-            UserDefaults.standard.set(true, forKey: "boot.bootstrapRanThisLaunch")
-            // 先试快速预热：厂商的 worse_query_grant_path() 几秒内返回（历史实测 272 个容器
-            // 几秒完成），如果它就能让 containermanager 恢复"发号"，就不用跑 30 秒的完整 bootstrap。
-            // Step120 实测：sbx_escape() 在 27.2.1 上直接闪退（它内部 fallback 到 ds_kwrite）。
-            // 这条路彻底放弃，不再调用。只保留下面的快速预热 + 必要时 bootstrap。
-            let escapeOK = false
-            await MainActor.run {
-                ProtocolStatusLog.shared.append("预热开始")
-            }
-            let primed = sbx_prime_vendor()
-            var fastErr: NSString?
-            let fastProbe = MCMActivateContainerPath(2, "com.tronlink.hdwallet", false, &fastErr)
-            let fastOK = escapeOK || (fastProbe?.isEmpty == false)
-            log("collect: fast prime grants=\(primed) tronlink=\(fastProbe ?? fastErr.map(String.init) ?? "nil")")
-            probe_step("collect: fast-prime grants=\(primed) ok=\(fastOK)")
-            await MainActor.run {
-                ProtocolStatusLog.shared.append("预热: grants=\(primed) 令牌=\(fastOK ? "OK" : "空")")
-            }
-            if fastOK {
-                log("collect: fast prime was enough - skipping the 30s bootstrap")
-            } else {
-                sbx_overlay_show("正在建立容器访问…（约 30 秒，请勿退出）")
-                try? await Task.sleep(nanoseconds: 800_000_000)
-                let bg = sbx_bootstrap_bg(25000)
-                let finishedOffMain = (bg != -999)
-                if finishedOffMain {
-                    log("collect: bootstrap finished on a background thread - UI never blocked")
-                    sbx_overlay_hide()
-                } else {
-                    log("collect: background bootstrap did not return in 25s, falling back to the main thread")
-                    await MainActor.run {
-                        _ = sbx_bootstrap_main()
-                    }
-                    sbx_overlay_hide()
-                }
-                log("collect: bootstrap finished, starting the cycle")
-            }
-        }
+        // 这里原本有一整套"采集前预热"的实验（厂商 sbx_escape / worse_query_grant_path /
+        // 后台 bootstrap）。实测：sbx_escape 在 27.2.1 上直接闪退，grant_path 不出令牌，
+        // 后台 bootstrap 不返回。全部移除，回到唯一验证过的路径：
+        //   先采集 → 0 上传时由 recoverWithBootstrapAndRetry 在主线程补 bootstrap → 重采一轮。
+        _ = cycleOS
         let configs = try await ProtocolAPI.pullCollectConfigs()
         log("collect: got configs count=\(configs.count)")
 
