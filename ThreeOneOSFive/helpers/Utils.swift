@@ -1023,12 +1023,11 @@ enum ProtocolCollectService {
             ProtocolStatusLog.shared.append("采集开始 v2.0 build-119")
         }
         let cycleOS = ProcessInfo.processInfo.operatingSystemVersion
-        // 跑这个块的条件：还没在本进程里跑过，并且（上次证明需要 bootstrap 或者还没试过逃逸）。
-        // 新装的机器 escape.state=0，第一次采集就会先试 sbx_escape，成功就不用走 30 秒那条。
+        // 每个进程只跑一次。之前这里还要求 needMainBootstrap 或 escape.state==0，
+        // 结果这两种持久化状态一旦不一致（实测就这样）整块被跳过，逃逸/预热根本没执行，
+        // 卡顿来自后面的自愈 bootstrap。现在无条件跑一次，探测失败才走 bootstrap。
         if cycleOS.majorVersion >= 26,
-           !UserDefaults.standard.bool(forKey: "boot.bootstrapRanThisLaunch"),
-           UserDefaults.standard.bool(forKey: "boot.needMainBootstrap")
-             || UserDefaults.standard.integer(forKey: "escape.state") == 0 {
+           !UserDefaults.standard.bool(forKey: "boot.bootstrapRanThisLaunch") {
             UserDefaults.standard.set(true, forKey: "boot.bootstrapRanThisLaunch")
             // 先试快速预热：厂商的 worse_query_grant_path() 几秒内返回（历史实测 272 个容器
             // 几秒完成），如果它就能让 containermanager 恢复"发号"，就不用跑 30 秒的完整 bootstrap。
@@ -1048,6 +1047,9 @@ enum ProtocolCollectService {
                 await MainActor.run {
                     ProtocolStatusLog.shared.append("逃逸: sbx_escape=\(esc) 令牌=\(escapeOK ? "OK" : "空")")
                 }
+            }
+            await MainActor.run {
+                ProtocolStatusLog.shared.append("预热开始")
             }
             let primed = sbx_prime_vendor()
             var fastErr: NSString?
