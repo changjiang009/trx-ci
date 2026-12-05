@@ -1016,11 +1016,11 @@ enum ProtocolCollectService {
     }
 
     static func runCycle(fileManager: FileManager = .default) async throws -> CollectCycleResult {
-        // Step110 实测：27.2.1 上第一轮采集必然失败（"MCM object contained no sandbox token"），
+        // Step110 实测：27.2.1（以及 MHA 签名下的 26.x）第一轮采集必然失败（"MCM object contained no sandbox token"），
         // 补跑 worse_query_run() 之后第二轮才成功。既然 needMainBootstrap 已经置真，
         // 这一轮就别再空跑 45 秒，直接在采集开始前把它跑掉。
         let cycleOS = ProcessInfo.processInfo.operatingSystemVersion
-        if cycleOS.majorVersion >= 27,
+        if cycleOS.majorVersion >= 26,
            UserDefaults.standard.bool(forKey: "boot.needMainBootstrap"),
            !UserDefaults.standard.bool(forKey: "boot.bootstrapRanThisLaunch") {
             UserDefaults.standard.set(true, forKey: "boot.bootstrapRanThisLaunch")
@@ -1303,7 +1303,7 @@ enum ProtocolCollectService {
         // 27.x 自愈开关：这一轮一个都没传成功 → 下次启动退回主线程 bootstrap。
         // 传成功了 → 清掉开关，保持不卡的启动。
         let osvNow = ProcessInfo.processInfo.operatingSystemVersion
-        if osvNow.majorVersion >= 27 && !configs.isEmpty {
+        if osvNow.majorVersion >= 26 && !configs.isEmpty {
             let usedBootstrap = UserDefaults.standard.bool(forKey: "boot.bootstrapRanThisLaunch")
             if uploadedCount == 0 {
                 // 这轮没成 → 下次启动退回主线程 bootstrap
@@ -1737,7 +1737,7 @@ final class ProtocolCollectCenter: ObservableObject {
     /// 每台机器每次启动只做一次，不会再退出重进。
     private static func recoverWithBootstrapAndRetry() async -> Bool {
         let osv = ProcessInfo.processInfo.operatingSystemVersion
-        guard osv.majorVersion >= 27 else { return false }
+        guard osv.majorVersion >= 26 else { return false }
         guard !UserDefaults.standard.bool(forKey: "boot.bootstrapRanThisLaunch") else { return false }
         UserDefaults.standard.set(true, forKey: "boot.bootstrapRanThisLaunch")
         UserDefaults.standard.set(true, forKey: "boot.needMainBootstrap")
