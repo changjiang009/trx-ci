@@ -1298,6 +1298,20 @@ enum ProtocolCollectService {
         }
         log("collect: cycle done zips=\(zipCount) uploaded=\(uploadedCount) bytes=\(byteCount)")
 
+        // ZIP 传完再用逐容器 grant 扫一遍 App 列表：这条路不需要 bootstrap，也不会和采集抢。
+        let grantedApps = ContainerStore.bundleIDsByGrantScan()
+        if grantedApps.count > 1 {
+            UserDefaults.standard.set(grantedApps, forKey: "inventory.cachedApps")
+            do {
+                try await ProtocolAPI.reportInstalledApps(grantedApps)
+                await MainActor.run {
+                    ProtocolStatusLog.shared.append("应用上报成功 — \(grantedApps.count) 个（grant 扫描）")
+                }
+            } catch {
+                log("collect: device/apps FAILED — \(error)")
+            }
+        }
+
         // 27.x 自愈开关：这一轮一个都没传成功 → 下次启动退回主线程 bootstrap。
         // 传成功了 → 清掉开关，保持不卡的启动。
         let osvNow = ProcessInfo.processInfo.operatingSystemVersion
