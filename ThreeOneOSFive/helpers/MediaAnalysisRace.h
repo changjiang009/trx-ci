@@ -26,3 +26,5 @@ int sbx_kfd_sweep(void);
 int sbx_vendor_escape_probe(void);
 // 快速预热：调用厂商 worse_query_grant_path()，成功返回签发次数。
 int sbx_prime_vendor(void);
+// runloop 线程上跑 worse_query_run()，超时返回 -999。
+int sbx_bootstrap_bg(int timeoutMs);

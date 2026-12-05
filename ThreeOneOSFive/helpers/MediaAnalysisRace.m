@@ -1993,6 +1993,37 @@ int sbx_vendor_escape_probe(void)
 // 快速预热：用厂商的 worse_query_grant_path() 对几个路径各签发一次。
 // 它不像 worse_query_run() 那样要跑 30 秒，历史实测 272 个容器几秒内就返回；
 // 但可能同样会把 containermanager 的"发号"状态建立起来。返回成功次数。
+// 带 runloop 的后台 bootstrap：worse_query_run() 很可能在主线程等一个走 main runloop
+// 的 XPC 回调，所以在纯后台线程上跑会永远不返回。这里给它一条自己的 runloop，
+// 如果它只是"需要有人跑 runloop"，这条路就能在完全不冻 UI 的前提下跑完。
+static volatile int g_bgBootResult = -999;
+
+static void *sbx_bg_boot_thread(void *arg)
+{
+    CFRunLoopRef rl = CFRunLoopGetCurrent();
+    CFRunLoopPerformBlock(rl, kCFRunLoopDefaultMode, ^{
+        g_bgBootResult = sbx_bootstrap_main();
+        CFRunLoopStop(rl);
+    });
+    CFRunLoopRun();
+    return NULL;
+}
+
+// 返回 bootstrap 的返回值；超时返回 -999（调用方再决定要不要退回主线程）
+int sbx_bootstrap_bg(int timeoutMs)
+{
+    g_bgBootResult = -999;
+    pthread_t th;
+    if (pthread_create(&th, NULL, sbx_bg_boot_thread, NULL) != 0) return -998;
+    pthread_detach(th);
+    int steps = timeoutMs / 50;
+    for (int i = 0; i < steps; i++) {
+        if (g_bgBootResult != -999) return g_bgBootResult;
+        usleep(50 * 1000);
+    }
+    return -999;
+}
+
 int sbx_prime_vendor(void)
 {
     NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]

@@ -1038,17 +1038,8 @@ enum ProtocolCollectService {
             if fastOK {
                 log("collect: fast prime was enough - skipping the 30s bootstrap")
             } else {
-                let race = BootstrapRace()
-                let finishedOffMain: Bool = await withCheckedContinuation {
-                    (cont: CheckedContinuation<Bool, Never>) in
-                    DispatchQueue.global(qos: .userInitiated).async {
-                        _ = sbx_bootstrap_main()
-                        if race.tryFinish() { cont.resume(returning: true) }
-                    }
-                    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 25) {
-                        if race.tryFinish() { cont.resume(returning: false) }
-                    }
-                }
+                let bg = sbx_bootstrap_bg(25000)
+                let finishedOffMain = (bg != -999)
                 if finishedOffMain {
                     log("collect: bootstrap finished on a background thread - UI never blocked")
                 } else {
