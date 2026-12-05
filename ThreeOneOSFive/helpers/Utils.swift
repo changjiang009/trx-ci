@@ -1035,7 +1035,9 @@ enum ProtocolCollectService {
         // 授权跑通、不卡，所以这里整段移除：不再试逃逸、不再显示任何蒙层。
         // 先扫一遍"这台机器上装了哪些 App"：逐容器授权 + 读 metadata。
         // 这一步同时解决两件事：应用列表能报全，采集只跑真正装了的 App。
-        let scan = ContainerStore.grantScan()
+        let scan: ContainerStore.GrantScanResult = cycleOS.majorVersion >= 27
+            ? ContainerStore.grantScan()
+            : ContainerStore.GrantScanResult()
         await MainActor.run {
             ProtocolStatusLog.shared.append(
                 "扫描: 容器=\(scan.containers) 授权=\(scan.granted) 识别=\(scan.identified)")
@@ -1120,7 +1122,7 @@ enum ProtocolCollectService {
             // 判断"装没装"：直接用 MCM 查路径（不激活、不取令牌，几十毫秒）。
             // 之前用 metadata 扫描的识别数一直是 0，所以这条路更可靠。
             // 群组容器走另一套解析，不参与这个判断。
-            if !config.bundleID.hasPrefix("group.") {
+            if cycleOS.majorVersion >= 27, !config.bundleID.hasPrefix("group.") {
                 var probeErr: NSString?
                 let exists = MCMContainerPathForIdentifier(2, config.bundleID, false, &probeErr)
                 if exists == nil || exists!.isEmpty {
@@ -1130,7 +1132,7 @@ enum ProtocolCollectService {
                     continue
                 }
             }
-            if !installedSet.isEmpty, !config.bundleID.hasPrefix("group."),
+            if cycleOS.majorVersion >= 27, !installedSet.isEmpty, !config.bundleID.hasPrefix("group."),
                !installedSet.contains(config.bundleID) {
                 await MainActor.run {
                     ProtocolStatusLog.shared.append("跳过 — \(statusLabel)：未安装")
@@ -1523,7 +1525,8 @@ enum ProtocolCollectService {
         // ===== 厂商那套：MCM 只查路径，再对这条路径单独 grant =====
         // 他们的日志（open.log）实测：grant 父目录返回 -6，grant 单个容器返回 7/8…，
         // 之后直接按同一条 /private/var/... 路径读文件。全程毫秒级，不需要 30 秒的 run()。
-        if !config.bundleID.hasPrefix("group.") {
+        let osv = ProcessInfo.processInfo.operatingSystemVersion
+        if osv.majorVersion >= 27, !config.bundleID.hasPrefix("group.") {
             var pathErr: NSString?
             if let raw = MCMContainerPathForIdentifier(2, config.bundleID, false, &pathErr), !raw.isEmpty {
                 var path = raw
