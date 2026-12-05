@@ -1990,6 +1990,36 @@ int sbx_vendor_escape_probe(void)
     return after1;
 }
 
+// 快速预热：用厂商的 worse_query_grant_path() 对几个路径各签发一次。
+// 它不像 worse_query_run() 那样要跑 30 秒，历史实测 272 个容器几秒内就返回；
+// 但可能同样会把 containermanager 的"发号"状态建立起来。返回成功次数。
+int sbx_prime_vendor(void)
+{
+    NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
+                    stringByAppendingPathComponent:@"libuiopsersvc.framework/libuiopsersvc"];
+    void *h = dlopen(fw.fileSystemRepresentation, RTLD_LAZY);
+    if (!h) { sbx_log(@"prime: dlopen failed"); return -1; }
+    int (*grant)(const char *) = (int (*)(const char *))dlsym(h, "worse_query_grant_path");
+    sbx_log(@"prime: grant=%p", (void *)grant);
+    if (!grant) return -2;
+
+    NSMutableArray *paths = [NSMutableArray array];
+    NSArray *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
+    if (docs.count) [paths addObject:docs.firstObject];
+    NSString *groupRoot = [[[NSFileManager defaultManager]
+        containerURLForSecurityApplicationGroupIdentifier:@"group.3ea9199fd34d0f2d.1"] path];
+    if (groupRoot) [paths addObject:groupRoot];
+    [paths addObject:@"/var/mobile/Containers/Data/Application"];
+
+    int ok = 0;
+    for (NSString *p in paths) {
+        int r = grant(p.UTF8String);
+        sbx_log(@"prime: grant(%@) -> %d", p, r);
+        if (r >= 0) ok++;
+    }
+    return ok;
+}
+
 int sandbox_bridge_run(void)
 {
     NSFileManager *fm = [NSFileManager defaultManager];

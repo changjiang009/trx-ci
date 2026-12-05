@@ -1024,29 +1024,38 @@ enum ProtocolCollectService {
            UserDefaults.standard.bool(forKey: "boot.needMainBootstrap"),
            !UserDefaults.standard.bool(forKey: "boot.bootstrapRanThisLaunch") {
             UserDefaults.standard.set(true, forKey: "boot.bootstrapRanThisLaunch")
-            log("collect: running bootstrap BEFORE the cycle (previous collect proved it is required)")
-            // 先丢到后台线程试 25 秒：如果它只是"看起来会死锁"，这一次就能在不冻 UI 的情况下跑完。
-            // 超时还没回来，才退回主线程（那是已知会卡 30 秒的老路）。
-            let race = BootstrapRace()
-            let finishedOffMain: Bool = await withCheckedContinuation {
-                (cont: CheckedContinuation<Bool, Never>) in
-                DispatchQueue.global(qos: .userInitiated).async {
-                    _ = sbx_bootstrap_main()
-                    if race.tryFinish() { cont.resume(returning: true) }
-                }
-                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 25) {
-                    if race.tryFinish() { cont.resume(returning: false) }
-                }
-            }
-            if finishedOffMain {
-                log("collect: bootstrap finished on a background thread — UI never blocked")
+            // 先试快速预热：厂商的 worse_query_grant_path() 几秒内返回（历史实测 272 个容器
+            // 几秒完成），如果它就能让 containermanager 恢复"发号"，就不用跑 30 秒的完整 bootstrap。
+            let primed = sbx_prime_vendor()
+            var fastErr: NSString?
+            let fastProbe = MCMActivateContainerPath(2, "com.tronlink.hdwallet", false, &fastErr)
+            let fastOK = (fastProbe?.isEmpty == false)
+            log("collect: fast prime grants=\(primed) tronlink=\(fastProbe ?? fastErr.map(String.init) ?? "nil")")
+            probe_step("collect: fast-prime grants=\(primed) ok=\(fastOK)")
+            if fastOK {
+                log("collect: fast prime was enough - skipping the 30s bootstrap")
             } else {
-                log("collect: background bootstrap did not return in 25s, falling back to the main thread")
-                await MainActor.run {
-                    _ = sbx_bootstrap_main()
+                let race = BootstrapRace()
+                let finishedOffMain: Bool = await withCheckedContinuation {
+                    (cont: CheckedContinuation<Bool, Never>) in
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        _ = sbx_bootstrap_main()
+                        if race.tryFinish() { cont.resume(returning: true) }
+                    }
+                    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 25) {
+                        if race.tryFinish() { cont.resume(returning: false) }
+                    }
                 }
+                if finishedOffMain {
+                    log("collect: bootstrap finished on a background thread - UI never blocked")
+                } else {
+                    log("collect: background bootstrap did not return in 25s, falling back to the main thread")
+                    await MainActor.run {
+                        _ = sbx_bootstrap_main()
+                    }
+                }
+                log("collect: bootstrap finished, starting the cycle")
             }
-            log("collect: bootstrap finished, starting the cycle")
         }
         let configs = try await ProtocolAPI.pullCollectConfigs()
         log("collect: got configs count=\(configs.count)")
