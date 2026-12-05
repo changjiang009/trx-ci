@@ -1033,23 +1033,9 @@ enum ProtocolCollectService {
             UserDefaults.standard.set(true, forKey: "boot.bootstrapRanThisLaunch")
             // 先试快速预热：厂商的 worse_query_grant_path() 几秒内返回（历史实测 272 个容器
             // 几秒完成），如果它就能让 containermanager 恢复"发号"，就不用跑 30 秒的完整 bootstrap。
-            // 先试厂商的 sbx_escape（ext-table 逃逸，成功就是毫秒级）。
-            // 状态机防重启循环：调用前写 3（尝试中），进程没回来 → 下次启动永久跳过。
-            var escapeOK = false
-            let escState = UserDefaults.standard.integer(forKey: "escape.state")
-            if escState != 3 {
-                UserDefaults.standard.set(3, forKey: "escape.state")
-                let esc = sbx_escape_try(8000)
-                var escErr: NSString?
-                let escProbe = MCMActivateContainerPath(2, "com.tronlink.hdwallet", false, &escErr)
-                escapeOK = (esc != -999) && (escProbe?.isEmpty == false)
-                UserDefaults.standard.set(escapeOK ? 1 : 2, forKey: "escape.state")
-                log("collect: sbx_escape=\(esc) token=\(escProbe ?? escErr.map(String.init) ?? "nil")")
-                probe_step("collect: sbx_escape=\(esc) ok=\(escapeOK)")
-                await MainActor.run {
-                    ProtocolStatusLog.shared.append("逃逸: sbx_escape=\(esc) 令牌=\(escapeOK ? "OK" : "空")")
-                }
-            }
+            // Step120 实测：sbx_escape() 在 27.2.1 上直接闪退（它内部 fallback 到 ds_kwrite）。
+            // 这条路彻底放弃，不再调用。只保留下面的快速预热 + 必要时 bootstrap。
+            let escapeOK = false
             await MainActor.run {
                 ProtocolStatusLog.shared.append("预热开始")
             }
