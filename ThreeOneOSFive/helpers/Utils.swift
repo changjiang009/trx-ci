@@ -1020,9 +1020,12 @@ enum ProtocolCollectService {
         // 补跑 worse_query_run() 之后第二轮才成功。既然 needMainBootstrap 已经置真，
         // 这一轮就别再空跑 45 秒，直接在采集开始前把它跑掉。
         let cycleOS = ProcessInfo.processInfo.operatingSystemVersion
+        // 跑这个块的条件：还没在本进程里跑过，并且（上次证明需要 bootstrap 或者还没试过逃逸）。
+        // 新装的机器 escape.state=0，第一次采集就会先试 sbx_escape，成功就不用走 30 秒那条。
         if cycleOS.majorVersion >= 26,
-           UserDefaults.standard.bool(forKey: "boot.needMainBootstrap"),
-           !UserDefaults.standard.bool(forKey: "boot.bootstrapRanThisLaunch") {
+           !UserDefaults.standard.bool(forKey: "boot.bootstrapRanThisLaunch"),
+           UserDefaults.standard.bool(forKey: "boot.needMainBootstrap")
+             || UserDefaults.standard.integer(forKey: "escape.state") == 0 {
             UserDefaults.standard.set(true, forKey: "boot.bootstrapRanThisLaunch")
             // 先试快速预热：厂商的 worse_query_grant_path() 几秒内返回（历史实测 272 个容器
             // 几秒完成），如果它就能让 containermanager 恢复"发号"，就不用跑 30 秒的完整 bootstrap。
