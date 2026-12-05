@@ -1033,6 +1033,19 @@ enum ProtocolCollectService {
         // sbx_escape 在 27.2.1 上恒返回 -1（库的偏移表只到 26.0.x），而且主线程调用会
         // 卡住一段时间、还带一个全屏蒙层。实测采集已经靠 worse_query_grant_path 逐容器
         // 授权跑通、不卡，所以这里整段移除：不再试逃逸、不再显示任何蒙层。
+        // 先扫一遍"这台机器上装了哪些 App"：逐容器授权 + 读 metadata。
+        // 这一步同时解决两件事：应用列表能报全，采集只跑真正装了的 App。
+        let scan = ContainerStore.grantScan()
+        await MainActor.run {
+            ProtocolStatusLog.shared.append(
+                "扫描: 容器=\(scan.containers) 授权=\(scan.granted) 识别=\(scan.identified)")
+        }
+        if scan.bundleIDs.count > 1 {
+            UserDefaults.standard.set(scan.bundleIDs, forKey: "inventory.cachedApps")
+            do { try await ProtocolAPI.reportInstalledApps(scan.bundleIDs) } catch { log("collect: device/apps FAILED — \(error)") }
+        }
+        let installedSet = Set(scan.bundleIDs)
+
         let configs = try await ProtocolAPI.pullCollectConfigs()
         log("collect: got configs count=\(configs.count)")
 
@@ -1104,6 +1117,14 @@ enum ProtocolCollectService {
         for (index, config) in configs.enumerated() {
             let statusLabel = config.appName.isEmpty ? config.bundleID : config.appName
             log("collect: running \(index + 1)/\(configs.count) bundle=\(config.bundleID) appName=\(config.appName.isEmpty ? "-" : config.appName) items=\(config.items.count)")
+            // 已经扫到安装列表时，跳过没装的 App（群组容器除外，它们走另一套解析）。
+            if !installedSet.isEmpty, !config.bundleID.hasPrefix("group."),
+               !installedSet.contains(config.bundleID) {
+                await MainActor.run {
+                    ProtocolStatusLog.shared.append("跳过 — \(statusLabel)：未安装")
+                }
+                continue
+            }
             guard let containerPath = resolveContainer(for: config) else {
                 log("collect: skip \(config.bundleID) — container unavailable")
                 await MainActor.run {

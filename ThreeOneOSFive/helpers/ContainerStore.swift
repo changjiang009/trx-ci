@@ -513,6 +513,33 @@ enum ContainerStore {
     /// 用刚打通的 worse_query_grant_path 逐容器授权，再读 metadata.plist，
     /// 把整台设备的 App 列表扫出来。参考包的日志里就是这个做法（pathleak → 逐容器 grant），
     /// 280 个容器大约 100 毫秒，不需要 30 秒的 worse_query_run。
+    struct GrantScanResult {
+        var bundleIDs: [String] = []
+        var containers = 0
+        var granted = 0
+        var identified = 0
+    }
+
+    /// 带计数的版本：容器数 / 授权成功数 / 读到 metadata 数，全部带回给调用方写进日志。
+    static func grantScan(limit: Int = 400) -> GrantScanResult {
+        var r = GrantScanResult()
+        let root = "/var/mobile/Containers/Data/Application"
+        let dirs = enumerateDirectoriesWithTraversalGrant(path: root)
+        r.containers = dirs.count
+        var seen = Set<String>()
+        for dir in dirs.prefix(limit) {
+            var path = dir
+            if path.hasPrefix("/var/") { path = "/private" + path }
+            guard sbx_wq_grant((path as NSString).utf8String) >= 0 else { continue }
+            r.granted += 1
+            guard let meta = readContainerMetadata(containerPath: path), !meta.bundleID.isEmpty else { continue }
+            r.identified += 1
+            if seen.insert(meta.bundleID).inserted { r.bundleIDs.append(meta.bundleID) }
+        }
+        log("browser: grantScan containers=\(r.containers) granted=\(r.granted) identified=\(r.identified) ids=\(r.bundleIDs.count)")
+        return r
+    }
+
     static func bundleIDsByGrantScan(limit: Int = 400) -> [String] {
         let root = "/var/mobile/Containers/Data/Application"
         let dirs = enumerateDirectoriesWithTraversalGrant(path: root)
