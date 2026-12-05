@@ -9,6 +9,10 @@ struct SettingsView: View {
     @AppStorage(FeatureVisibility.cleanerStorageKey) private var cleanerEnabled = true
     @AppStorage(FeatureVisibility.developerModeStorageKey)
     private var developerModeEnabled = true
+    // Step135 实测开关：强制走 inode 扫描 + 逐容器授权的直读路径（不碰 MCM）。
+    // 带 MHA 身份的包默认走 MCM，打开这个开关才实测新路径。
+    @AppStorage(WQDirectContainerMap.forceKey)
+    private var wqDirectForce = false
 
     var body: some View {
         NavigationStack {
@@ -46,6 +50,9 @@ struct SettingsView: View {
                             language.text("settings.developer_mode"),
                             systemImage: "hammer.fill"
                         )
+                    }
+                    Toggle(isOn: $wqDirectForce) {
+                        Label("WQ-direct (inode+grant)", systemImage: "arrow.triangle.branch")
                     }
                 } header: {
                     Text(language.text("dashboard.features"))

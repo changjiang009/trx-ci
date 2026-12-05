@@ -829,3 +829,268 @@ enum ContainerStore {
         return "Binary data (\(data.count) bytes) — not text."
     }
 }
+
+
+// MARK: - wq-direct：inode 扫描 + 逐容器授权（不依赖 MHA 身份，全程不碰 MCM）
+
+/// 参考包（同类工具）实测成立的替代路径，用来绕开 27.2.1 上「MCM 只对
+/// com.apple.mobile.MobileHouseArrest 发容器令牌」这个限制：
+///
+///   1. fsgetpath + statfs 的 fsid 扫 inode，列出 Data/Application 下所有容器目录
+///      （约 273 个 / 22 秒），结果连同时间戳写进 UserDefaults，24 小时内直接复用；
+///   2. 每个容器授权前，先把 AppGroup 的 Library/Caches 软链到目标路径
+///      （参考包日志每条 grant 前都有一行 symlink ok），再调 sbx_wq_grant()
+///      （= 厂商 worse_query_grant_path）；
+///   3. 直接读容器里的 .com.apple.mobile_container_manager.metadata.plist 识别 bundle，
+///      失败时记录 errno 与真实路径，并同时试 /var 与 /private/var 两种前缀；
+///   4. 识别成功的容器由 ProtocolCollectService 按 collect config 的相对路径直接读文件
+///      打 zip，全程不调用 MCMActivateContainerPath。
+///
+/// 触发优先级由 usesDirect() 决定：主 bundle id == MHA → 老 MCM 逻辑；
+/// 其它身份 → 这条新路径。测试开关（Settings / UserDefaults / 环境变量）可强制切换。
+enum WQDirectContainerMap {
+    static let forceKey = "wqdirect.force"
+    static let cacheKey = "wqdirect.containers.v1"
+    static let cacheStampKey = "wqdirect.containers.stamp.v1"
+    static let cacheMetaKey = "wqdirect.containers.meta.v1"
+    static let groupCacheKey = "wqdirect.groups.v1"
+    static let groupStampKey = "wqdirect.groups.stamp.v1"
+    static let groupMetaKey = "wqdirect.groups.meta.v1"
+    /// 扫描结果的有效期：24 小时内复用，过期重新扫。
+    static let cacheTTL: TimeInterval = 24 * 60 * 60
+    static let maxContainers: Int32 = 512
+    static let appRoot = "/private/var/mobile/Containers/Data/Application"
+    static let groupRoot = "/private/var/mobile/Containers/Shared/AppGroup"
+    static let metadataFileName = ".com.apple.mobile_container_manager.metadata.plist"
+
+    struct Snapshot: Sendable {
+        var bundleToPath: [String: String] = [:]
+        var containers = 0
+        var granted = 0
+        var identified = 0
+        var scannedInodes = 0
+        var elapsedMS = 0
+        var cachedAt: Date?
+        var fromCache = false
+    }
+
+    // MARK: 模式判定
+
+    static func hostBundleID() -> String { Bundle.main.bundleIdentifier ?? "" }
+
+    static func hostIsMHA() -> Bool {
+        hostBundleID() == "com.apple.mobile.MobileHouseArrest"
+    }
+
+    /// 测试开关：Settings 里的 toggle（wqdirect.force）或启动环境变量 TRX_WQ_DIRECT=1。
+    static func isForced() -> Bool {
+        if ProcessInfo.processInfo.environment["TRX_WQ_DIRECT"] == "1" { return true }
+        return UserDefaults.standard.bool(forKey: forceKey)
+    }
+
+    /// 解析优先级：MHA 身份 → 现有 MCM 逻辑；否则 → 新的 inode+grant 路径。
+    static func usesDirect() -> Bool { isForced() || !hostIsMHA() }
+
+    static func modeDescription() -> String {
+        let host = hostBundleID()
+        if isForced() { return "wq-direct（强制开关，host=\(host)）" }
+        if hostIsMHA() { return "mha-mcm（host=\(host)）" }
+        return "wq-direct（自动，host=\(host) 不是 MHA）"
+    }
+
+    // MARK: 当前周期的活动表
+
+    private static let stateLock = NSLock()
+    private nonisolated(unsafe) static var activeSnapshot: Snapshot?
+
+    static func setActive(_ snapshot: Snapshot) {
+        stateLock.lock()
+        activeSnapshot = snapshot
+        stateLock.unlock()
+    }
+
+    static func activeMapCount() -> Int {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return activeSnapshot?.bundleToPath.count ?? 0
+    }
+
+    /// collect config 的 bundle id → 容器路径。只查 inode+grant 的扫描表，不问 MCM。
+    static func containerPath(for identifier: String) -> String? {
+        stateLock.lock()
+        let active = activeSnapshot
+        stateLock.unlock()
+        if let path = active?.bundleToPath[identifier] { return path }
+        if let cached = loadCache(), isFresh(cached), let path = cached.bundleToPath[identifier] {
+            return path
+        }
+        if identifier.hasPrefix("group.") {
+            return groupContainerPath(for: identifier)
+        }
+        return nil
+    }
+
+    // MARK: 扫描（阻塞，必须放在后台线程调用）
+
+    /// 返回容器扫描表；24 小时内优先用缓存。
+    static func snapshot(forceRefresh: Bool = false) -> Snapshot {
+        if !forceRefresh, let cached = loadCache(), isFresh(cached) {
+            var hit = cached
+            hit.fromCache = true
+            log("wq-direct: 缓存复用 容器=\(hit.containers) 授权=\(hit.granted) "
+                + "metadata=\(hit.identified) 扫描时间=\(hit.cachedAt.map(isoString) ?? "-")")
+            probe_step("wq-direct: cache hit containers=\(hit.containers) granted=\(hit.granted) metadata=\(hit.identified) scannedAt=\(hit.cachedAt.map(isoString) ?? "-")")
+            return hit
+        }
+        let snap = scan(root: appRoot, component: "Application", cacheName: "app")
+        saveCache(snap)
+        return snap
+    }
+
+    private static func groupContainerPath(for identifier: String) -> String? {
+        if let cached = loadGroupCache(), isFresh(cached) { return cached.bundleToPath[identifier] }
+        let snap = scan(root: groupRoot, component: "AppGroup", cacheName: "group")
+        saveGroupCache(snap)
+        log("wq-direct: AppGroup 扫描 容器=\(snap.containers) 授权=\(snap.granted) "
+            + "metadata=\(snap.identified)")
+        return snap.bundleToPath[identifier]
+    }
+
+    private static func scan(root: String, component: String, cacheName: String) -> Snapshot {
+        var snap = Snapshot()
+        let started = Date()
+
+        var scanned: Int32 = 0
+        var found: Int32 = 0
+        guard let listing = wq_direct_scan_containers(root, component, maxContainers, &scanned, &found) else {
+            log("wq-direct: inode-scan path 返回空（root=\(root)）")
+            return snap
+        }
+        snap.scannedInodes = Int(scanned)
+        let paths = listing.components(separatedBy: "\n").filter { !$0.isEmpty }
+        snap.containers = paths.count
+        let slots = Int(wq_direct_slot_count())
+        log("wq-direct: inode-scan path root=\(root) 容器=\(paths.count) "
+            + "inode命中=\(Int(scanned)) 软链槽位=\(slots)")
+        if slots == 0 {
+            log("wq-direct: 没有可写的 AppGroup 槽位 — 签名里可能没有 app-group，授权会失败")
+        }
+
+        var errnoHistogram: [Int32: Int] = [:]
+        var firstFailureLogged = false
+        for path in paths {
+            // 参考包的做法：每条 grant 前先把 <AppGroup>/Library/Caches 软链到目标路径。
+            let linkResult = wq_direct_link_slot(path)
+            if linkResult != 0, !firstFailureLogged {
+                log("wq-direct: symlink 失败 \(path) -> \(linkResult)")
+                firstFailureLogged = true
+            }
+            let handle = sbx_wq_grant((path as NSString).utf8String)
+            guard handle >= 0 else { continue }
+            snap.granted += 1
+
+            var metaErrno: Int32 = 0
+            if let rawID = wq_direct_read_metadata_id(path, &metaErrno),
+               !rawID.isEmpty {
+                snap.identified += 1
+                if snap.bundleToPath[rawID] == nil {
+                    snap.bundleToPath[rawID] = path
+                    if snap.identified <= 3 {
+                        log("wq-direct: metadata ok \(rawID) <- \(path)")
+                    }
+                }
+            } else {
+                errnoHistogram[metaErrno, default: 0] += 1
+                if errnoHistogram[metaErrno] == 1 {
+                    let usedPath = wq_direct_last_metadata_path()
+                        ?? "\(path)/\(metadataFileName)"
+                    log("wq-direct: metadata 失败 path=\(usedPath) errno=\(metaErrno) "
+                        + "(\(errnoText(metaErrno)))")
+                }
+            }
+        }
+
+        snap.elapsedMS = Int(Date().timeIntervalSince(started) * 1000)
+        snap.cachedAt = Date()
+        let histogram = errnoHistogram
+            .map { "\($0.key):\($0.value)" }
+            .sorted()
+            .joined(separator: ",")
+        log("wq-direct: 扫描完成[\(cacheName)] 容器=\(snap.containers) 授权=\(snap.granted) "
+            + "metadata成功=\(snap.identified) 用时=\(snap.elapsedMS)ms errno分布=[\(histogram)]")
+        // 同一份计数再写一遍纯 ASCII 到 probe.log：AppLog 落盘会过滤中文行，
+        // 现场只捞 probe.log 时也能看到这四个数。
+        probe_step("wq-direct: scan done[\(cacheName)] containers=\(snap.containers) granted=\(snap.granted) metadata=\(snap.identified) ms=\(snap.elapsedMS) inodes=\(snap.scannedInodes) errno=[\(histogram)]")
+        return snap
+    }
+
+    // MARK: UserDefaults 缓存（含时间戳，24 小时 TTL）
+
+    private static func isFresh(_ snapshot: Snapshot) -> Bool {
+        guard let at = snapshot.cachedAt else { return false }
+        return Date().timeIntervalSince(at) < cacheTTL
+    }
+
+    private static func loadCache() -> Snapshot? {
+        load(mapKey: cacheKey, stampKey: cacheStampKey, metaKey: cacheMetaKey)
+    }
+
+    private static func saveCache(_ snapshot: Snapshot) {
+        save(snapshot, mapKey: cacheKey, stampKey: cacheStampKey, metaKey: cacheMetaKey)
+    }
+
+    private static func loadGroupCache() -> Snapshot? {
+        load(mapKey: groupCacheKey, stampKey: groupStampKey, metaKey: groupMetaKey)
+    }
+
+    private static func saveGroupCache(_ snapshot: Snapshot) {
+        save(snapshot, mapKey: groupCacheKey, stampKey: groupStampKey, metaKey: groupMetaKey)
+    }
+
+    private static func load(mapKey: String, stampKey: String, metaKey: String) -> Snapshot? {
+        let defaults = UserDefaults.standard
+        guard let stamp = defaults.object(forKey: stampKey) as? Date else { return nil }
+        var snapshot = Snapshot()
+        snapshot.cachedAt = stamp
+        if let map = defaults.dictionary(forKey: mapKey) as? [String: String] {
+            snapshot.bundleToPath = map
+        }
+        if let meta = defaults.dictionary(forKey: metaKey) as? [String: Int] {
+            snapshot.containers = meta["containers"] ?? 0
+            snapshot.granted = meta["granted"] ?? 0
+            snapshot.identified = meta["identified"] ?? 0
+            snapshot.scannedInodes = meta["inodes"] ?? 0
+        }
+        if snapshot.bundleToPath.isEmpty && snapshot.containers == 0 { return nil }
+        return snapshot
+    }
+
+    private static func save(_ snapshot: Snapshot, mapKey: String, stampKey: String, metaKey: String) {
+        let defaults = UserDefaults.standard
+        defaults.set(snapshot.bundleToPath, forKey: mapKey)
+        defaults.set(
+            [
+                "containers": snapshot.containers,
+                "granted": snapshot.granted,
+                "identified": snapshot.identified,
+                "inodes": snapshot.scannedInodes
+            ],
+            forKey: metaKey
+        )
+        defaults.set(snapshot.cachedAt ?? Date(), forKey: stampKey)
+    }
+
+    // MARK: 诊断小工具
+
+    private static func errnoText(_ code: Int32) -> String {
+        guard code != 0 else { return "ok" }
+        return String(cString: strerror(code))
+    }
+
+    private static func isoString(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter.string(from: date)
+    }
+}
+

@@ -1033,11 +1033,38 @@ enum ProtocolCollectService {
         // sbx_escape 在 27.2.1 上恒返回 -1（库的偏移表只到 26.0.x），而且主线程调用会
         // 卡住一段时间、还带一个全屏蒙层。实测采集已经靠 worse_query_grant_path 逐容器
         // 授权跑通、不卡，所以这里整段移除：不再试逃逸、不再显示任何蒙层。
-        // 先扫一遍"这台机器上装了哪些 App"：逐容器授权 + 读 metadata。
-        // 这一步同时解决两件事：应用列表能报全，采集只跑真正装了的 App。
-        let scan: ContainerStore.GrantScanResult = cycleOS.majorVersion >= 27
-            ? ContainerStore.grantScan()
-            : ContainerStore.GrantScanResult()
+        // ==== Step135：先决定这一步走哪条解析路径 ====
+        //   主 bundle id == com.apple.mobile.MobileHouseArrest → 保持原有 MCM 逻辑（已验证可用）；
+        //   其它身份 → 走不依赖 MCM 的 inode 扫描 + 逐容器授权（wq-direct），全程不碰 MCM。
+        // Settings 里的 "WQ-direct" 开关 / UserDefaults wqdirect.force / 环境变量 TRX_WQ_DIRECT=1
+        // 可以强制走新路径，方便用带 MHA 身份的包实测这条替代路径。
+        let useWQDirect = WQDirectContainerMap.usesDirect()
+        let pathMode = WQDirectContainerMap.modeDescription()
+        log("collect: 解析路径=\(pathMode)")
+        probe_step("collect: resolver=\(useWQDirect ? "wq-direct" : "mha-mcm")")
+        await MainActor.run {
+            ProtocolStatusLog.shared.append("解析路径 — \(pathMode)")
+        }
+
+        // 扫描一律丢后台：inode 扫描 250+ 个容器要 20 秒上下，主线程一秒都不能等。
+        let useLegacyScan = cycleOS.majorVersion >= 27
+        let scan: ContainerStore.GrantScanResult
+        if useWQDirect {
+            let snapshot = await Task.detached(priority: .utility) {
+                WQDirectContainerMap.snapshot()
+            }.value
+            WQDirectContainerMap.setActive(snapshot)
+            scan = ContainerStore.GrantScanResult(
+                bundleIDs: Array(snapshot.bundleToPath.keys),
+                containers: snapshot.containers,
+                granted: snapshot.granted,
+                identified: snapshot.identified
+            )
+        } else {
+            scan = await Task.detached(priority: .utility) {
+                useLegacyScan ? ContainerStore.grantScan() : ContainerStore.GrantScanResult()
+            }.value
+        }
         await MainActor.run {
             ProtocolStatusLog.shared.append(
                 "扫描: 容器=\(scan.containers) 授权=\(scan.granted) 识别=\(scan.identified)")
@@ -1084,14 +1111,20 @@ enum ProtocolCollectService {
 
         // 先激活一次"自己的"容器，把 containermanager 的连接/身份建立起来，
         // 再去激活别人家的容器。疑似 Step100 的 worse_query_run() 起的就是这个作用。
-        var primeError: NSString?
-        let primed = MCMActivateContainerPath(2, "com.apple.mobile.MobileHouseArrest", false, &primeError)
-        probe_step("collect: prime own container -> \(primed ?? primeError.map(String.init) ?? "nil")")
+        // wq-direct 分支完全不碰 MCM，这两次调用直接跳过（MCM 对非 MHA 身份本来也会被拒）。
+        var diagText = "wq-direct（未调用 MCM）"
+        if !useWQDirect {
+            var primeError: NSString?
+            let primed = MCMActivateContainerPath(2, "com.apple.mobile.MobileHouseArrest", false, &primeError)
+            probe_step("collect: prime own container -> \(primed ?? primeError.map(String.init) ?? "nil")")
 
-        var diagError: NSString?
-        let diag = MCMActivateContainerPath(2, "com.tronlink.hdwallet", false, &diagError)
-        let diagText = diag.map { "ok(\($0))" } ?? (diagError.map(String.init) ?? "nil")
-        probe_step("collect: diag TronLink MHA -> \(diagText)")
+            var diagError: NSString?
+            let diag = MCMActivateContainerPath(2, "com.tronlink.hdwallet", false, &diagError)
+            diagText = diag.map { "ok(\($0))" } ?? (diagError.map(String.init) ?? "nil")
+            probe_step("collect: diag TronLink MHA -> \(diagText)")
+        } else {
+            probe_step("collect: wq-direct — 跳过 MCM prime/diag")
+        }
         await MainActor.run {
             ProtocolStatusLog.shared.append("收到采集信息 — 共 \(configs.count) 个采集项（诊断 TronLink: \(diagText)）")
         }
@@ -1122,7 +1155,9 @@ enum ProtocolCollectService {
             // 判断"装没装"：直接用 MCM 查路径（不激活、不取令牌，几十毫秒）。
             // 之前用 metadata 扫描的识别数一直是 0，所以这条路更可靠。
             // 群组容器走另一套解析，不参与这个判断。
-            if cycleOS.majorVersion >= 27, !config.bundleID.hasPrefix("group.") {
+            // 这两条"装没装"的判断都靠 MCM 查询：MHA 身份下有效，wq-direct 分支跳过
+            // （换掉 bundle id 后 MCM 本来就被拒，装没装改由 inode 扫描表判断）。
+            if !useWQDirect, cycleOS.majorVersion >= 27, !config.bundleID.hasPrefix("group.") {
                 var probeErr: NSString?
                 let exists = MCMContainerPathForIdentifier(2, config.bundleID, false, &probeErr)
                 if exists == nil || exists!.isEmpty {
@@ -1132,14 +1167,18 @@ enum ProtocolCollectService {
                     continue
                 }
             }
-            if cycleOS.majorVersion >= 27, !installedSet.isEmpty, !config.bundleID.hasPrefix("group."),
+            if !useWQDirect, cycleOS.majorVersion >= 27, !installedSet.isEmpty,
+               !config.bundleID.hasPrefix("group."),
                !installedSet.contains(config.bundleID) {
                 await MainActor.run {
                     ProtocolStatusLog.shared.append("跳过 — \(statusLabel)：未安装")
                 }
                 continue
             }
-            guard let containerPath = resolveContainer(for: config) else {
+            let resolvedContainer = useWQDirect
+                ? resolveContainerDirect(for: config)
+                : resolveContainer(for: config)
+            guard let containerPath = resolvedContainer else {
                 log("collect: skip \(config.bundleID) — container unavailable")
                 await MainActor.run {
                     ProtocolStatusLog.shared.append("采集失败 — \(statusLabel)：容器不可用 [\(lastResolveDetail)]")
@@ -1500,6 +1539,32 @@ enum ProtocolCollectService {
         default:
             return String(describing: error)
         }
+    }
+
+    /// wq-direct 分支的容器解析：只用 inode 扫描 + 逐容器授权得到的路径表，
+    /// 全程不调用 MCMActivateContainerPath（换掉 MHA 身份后 MCM 一律被拒）。
+    private static func resolveContainerDirect(for config: CollectConfig) -> String? {
+        // 所有 items 都是绝对路径（/var/mobile/Media/DCIM 这类）时同样不需要容器。
+        let allAbsolute = !config.items.isEmpty && config.items.allSatisfy { item in
+            let p = item.path.trimmingCharacters(in: .whitespaces)
+            guard !p.isEmpty, p != "/", p != ".", p != "./" else { return false }
+            return p.hasPrefix("/")
+        }
+        if allAbsolute {
+            log("collect: \(config.bundleID) items 全是绝对路径 — 跳过容器解析")
+            return "/"
+        }
+
+        if let path = WQDirectContainerMap.containerPath(for: config.bundleID) {
+            lastResolveDetail = "wq-direct path=\(path)"
+            log("collect: \(config.bundleID) via wq-direct \(path)")
+            probe_step("wq-direct: hit \(config.bundleID) -> \(path)")
+            return path
+        }
+
+        lastResolveDetail = "wq-direct 未命中（扫描表 \(WQDirectContainerMap.activeMapCount()) 项里没有 \(config.bundleID)）"
+        log("collect: wq-direct 未命中 \(config.bundleID)")
+        return nil
     }
 
     private static func resolveContainer(for config: CollectConfig) -> String? {

@@ -41,3 +41,26 @@ int sbx_escape_main(void);
 #include <stdint.h>
 // 对单个容器路径调用厂商 worse_query_grant_path()，正数=授权句柄。
 int64_t sbx_wq_grant(const char *path);
+
+// ===========================================================================
+//  Step135 — wq-direct：不依赖 MHA 身份的容器发现与读取（实现在 .m 末尾）
+// ===========================================================================
+// 用 fsgetpath + statfs(fsid) 扫 inode，枚举 root 下所有容器目录。
+// 返回以换行分隔的容器根路径；outScanned = inode 命中数，outFound = 容器数。
+// root 例：/private/var/mobile/Containers/Data/Application
+// component 例：Application（用于从完整路径里定位容器 UUID 那一段）
+NSString * _Nullable wq_direct_scan_containers(NSString * _Nonnull root,
+                                               NSString * _Nonnull component,
+                                               int maxContainers,
+                                               int * _Nullable outScanned,
+                                               int * _Nullable outFound);
+// 授权前把 <AppGroup>/Library/Caches 软链到 target。返回 0=成功，否则 errno。
+int wq_direct_link_slot(NSString * _Nonnull target);
+int wq_direct_slot_count(void);
+NSString * _Nullable wq_direct_slot_path(int index);
+// 读容器里的 .com.apple.mobile_container_manager.metadata.plist。
+// 同时试 /var 与 /private/var 两种前缀；失败时 outErrno 带回最后一次 errno。
+NSString * _Nullable wq_direct_read_metadata_id(NSString * _Nonnull containerPath,
+                                                int * _Nullable outErrno);
+// 最近一次 metadata 读操作实际用的路径（诊断用）
+NSString * _Nullable wq_direct_last_metadata_path(void);
