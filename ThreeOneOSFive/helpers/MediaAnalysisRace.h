@@ -33,3 +33,8 @@ void sbx_overlay_show(const char *text);
 void sbx_overlay_hide(void);
 // 厂商 sbx_escape 的带超时调用；-999 表示超时未返回。
 int sbx_escape_try(int timeoutMs);
+int sbx_escape_marker_exists(void);
+void sbx_escape_marker_write(void);
+void sbx_escape_marker_clear(void);
+// 必须在主线程调用。
+int sbx_escape_main(void);

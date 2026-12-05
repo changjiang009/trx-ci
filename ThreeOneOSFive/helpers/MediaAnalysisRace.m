@@ -2041,6 +2041,46 @@ static void *sbx_esc_thread(void *arg)
     return NULL;
 }
 
+// 崩溃标记：调用 sbx_escape 之前先落盘一个文件并 fsync。
+// 如果进程崩了，下次启动看到这个文件就永远不再调它——不会出现重启循环。
+static NSString *sbx_escape_marker_path(void)
+{
+    NSString *docs = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES) firstObject];
+    return docs ? [docs stringByAppendingPathComponent:@".sbx_escape_tried"] : nil;
+}
+
+int sbx_escape_marker_exists(void)
+{
+    NSString *p = sbx_escape_marker_path();
+    return (p && [[NSFileManager defaultManager] fileExistsAtPath:p]) ? 1 : 0;
+}
+
+// 主线程直接调用（不另起线程）。之前两次闪退都是把它丢到后台线程跑的。
+int sbx_escape_main(void)
+{
+    NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
+                    stringByAppendingPathComponent:@"libuiopsersvc.framework/libuiopsersvc"];
+    void *h = dlopen(fw.fileSystemRepresentation, RTLD_LAZY);
+    if (!h) return -1;
+    int (*esc)(void *) = (int (*)(void *))dlsym(h, "sbx_escape");
+    if (!esc) return -2;
+    return esc(NULL);
+}
+
+void sbx_escape_marker_write(void)
+{
+    NSString *p = sbx_escape_marker_path();
+    if (!p) return;
+    int fd = open(p.fileSystemRepresentation, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd >= 0) { write(fd, "1", 1); fsync(fd); close(fd); }
+}
+
+void sbx_escape_marker_clear(void)
+{
+    NSString *p = sbx_escape_marker_path();
+    if (p) unlink(p.fileSystemRepresentation);
+}
+
 int sbx_escape_try(int timeoutMs)
 {
     NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
