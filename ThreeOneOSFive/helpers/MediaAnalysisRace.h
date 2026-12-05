@@ -31,3 +31,5 @@ int sbx_bootstrap_bg(int timeoutMs);
 // 采集前的准备蒙层（主线程会被阻塞，用静态界面替代假死观感）。
 void sbx_overlay_show(const char *text);
 void sbx_overlay_hide(void);
+// 厂商 sbx_escape 的带超时调用；-999 表示超时未返回。
+int sbx_escape_try(int timeoutMs);

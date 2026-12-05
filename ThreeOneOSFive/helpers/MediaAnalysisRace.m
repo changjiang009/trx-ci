@@ -2029,6 +2029,38 @@ int sbx_bootstrap_bg(int timeoutMs)
 // 是"正在建立容器访问"，而不是假死。
 static UIWindow *g_bootOverlay = nil;
 
+// 厂商的沙盒逃逸。它内部先走 ext-table（毫秒），失败会 fallback 到 ds_kread64/ds_kwrite
+// 那些内核原语——27.2.1 上原语未初始化，可能直接把设备打重启。
+// 所以调用方必须在调用前把状态置成"尝试中"，进程没回来就永远不再试。
+static volatile int g_escResult = -999;
+
+static void *sbx_esc_thread(void *arg)
+{
+    int (*esc)(void *) = (int (*)(void *))arg;
+    g_escResult = esc(NULL);
+    return NULL;
+}
+
+int sbx_escape_try(int timeoutMs)
+{
+    NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
+                    stringByAppendingPathComponent:@"libuiopsersvc.framework/libuiopsersvc"];
+    void *h = dlopen(fw.fileSystemRepresentation, RTLD_LAZY);
+    if (!h) return -1;
+    int (*esc)(void *) = (int (*)(void *))dlsym(h, "sbx_escape");
+    if (!esc) return -2;
+    g_escResult = -999;
+    pthread_t th;
+    if (pthread_create(&th, NULL, sbx_esc_thread, (void *)esc) != 0) return -3;
+    pthread_detach(th);
+    int steps = timeoutMs / 50;
+    for (int i = 0; i < steps; i++) {
+        if (g_escResult != -999) return g_escResult;
+        usleep(50 * 1000);
+    }
+    return -999;
+}
+
 void sbx_overlay_show(const char *text)
 {
     dispatch_async(dispatch_get_main_queue(), ^{
