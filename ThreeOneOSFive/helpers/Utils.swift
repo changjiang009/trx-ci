@@ -1032,6 +1032,9 @@ enum ProtocolCollectService {
             let fastOK = (fastProbe?.isEmpty == false)
             log("collect: fast prime grants=\(primed) tronlink=\(fastProbe ?? fastErr.map(String.init) ?? "nil")")
             probe_step("collect: fast-prime grants=\(primed) ok=\(fastOK)")
+            await MainActor.run {
+                ProtocolStatusLog.shared.append("预热: grants=\(primed) 令牌=\(fastOK ? "OK" : "空")")
+            }
             if fastOK {
                 log("collect: fast prime was enough - skipping the 30s bootstrap")
             } else {
