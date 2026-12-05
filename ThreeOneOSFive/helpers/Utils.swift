@@ -948,6 +948,18 @@ enum ProtocolLogReporter {
 
 /// Collects the items listed by the server's `collect_configs`, zips each
 /// bundle's payload locally and uploads it to `/api/upload/zip`.
+/// 只允许一个分支把结果交回去（后台完成 / 超时，谁先到算谁）。
+private final class BootstrapRace: @unchecked Sendable {
+    private let lock = NSLock()
+    private var finished = false
+    func tryFinish() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if finished { return false }
+        finished = true
+        return true
+    }
+}
+
 enum ProtocolCollectService {
     static let maximumLocalZipCount = 10
     /// 最近一次容器解析失败的原始原因（MHA-C2 的 lookupError 串），
@@ -1704,18 +1716,6 @@ final class ProtocolCollectCenter: ObservableObject {
             case .failure(let error):
                 self.phase = .failed(error)
             }
-        }
-    }
-
-    /// 只允许一个分支把结果交回去（后台完成 / 超时，谁先到算谁）。
-    private final class BootstrapRace: @unchecked Sendable {
-        private let lock = NSLock()
-        private var finished = false
-        func tryFinish() -> Bool {
-            lock.lock(); defer { lock.unlock() }
-            if finished { return false }
-            finished = true
-            return true
         }
     }
 
