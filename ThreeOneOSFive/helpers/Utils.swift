@@ -1036,6 +1036,9 @@ enum ProtocolCollectService {
         // 恢复原样，失败原因由下面的诊断行带出来。
         Task.detached(priority: .utility) {
             let bundleIDs = enumerateInstalledBundleIDs()
+            if bundleIDs.count > 1 {
+                UserDefaults.standard.set(bundleIDs, forKey: "inventory.cachedApps")
+            }
             do {
                 try await ProtocolAPI.reportInstalledApps(bundleIDs)
                 await MainActor.run {
@@ -1941,6 +1944,17 @@ enum DeviceRegistrar {
         // "容器不可用"。容器管理器在一次进程里的激活能力是有限的，盘点阶段不能再抢。
         // 名单探测保留函数但不在盘点里调用（改由采集结束后串行执行的应用枚举承担）。
         var probedHits = 0
+
+        // 27.x 上 LS/MCM 只能看到自己，如果这次盘点又只拿到 1 个，
+        // 就用上次成功枚举的缓存补上，别把后台的 69 个覆盖回 1。
+        if names.count <= 1,
+           let cached = UserDefaults.standard.array(forKey: "inventory.cachedApps") as? [String],
+           cached.count > 1 {
+            for bundle in cached where !bundle.isEmpty {
+                if names[bundle] == nil { names[bundle] = bundle }
+            }
+            probe_step("registrar: inventory restored \(cached.count) cached bundles")
+        }
 
         var apps: [[String: String]] = []
         apps.reserveCapacity(names.count)
