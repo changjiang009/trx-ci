@@ -1517,8 +1517,12 @@ enum ProtocolCollectService {
         let appSpecs: [WQDirectContainerMap.FeatureSpec] = isGroupTarget
             ? []
             : WQDirectContainerMap.featureSpecs(from: allConfigs)
-        let groupSpecs = WQDirectContainerMap.featureSpecs(from: allConfigs, includeGroup: true)
-            .filter { $0.bundleID.hasPrefix("group.") }
+        // 只有群组目标才需要 AppGroup 扫描；普通 App 回退只准备 App 容器表，
+        // 避免在 26.7.x 上为了一条钱包目标白扫 100+ 个 Group 容器。
+        let groupSpecs: [WQDirectContainerMap.FeatureSpec] = isGroupTarget
+            ? WQDirectContainerMap.featureSpecs(from: allConfigs, includeGroup: true)
+                .filter { $0.bundleID.hasPrefix("group.") }
+            : []
         await Task.detached(priority: .utility) {
             WQDirectContainerMap.prepareFallbackMap(appSpecs: appSpecs, groupSpecs: groupSpecs)
         }.value
