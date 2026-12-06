@@ -36,7 +36,7 @@ jobs:
           xcodebuild -project ThreeOneOSFive.xcodeproj \
             -target 3105 -configuration Release -sdk iphoneos -arch arm64 \
             SYMROOT="$PWD/build" OBJROOT="$PWD/build/obj" \
-            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=135 \
+            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=137 \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build 2>&1 | grep -E 'SwiftCompile|CompileSwift|SwiftDriver|error:|warning: .*Kernel|BUILD' | tail -40
 
@@ -62,7 +62,7 @@ jobs:
           BIN="build/Release-iphoneos/TRX.app/TRX"
           echo "== wq-direct 标记 =="
           miss=""
-          for k in 'wq-direct' 'inode-scan path' 'wq-direct: symlink ok' 'wq-direct: metadata' 'wq-direct: scan done'; do
+          for k in 'wq-direct' 'inode-scan path' 'wq-direct: symlink ok' 'wq-direct: metadata' 'wq-direct: scan done' 'probe hit' 'probed='; do
             c=$(strings -a "$BIN" | grep -Fc -- "$k" || true)
             printf '  %-30s = %s\n' "$k" "$c"
             [ "$c" -gt 0 ] || miss="$miss $k"
@@ -72,6 +72,12 @@ jobs:
             exit 1
           fi
           echo "WQ-DIRECT-OK"
+          echo "== 特征探测标记（Step137：不再用 metadata.plist 认 bundle）=="
+          for k in 'wq-direct: probe hit' 'probe ambiguous' 'feature probes' 'cache regrant'; do
+            c=$(strings -a "$BIN" | grep -Fc -- "$k" || true)
+            printf '  %-26s = %s\n' "$k" "$c"
+            [ "$c" -gt 0 ] || echo "  (warning: $k missing)"
+          done
 
       - name: 自检：相册代码是否真的编进去了
         run: bash scripts/verify-album.sh "build/Release-iphoneos/TRX.app/TRX"

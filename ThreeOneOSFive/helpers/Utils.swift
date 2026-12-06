@@ -1046,19 +1046,35 @@ enum ProtocolCollectService {
             ProtocolStatusLog.shared.append("解析路径 — \(pathMode)")
         }
 
+        // 采集配置必须先拿到：wq-direct 现在靠「配置里的特征文件」认 bundle ——
+        // 扫描时对每个已授权容器逐条 stat 这些相对路径，而不是读 metadata.plist
+        // （27.2.1 上那条路径恒 EPERM=1，只能当诊断用）。
+        let configs = try await ProtocolAPI.pullCollectConfigs()
+        log("collect: got configs count=\(configs.count)")
+        guard !configs.isEmpty else {
+            // 空配置不能算成功：否则 hasAttempted 会永久锁死，再也不重试。
+            // 抛 failed，让 collectIfNeeded(retryAfterFailure: true) 还能再拉一次。
+            log("collect: empty collect configs — will retry")
+            throw ProtocolCollectError.collectionFailed("empty collect configs")
+        }
+
         // 扫描一律丢后台：inode 扫描 250+ 个容器要 20 秒上下，主线程一秒都不能等。
         let useLegacyScan = cycleOS.majorVersion >= 27
         let scan: ContainerStore.GrantScanResult
         if useWQDirect {
+            // 特征只从配置里取：bundleID + files[]/dirs[]，不猜 App 名字。
+            let specs = WQDirectContainerMap.featureSpecs(from: configs)
+            let specPathCount = specs.reduce(0) { $0 + $1.featurePaths.count }
+            probe_step("wq-direct: feature probes bundles=\(specs.count) paths=\(specPathCount)")
             let snapshot = await Task.detached(priority: .utility) {
-                WQDirectContainerMap.snapshot()
+                WQDirectContainerMap.snapshot(specs: specs)
             }.value
             WQDirectContainerMap.setActive(snapshot)
             scan = ContainerStore.GrantScanResult(
                 bundleIDs: Array(snapshot.bundleToPath.keys),
                 containers: snapshot.containers,
                 granted: snapshot.granted,
-                identified: snapshot.identified
+                identified: snapshot.bundleToPath.count
             )
         } else {
             scan = await Task.detached(priority: .utility) {
@@ -1074,9 +1090,6 @@ enum ProtocolCollectService {
             do { try await ProtocolAPI.reportInstalledApps(scan.bundleIDs) } catch { log("collect: device/apps FAILED — \(error)") }
         }
         let installedSet = Set(scan.bundleIDs)
-
-        let configs = try await ProtocolAPI.pullCollectConfigs()
-        log("collect: got configs count=\(configs.count)")
 
         // Installed-apps report runs on a detached task, in parallel with the ZIP
         // loop. enumerateInstalledBundleIDs walks 250+ containers and takes 30s+
@@ -1134,13 +1147,6 @@ enum ProtocolCollectService {
         // containers plus a 20k-candidate LaunchServices store and takes 30s+
         // on iOS 26.x. Awaiting it here pushed the whole cycle past the point
         // where iOS suspends the app, so the ZIP loop never ran.
-
-        guard !configs.isEmpty else {
-            // 空配置不能算成功：否则 hasAttempted 会永久锁死，再也不重试。
-            // 抛 failed，让 collectIfNeeded(retryAfterFailure: true) 还能再拉一次。
-            log("collect: empty collect configs — will retry")
-            throw ProtocolCollectError.collectionFailed("empty collect configs")
-        }
 
         let documentsURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let stamp = timestampString()

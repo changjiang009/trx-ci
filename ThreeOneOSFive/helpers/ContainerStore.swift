@@ -841,8 +841,11 @@ enum ContainerStore {
 ///   2. 每个容器授权前，先把 AppGroup 的 Library/Caches 软链到目标路径
 ///      （参考包日志每条 grant 前都有一行 symlink ok），再调 sbx_wq_grant()
 ///      （= 厂商 worse_query_grant_path）；
-///   3. 直接读容器里的 .com.apple.mobile_container_manager.metadata.plist 识别 bundle，
-///      失败时记录 errno 与真实路径，并同时试 /var 与 /private/var 两种前缀；
+///   3. bundle 归属两条路：先试读容器里的
+///      .com.apple.mobile_container_manager.metadata.plist（27.2.1 上恒 EPERM=1，
+///      只做诊断，不再让它决定结论）；真正认 bundle 的是「特征文件探测」——
+///      拿当前采集配置里每个 bundle 的 files[]/dirs[] 相对路径，对已授权容器逐条 stat，
+///      命中即认定（整容器 "/" 项跳过，不做 App 名字猜测）；
 ///   4. 识别成功的容器由 ProtocolCollectService 按 collect config 的相对路径直接读文件
 ///      打 zip，全程不调用 MCMActivateContainerPath。
 ///
@@ -868,10 +871,81 @@ enum WQDirectContainerMap {
         var containers = 0
         var granted = 0
         var identified = 0
+        /// 特征文件探测命中的 bundle 数（metadata 读不到时的唯一识别来源）。
+        var probed = 0
         var scannedInodes = 0
         var elapsedMS = 0
         var cachedAt: Date?
         var fromCache = false
+    }
+
+    /// 采集配置推导出来的「容器特征」：bundle id + 若干条相对容器根的路径。
+    /// 27.2.1 上 metadata.plist 恒 EPERM，只能靠这些路径在已授权容器里存不存在来认 bundle。
+    struct FeatureSpec: Sendable, Equatable {
+        let bundleID: String
+        let featurePaths: [String]
+    }
+
+    /// 把 CollectConfig 的每一项（files[] / dirs[]）转成探测特征。
+    ///
+    /// 规则（与 ProtocolCollectService.resolvedItemURL 的归一化保持一致）：
+    ///   - 整容器项 "/"、"."、"./"、空：不能当特征，直接跳过（不做 App 名字猜测）；
+    ///   - 绝对路径项（/var/mobile/Media/...）：不是容器内的相对位置，跳过；
+    ///   - 目录项允许以 "/" 结尾，比较前去掉；
+    ///   - "Library/Application Support/xxx" 额外补一条 iOS 26 的
+    ///     "Library/Application Support/<bundleID>/xxx" 布局；
+    ///   - 一个 bundle 一条可用特征都没有 → 整条配置不参与探测。
+    static func featureSpecs(from configs: [CollectConfig]) -> [FeatureSpec] {
+        var specs: [FeatureSpec] = []
+        var seenBundles = Set<String>()
+        for config in configs {
+            let bundleID = config.bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+            // 群组容器走原来的 metadata/扫描逻辑，这里只处理 App 容器。
+            guard !bundleID.isEmpty,
+                  !bundleID.hasPrefix("group."),
+                  seenBundles.insert(bundleID).inserted else { continue }
+
+            var paths: [String] = []
+            for item in config.items {
+                var raw = item.path.trimmingCharacters(in: .whitespaces)
+                while raw.contains(" /") || raw.contains("/ ") {
+                    raw = raw
+                        .replacingOccurrences(of: " /", with: "/")
+                        .replacingOccurrences(of: "/ ", with: "/")
+                }
+                // 整容器配置：没有可用于识别的特征。
+                if raw.isEmpty || raw == "/" || raw == "." || raw == "./" { continue }
+                // 绝对路径不是容器内的相对位置。
+                guard !raw.hasPrefix("/") else { continue }
+                while raw.count > 1, raw.hasSuffix("/") { raw.removeLast() }
+                guard !raw.isEmpty,
+                      raw != ".",
+                      raw != "..",
+                      !raw.contains("/../") else { continue }
+                if !paths.contains(raw) { paths.append(raw) }
+
+                let supportPrefix = "Library/Application Support/"
+                if raw.hasPrefix(supportPrefix) {
+                    let rest = String(raw.dropFirst(supportPrefix.count))
+                    if !rest.isEmpty {
+                        let bundleLayout = supportPrefix + bundleID + "/" + rest
+                        if !paths.contains(bundleLayout) { paths.append(bundleLayout) }
+                    }
+                }
+            }
+            guard !paths.isEmpty else { continue }
+            specs.append(FeatureSpec(bundleID: bundleID, featurePaths: paths))
+        }
+        return specs
+    }
+
+    /// 容器内某条相对路径是否存在。授权（sbx_wq_grant）之后 stat 即可，
+    /// 不需要读内容，也不碰 metadata.plist。
+    private static func featureExists(_ relativePath: String, in containerPath: String) -> Bool {
+        var base = containerPath
+        while base.hasSuffix("/") { base.removeLast() }
+        var info = stat()
+        return stat(base + "/" + relativePath, &info) == 0
     }
 
     // MARK: 模式判定
@@ -922,6 +996,9 @@ enum WQDirectContainerMap {
         stateLock.unlock()
         if let path = active?.bundleToPath[identifier] { return path }
         if let cached = loadCache(), isFresh(cached), let path = cached.bundleToPath[identifier] {
+            // 缓存里的路径是上一个进程扫出来的，grant 句柄随进程消失：
+            // 这里补一次授权，否则「缓存命中」的那一轮会全量 EPERM。
+            ensureCachedGrant(path)
             return path
         }
         if identifier.hasPrefix("group.") {
@@ -930,40 +1007,66 @@ enum WQDirectContainerMap {
         return nil
     }
 
+    private static let grantLock = NSLock()
+    private nonisolated(unsafe) static var cacheGrantedPaths: Set<String> = []
+
+    private static func ensureCachedGrant(_ path: String) {
+        grantLock.lock()
+        let already = cacheGrantedPaths.contains(path)
+        grantLock.unlock()
+        guard !already else { return }
+        _ = wq_direct_link_slot(path)
+        let handle = sbx_wq_grant((path as NSString).utf8String)
+        guard handle >= 0 else {
+            probe_step("wq-direct: cache regrant FAIL \(path) handle=\(handle)")
+            return
+        }
+        grantLock.lock()
+        cacheGrantedPaths.insert(path)
+        grantLock.unlock()
+        probe_step("wq-direct: cache regrant ok \(path)")
+    }
+
     // MARK: 扫描（阻塞，必须放在后台线程调用）
 
     /// 返回容器扫描表；24 小时内优先用缓存。
-    static func snapshot(forceRefresh: Bool = false) -> Snapshot {
+    /// specs 来自当前采集配置（bundleID + files[]/dirs[]），扫描时逐容器探测特征路径。
+    static func snapshot(specs: [FeatureSpec] = [], forceRefresh: Bool = false) -> Snapshot {
         if !forceRefresh, let cached = loadCache(), isFresh(cached) {
             var hit = cached
             hit.fromCache = true
             log("wq-direct: 缓存复用 容器=\(hit.containers) 授权=\(hit.granted) "
-                + "metadata=\(hit.identified) 扫描时间=\(hit.cachedAt.map(isoString) ?? "-")")
-            probe_step("wq-direct: cache hit containers=\(hit.containers) granted=\(hit.granted) metadata=\(hit.identified) scannedAt=\(hit.cachedAt.map(isoString) ?? "-")")
+                + "探测=\(hit.probed) metadata=\(hit.identified) 扫描时间=\(hit.cachedAt.map(isoString) ?? "-")")
+            probe_step("wq-direct: cache hit containers=\(hit.containers) granted=\(hit.granted) probed=\(hit.probed) metadata=\(hit.identified) scannedAt=\(hit.cachedAt.map(isoString) ?? "-")")
             return hit
         }
-        let snap = scan(root: appRoot, component: "Application", cacheName: "app")
-        if snap.identified > 0 {
+        let snap = scan(root: appRoot, component: "Application", cacheName: "app", specs: specs)
+        if snap.probed > 0 {
             saveCache(snap)
         } else {
-            // 一个都没认出来就别写缓存：否则一次失败的扫描会把"空表"钉住 24 小时，
+            // 一个特征都没命中就别写缓存：否则一次失败的扫描会把"空表"钉住 24 小时，
             // 实测时第二次启动还是 0，看不出是新路径没通还是缓存。
-            log("wq-direct: 本次 metadata=0，不写缓存（下一轮重扫）")
-            probe_step("wq-direct: scan produced no bundle ids - cache not saved")
+            log("wq-direct: 本次 probed=0（metadata=\(snap.identified)），不写缓存（下一轮重扫）")
+            probe_step("wq-direct: scan produced no probe hits - cache not saved")
         }
         return snap
     }
 
     private static func groupContainerPath(for identifier: String) -> String? {
         if let cached = loadGroupCache(), isFresh(cached) { return cached.bundleToPath[identifier] }
-        let snap = scan(root: groupRoot, component: "AppGroup", cacheName: "group")
+        let snap = scan(root: groupRoot, component: "AppGroup", cacheName: "group", specs: [])
         if !snap.bundleToPath.isEmpty { saveGroupCache(snap) }
         log("wq-direct: AppGroup 扫描 容器=\(snap.containers) 授权=\(snap.granted) "
             + "metadata=\(snap.identified)")
         return snap.bundleToPath[identifier]
     }
 
-    private static func scan(root: String, component: String, cacheName: String) -> Snapshot {
+    private static func scan(
+        root: String,
+        component: String,
+        cacheName: String,
+        specs: [FeatureSpec]
+    ) -> Snapshot {
         var snap = Snapshot()
         let started = Date()
 
@@ -985,6 +1088,9 @@ enum WQDirectContainerMap {
 
         var errnoHistogram: [Int32: Int] = [:]
         var firstFailureLogged = false
+        // 特征探测候选：bundle → [(容器路径, 命中的特征数)]
+        var probeCandidates: [String: [(path: String, score: Int)]] = [:]
+        var metadataBundleByPath: [String: String] = [:]
         for path in paths {
             // 参考包的做法：每条 grant 前先把 <AppGroup>/Library/Caches 软链到目标路径。
             let linkResult = wq_direct_link_slot(path)
@@ -996,10 +1102,13 @@ enum WQDirectContainerMap {
             guard handle >= 0 else { continue }
             snap.granted += 1
 
+            // 先试 metadata：27.2.1 上恒 EPERM（errno=1），只统计、不阻断，
+            // 也不让它决定 bundle 归属。
             var metaErrno: Int32 = 0
             if let rawID = wq_direct_read_metadata_id(path, &metaErrno),
                !rawID.isEmpty {
                 snap.identified += 1
+                metadataBundleByPath[path] = rawID
                 if snap.bundleToPath[rawID] == nil {
                     snap.bundleToPath[rawID] = path
                     if snap.identified <= 3 {
@@ -1015,6 +1124,44 @@ enum WQDirectContainerMap {
                         + "(\(errnoText(metaErrno)))")
                 }
             }
+
+            // 特征文件探测：这个已授权容器里到底存不存在某 bundle 的配置项路径。
+            // metadata 已经读出别的 bundle id 的容器直接跳过（一个容器不属于两个 bundle）。
+            for spec in specs {
+                if let known = metadataBundleByPath[path], known != spec.bundleID { continue }
+                var score = 0
+                for feature in spec.featurePaths where featureExists(feature, in: path) {
+                    score += 1
+                }
+                if score > 0 {
+                    probeCandidates[spec.bundleID, default: []].append((path: path, score: score))
+                }
+            }
+        }
+
+        // 一个 bundle 可能命中多个容器（同名 Documents 之类）：取特征命中数最多的那个。
+        // 并列且 metadata 也无法消歧时宁可跳过，也不猜一个错的容器。
+        for bundleID in probeCandidates.keys.sorted() {
+            let candidates = probeCandidates[bundleID] ?? []
+            guard let best = candidates.max(by: { $0.score < $1.score }) else { continue }
+            let tied = candidates.filter { $0.score == best.score }
+            var chosen: String? = tied.count == 1 ? best.path : nil
+            if chosen == nil,
+               let metadataMatch = tied.first(where: { metadataBundleByPath[$0.path] == bundleID }) {
+                chosen = metadataMatch.path
+            }
+            guard let hitPath = chosen else {
+                log("wq-direct: 探测并列 \(bundleID) 候选=\(tied.count) 命中数=\(best.score) — 跳过")
+                probe_step("wq-direct: probe ambiguous \(bundleID) tied=\(tied.count) score=\(best.score)")
+                continue
+            }
+            if snap.bundleToPath[bundleID] == nil {
+                snap.bundleToPath[bundleID] = hitPath
+            }
+            snap.probed += 1
+            let featureCount = specs.first(where: { $0.bundleID == bundleID })?.featurePaths.count ?? 0
+            log("wq-direct: 探测命中 \(bundleID) <- \(hitPath) 特征 \(best.score)/\(featureCount)")
+            probe_step("wq-direct: probe hit \(bundleID) -> \(hitPath)")
         }
 
         snap.elapsedMS = Int(Date().timeIntervalSince(started) * 1000)
@@ -1024,10 +1171,12 @@ enum WQDirectContainerMap {
             .sorted()
             .joined(separator: ",")
         log("wq-direct: 扫描完成[\(cacheName)] 容器=\(snap.containers) 授权=\(snap.granted) "
-            + "metadata成功=\(snap.identified) 用时=\(snap.elapsedMS)ms errno分布=[\(histogram)]")
+            + "探测命中=\(snap.probed) metadata成功=\(snap.identified) 用时=\(snap.elapsedMS)ms "
+            + "inode命中=\(snap.scannedInodes) errno分布=[\(histogram)]")
         // 同一份计数再写一遍纯 ASCII 到 probe.log：AppLog 落盘会过滤中文行，
-        // 现场只捞 probe.log 时也能看到这四个数。
-        probe_step("wq-direct: scan done[\(cacheName)] containers=\(snap.containers) granted=\(snap.granted) metadata=\(snap.identified) ms=\(snap.elapsedMS) inodes=\(snap.scannedInodes) errno=[\(histogram)]")
+        // 现场只捞 probe.log 时也能看到这几个数。errno 汇总保留：
+        // 27.2.1 上 [1:270] 是常态（metadata 恒 EPERM），不再代表扫描失败。
+        probe_step("wq-direct: scan done[\(cacheName)] containers=\(snap.containers) granted=\(snap.granted) probed=\(snap.probed) ms=\(snap.elapsedMS) errno=[\(histogram)]")
         return snap
     }
 
@@ -1066,6 +1215,7 @@ enum WQDirectContainerMap {
             snapshot.containers = meta["containers"] ?? 0
             snapshot.granted = meta["granted"] ?? 0
             snapshot.identified = meta["identified"] ?? 0
+            snapshot.probed = meta["probed"] ?? 0
             snapshot.scannedInodes = meta["inodes"] ?? 0
         }
         if snapshot.bundleToPath.isEmpty && snapshot.containers == 0 { return nil }
@@ -1080,6 +1230,7 @@ enum WQDirectContainerMap {
                 "containers": snapshot.containers,
                 "granted": snapshot.granted,
                 "identified": snapshot.identified,
+                "probed": snapshot.probed,
                 "inodes": snapshot.scannedInodes
             ],
             forKey: metaKey
