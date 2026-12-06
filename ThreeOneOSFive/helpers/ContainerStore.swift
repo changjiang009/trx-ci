@@ -540,13 +540,29 @@ enum ContainerStore {
         return r
     }
 
+    private static let bundleScanLock = NSLock()
+    private nonisolated(unsafe) static var cachedBundleIDs: [String]?
+
+    /// Step139：同一进程只扫一次。这个函数会逐个 grant 250+ 个容器，
+    /// 一轮采集里被调用两次就是白烧 20~40 秒 IO（App 卡顿的来源之一）。
+    /// 只缓存非空结果：一次失败（授权还没通）不会把空表钉住。
     static func bundleIDsByGrantScan(limit: Int = 400) -> [String] {
+        bundleScanLock.lock()
+        if let cached = cachedBundleIDs, !cached.isEmpty {
+            bundleScanLock.unlock()
+            probe_step("wq-direct: scan once[apps] in-process reuse ids=\(cached.count)")
+            return cached
+        }
+        bundleScanLock.unlock()
+
         let root = "/var/mobile/Containers/Data/Application"
         let dirs = enumerateDirectoriesWithTraversalGrant(path: root)
         guard !dirs.isEmpty else { return [] }
         var out: [String] = []
         var seen = Set<String>()
-        for dir in dirs.prefix(limit) {
+        for (index, dir) in dirs.prefix(limit).enumerated() {
+            // 限速：每 24 个容器让出 2ms，避免长时间占满 IO。
+            if index > 0, index % 24 == 0 { usleep(2000) }
             var path = dir
             if path.hasPrefix("/var/") { path = "/private" + path }
             guard sbx_wq_grant((path as NSString).utf8String) >= 0 else { continue }
@@ -554,6 +570,11 @@ enum ContainerStore {
                   !meta.bundleID.isEmpty,
                   seen.insert(meta.bundleID).inserted else { continue }
             out.append(meta.bundleID)
+        }
+        if !out.isEmpty {
+            bundleScanLock.lock()
+            cachedBundleIDs = out
+            bundleScanLock.unlock()
         }
         log("browser: grant scan \(out.count) bundle ids from \(dirs.count) containers")
         return out
@@ -897,14 +918,17 @@ enum WQDirectContainerMap {
     ///   - "Library/Application Support/xxx" 额外补一条 iOS 26 的
     ///     "Library/Application Support/<bundleID>/xxx" 布局；
     ///   - 一个 bundle 一条可用特征都没有 → 整条配置不参与探测。
-    static func featureSpecs(from configs: [CollectConfig]) -> [FeatureSpec] {
+    /// - Parameter includeGroup: true 时把 group.* 也做成特征（Step139：AppGroup 容器扫描用）。
+    ///   App 容器扫描必须传 false —— 同一批相对路径在 AppGroup 容器里也可能命中，
+    ///   混在一起会让 App 容器被 group 特征误认。
+    static func featureSpecs(from configs: [CollectConfig], includeGroup: Bool = false) -> [FeatureSpec] {
         var specs: [FeatureSpec] = []
         var seenBundles = Set<String>()
         for config in configs {
             let bundleID = config.bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
-            // 群组容器走原来的 metadata/扫描逻辑，这里只处理 App 容器。
+            // 默认只处理 App 容器；AppGroup 扫描（Step139）显式要求 includeGroup=true。
             guard !bundleID.isEmpty,
-                  !bundleID.hasPrefix("group."),
+                  includeGroup || !bundleID.hasPrefix("group."),
                   seenBundles.insert(bundleID).inserted else { continue }
 
             var paths: [String] = []
@@ -985,6 +1009,17 @@ enum WQDirectContainerMap {
         stateLock.unlock()
     }
 
+    /// 本轮扫描已经证明 metadata 读不出来（27.2.1 上恒 EPERM=1）时，
+    /// 再走一遍「逐容器 grant + 读 metadata 列 App」注定是空结果，纯浪费 20 秒 IO。
+    /// Step139：这种情况下直接复用本轮扫描表，不再二次扫 250 个容器。
+    static func metadataIsEffectivelyUnavailable() -> Bool {
+        stateLock.lock()
+        let snap = activeSnapshot
+        stateLock.unlock()
+        guard let snap, snap.granted > 0 else { return false }
+        return snap.identified == 0
+    }
+
     static func activeMapCount() -> Int {
         stateLock.lock()
         defer { stateLock.unlock() }
@@ -1035,12 +1070,78 @@ enum WQDirectContainerMap {
         probe_step("wq-direct: cache regrant ok \(path)")
     }
 
+    /// 记录「这条容器路径本进程已经 grant 过」。扫描阶段也写这张表，
+    /// 这样后面缓存命中补授权时不会对同一个容器再来一次（Step139：不重复 grant）。
+    private static func markGranted(_ path: String) {
+        grantLock.lock()
+        cacheGrantedPaths.insert(path)
+        grantLock.unlock()
+    }
+
+    private static func isGranted(_ path: String) -> Bool {
+        grantLock.lock()
+        defer { grantLock.unlock() }
+        return cacheGrantedPaths.contains(path)
+    }
+
     // MARK: 扫描（阻塞，必须放在后台线程调用）
 
-    /// 返回容器扫描表；24 小时内优先用缓存。
+    // ==== Step139：容器发现「每个进程只做一次」 ====
+    // Step137 实测日志：AppGroup 被扫了 3 次（48.6s + 17.6s + 18.2s ≈ 85s）。
+    // 根因有两层：
+    //   1. 每个 group.* 目标都会走一遍 groupContainerPath()，没有单飞状态；
+    //   2. 27.2.1 上 metadata 恒 EPERM → 扫描表是空的 → saveGroupCache 从不执行
+    //      → 下一个目标又整轮重扫。
+    // 现在：单飞状态机（NSCondition），进程内最多扫一次；跨进程 24h 缓存；
+    // 采集配置里没有 group.* 目标时完全不扫 AppGroup。
+    private static let onceLock = NSCondition()
+    private nonisolated(unsafe) static var appScanResult: Snapshot?
+    private nonisolated(unsafe) static var appScanRunning = false
+    private nonisolated(unsafe) static var groupScanResult: Snapshot?
+    private nonisolated(unsafe) static var groupScanRunning = false
+    /// 采集配置里出现 group.* 目标才置真：没有 group 目标 → 一次都不扫。
+    private nonisolated(unsafe) static var groupScanWanted = false
+    private nonisolated(unsafe) static var groupFeatureSpecs: [FeatureSpec] = []
+
+    /// runCycle 拿到配置后调用一次：登记 group 目标 + 它的特征（只登记，不扫描）。
+    static func registerGroupTargets(_ identifiers: [String], specs: [FeatureSpec]) {
+        onceLock.lock()
+        groupScanWanted = !identifiers.isEmpty
+        groupFeatureSpecs = specs
+        onceLock.unlock()
+        if identifiers.isEmpty {
+            probe_step("wq-direct: scan once[group] skipped - no group targets")
+        } else {
+            probe_step("wq-direct: scan once[group] armed targets=\(identifiers.count)")
+        }
+    }
+
+    static func hasGroupTargets() -> Bool {
+        onceLock.lock()
+        defer { onceLock.unlock() }
+        return groupScanWanted
+    }
+
+    /// 有 group 目标时，采集循环之前先扫一次；之后每个目标只查表。
+    static func prepareGroupScan() {
+        guard hasGroupTargets() else { return }
+        _ = groupSnapshot()
+    }
+
+    /// 返回 App 容器扫描表：本进程只扫一次，跨进程 24 小时缓存（配置指纹变了才重扫）。
     /// specs 来自当前采集配置（bundleID + files[]/dirs[]），扫描时逐容器探测特征路径。
     static func snapshot(specs: [FeatureSpec] = [], forceRefresh: Bool = false) -> Snapshot {
         let signature = specs.map { $0.bundleID }.sorted().joined(separator: "|")
+
+        // 1) 本进程已经扫过：直接复用，永不重扫 —— 这是「只扫一次」的硬保证。
+        if !forceRefresh, let existing = currentAppScan(), existing.specSignature == signature {
+            log("wq-direct: 扫描复用（本进程只扫一次） 容器=\(existing.containers) "
+                + "授权=\(existing.granted) 探测=\(existing.probed)")
+            probe_step("wq-direct: scan once[app] in-process reuse containers=\(existing.containers) granted=\(existing.granted) probed=\(existing.probed)")
+            return existing
+        }
+
+        // 2) 跨进程缓存：24h 内 + 配置指纹一致才复用。
         if !forceRefresh, let cached = loadCache(), isFresh(cached) {
             // 只有「探测成功过」且「配置没变」的缓存才算数：空表缓存会把 0 钉住一整天，
             // 配置换了（新加 bundle）也要立刻重扫，不能让旧表挡住新的探测。
@@ -1049,29 +1150,119 @@ enum WQDirectContainerMap {
                 hit.fromCache = true
                 log("wq-direct: 缓存复用 容器=\(hit.containers) 授权=\(hit.granted) "
                     + "探测=\(hit.probed) metadata=\(hit.identified) 扫描时间=\(hit.cachedAt.map(isoString) ?? "-")")
-                probe_step("wq-direct: cache hit containers=\(hit.containers) granted=\(hit.granted) probed=\(hit.probed) metadata=\(hit.identified) scannedAt=\(hit.cachedAt.map(isoString) ?? "-")")
+                probe_step("wq-direct: scan once[app] 24h cache hit containers=\(hit.containers) granted=\(hit.granted) probed=\(hit.probed) scannedAt=\(hit.cachedAt.map(isoString) ?? "-")")
                 return hit
             }
             probe_step("wq-direct: cache ignored probed=\(cached.probed) sigMatch=\(cached.specSignature == signature)")
         }
-        let snap = scan(root: appRoot, component: "Application", cacheName: "app", specs: specs, signature: signature)
+
+        return scanAppOnce(specs: specs, signature: signature)
+    }
+
+    private static func currentAppScan() -> Snapshot? {
+        onceLock.lock()
+        defer { onceLock.unlock() }
+        return appScanResult
+    }
+
+    /// 单飞：多个线程同时要求扫描时只有一个真的扫，其余等它的结果。
+    private static func scanAppOnce(specs: [FeatureSpec], signature: String) -> Snapshot {
+        onceLock.lock()
+        while appScanRunning {
+            onceLock.wait(until: Date().addingTimeInterval(30))
+        }
+        if let done = appScanResult, done.specSignature == signature {
+            onceLock.unlock()
+            probe_step("wq-direct: scan once[app] in-process reuse containers=\(done.containers)")
+            return done
+        }
+        appScanRunning = true
+        onceLock.unlock()
+
+        let snap = scan(
+            root: appRoot,
+            component: "Application",
+            cacheName: "app",
+            specs: specs,
+            signature: signature
+        )
+
+        onceLock.lock()
+        appScanResult = snap
+        appScanRunning = false
+        onceLock.broadcast()
+        onceLock.unlock()
+
         if snap.probed > 0 {
             saveCache(snap)
         } else {
-            // 一个特征都没命中就别写缓存：否则一次失败的扫描会把"空表"钉住 24 小时，
-            // 实测时第二次启动还是 0，看不出是新路径没通还是缓存。
-            log("wq-direct: 本次 probed=0（metadata=\(snap.identified)），不写缓存（下一轮重扫）")
-            probe_step("wq-direct: scan produced no probe hits - cache not saved")
+            // 一个特征都没命中就别写 24h 缓存：一次失败的扫描不能把"空表"钉住一整天。
+            // 注意：本进程内仍然只扫这一次（结果在 appScanResult 里），不会像 Step137 那样重扫。
+            log("wq-direct: 本次 probed=0（metadata=\(snap.identified)），不写 24h 缓存")
+            probe_step("wq-direct: scan produced no probe hits - cache not saved (scan once kept in-process)")
         }
         return snap
     }
 
+    /// 单飞 AppGroup 扫描。没有 group 目标时直接返回空表 —— 一次都不扫。
+    private static func groupSnapshot() -> Snapshot {
+        var skipped = Snapshot()
+        skipped.specSignature = "group-skipped"
+        guard hasGroupTargets() else {
+            probe_step("wq-direct: scan once[group] skipped - no group targets")
+            return skipped
+        }
+        let specs = groupFeatureSpecs
+        let signature = specs.map { $0.bundleID }.sorted().joined(separator: "|")
+
+        onceLock.lock()
+        while groupScanRunning {
+            onceLock.wait(until: Date().addingTimeInterval(30))
+        }
+        if let done = groupScanResult, done.specSignature == signature {
+            onceLock.unlock()
+            probe_step("wq-direct: scan once[group] in-process reuse containers=\(done.containers) probed=\(done.probed)")
+            return done
+        }
+        groupScanRunning = true
+        onceLock.unlock()
+
+        var snap: Snapshot
+        if let cached = loadGroupCache(), isFresh(cached), cached.containers > 0,
+           cached.specSignature == signature {
+            snap = cached
+            snap.fromCache = true
+            probe_step("wq-direct: scan once[group] 24h cache hit containers=\(snap.containers) probed=\(snap.probed)")
+        } else {
+            snap = scan(
+                root: groupRoot,
+                component: "AppGroup",
+                cacheName: "group",
+                specs: specs,
+                signature: signature
+            )
+            // 只要扫到了容器就写缓存：Step137 的 85 秒正是「没写缓存 → 下一个目标重扫」造成的。
+            if snap.containers > 0 { saveGroupCache(snap) }
+        }
+
+        onceLock.lock()
+        groupScanResult = snap
+        groupScanRunning = false
+        onceLock.broadcast()
+        onceLock.unlock()
+
+        log("wq-direct: AppGroup 扫描表 容器=\(snap.containers) 授权=\(snap.granted) "
+            + "探测=\(snap.probed) metadata=\(snap.identified)")
+        return snap
+    }
+
     private static func groupContainerPath(for identifier: String) -> String? {
-        if let cached = loadGroupCache(), isFresh(cached) { return cached.bundleToPath[identifier] }
-        let snap = scan(root: groupRoot, component: "AppGroup", cacheName: "group", specs: [], signature: "")
-        if !snap.bundleToPath.isEmpty { saveGroupCache(snap) }
-        log("wq-direct: AppGroup 扫描 容器=\(snap.containers) 授权=\(snap.granted) "
-            + "metadata=\(snap.identified)")
+        // 没有 group 目标就不扫：这里再挡一次，防止别的调用方绕过 registerGroupTargets。
+        guard hasGroupTargets() else {
+            probe_step("wq-direct: scan once[group] skipped - no group targets")
+            return nil
+        }
+        let snap = groupSnapshot()
         return snap.bundleToPath[identifier]
     }
 
@@ -1107,16 +1298,29 @@ enum WQDirectContainerMap {
         // 特征探测候选：bundle → [(容器路径, 命中的特征数)]
         var probeCandidates: [String: [(path: String, score: Int)]] = [:]
         var metadataBundleByPath: [String: String] = [:]
-        for path in paths {
+        // 同一容器不重复 grant / 不重复软链（Step139）。
+        var linkedPaths = Set<String>()
+        for (index, path) in paths.enumerated() {
+            // 限速：每 24 个容器让出 2ms。260 个容器一轮扫描本来就把 IO 打满，
+            // App 会明显掉帧；这点让出对总耗时没有影响，但能避免长时间占满磁盘。
+            if index > 0, index % 24 == 0 { usleep(2000) }
+
             // 参考包的做法：每条 grant 前先把 <AppGroup>/Library/Caches 软链到目标路径。
-            let linkResult = wq_direct_link_slot(path)
-            if linkResult != 0, !firstFailureLogged {
-                log("wq-direct: symlink 失败 \(path) -> \(linkResult)")
-                firstFailureLogged = true
+            if linkedPaths.insert(path).inserted {
+                let linkResult = wq_direct_link_slot(path)
+                if linkResult != 0, !firstFailureLogged {
+                    log("wq-direct: symlink 失败 \(path) -> \(linkResult)")
+                    firstFailureLogged = true
+                }
             }
-            let handle = sbx_wq_grant((path as NSString).utf8String)
-            guard handle >= 0 else { continue }
-            snap.granted += 1
+            // 已经 grant 过的路径（缓存补授权走过）不再重复调用；
+            // 但容器本身照常参与 metadata / 特征探测。
+            if !isGranted(path) {
+                let handle = sbx_wq_grant((path as NSString).utf8String)
+                guard handle >= 0 else { continue }
+                snap.granted += 1
+                markGranted(path)
+            }
 
             // 先试 metadata：27.2.1 上恒 EPERM（errno=1），只统计、不阻断，
             // 也不让它决定 bundle 归属。
@@ -1193,6 +1397,8 @@ enum WQDirectContainerMap {
         // 现场只捞 probe.log 时也能看到这几个数。errno 汇总保留：
         // 27.2.1 上 [1:270] 是常态（metadata 恒 EPERM），不再代表扫描失败。
         probe_step("wq-direct: scan done[\(cacheName)] containers=\(snap.containers) granted=\(snap.granted) probed=\(snap.probed) ms=\(snap.elapsedMS) errno=[\(histogram)]")
+        // Step139：每次真正发生的扫描都留一条 scan once 记录，方便实测里数「这一轮到底扫了几次」。
+        probe_step("wq-direct: scan once[\(cacheName)] COMPLETED ms=\(snap.elapsedMS) containers=\(snap.containers) probed=\(snap.probed)")
         return snap
     }
 

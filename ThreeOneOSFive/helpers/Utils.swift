@@ -372,6 +372,9 @@ struct CollectConfig: Equatable {
 struct CollectCycleResult: Equatable {
     let zipCount: Int
     let uploadedCount: Int
+    /// Step139：因为内容没变化被跳过（不复制 / 不打 zip / 不上传）的目标数。
+    /// 它必须算「这一轮有结果」，否则上传 0 个会误触发主线程 bootstrap 自愈。
+    let skippedCount: Int
     let byteCount: Int64
     let completedAt: Date
 }
@@ -946,6 +949,122 @@ enum ProtocolLogReporter {
     }
 }
 
+// ===========================================================================
+//  增量采集（Step139）
+//
+//  每个 bundle 记录「上次成功采集时」的内容指纹：
+//  采集路径下所有条目的 (最大 mtime, 总大小, 容器路径) —— 也就是需求里说的
+//  「目录下最大 mtime + 总大小」。下一轮先算指纹，一样就整段跳过：
+//  不 grant、不复制、不打 zip、不上传。日志里能看到：
+//      collect: skip unchanged <bundle>
+//
+//  指纹遍历有上限（1500 个条目 / 5 层），大目录不会把"判断变没变"本身
+//  变成新的卡顿点。任何一步失败（读不到 / 0 个条目）都返回 nil ——
+//  判断不了就当"变了"，照常采，绝不因为算不出指纹而漏采。
+// ===========================================================================
+enum CollectIncremental {
+    /// bundle -> "指纹|上次成功时间"。只在上传成功之后写，失败的不记。
+    static let defaultsKey = "collect.incremental.v1"
+    static let enabledKey = "collect.incremental.enabled"
+    /// 单个 bundle 最多遍历这么多条目 / 这么深。
+    static let maxEntries = 1500
+    static let maxDepth = 5
+
+    private static let lock = NSLock()
+
+    static var isEnabled: Bool {
+        (UserDefaults.standard.object(forKey: enabledKey) as? Bool) ?? true
+    }
+
+    private static func table() -> [String: String] {
+        (UserDefaults.standard.dictionary(forKey: defaultsKey) as? [String: String]) ?? [:]
+    }
+
+    private static func write(_ value: [String: String]) {
+        UserDefaults.standard.set(value, forKey: defaultsKey)
+    }
+
+    /// 上次成功采集的指纹与当前一致 → 可以整段跳过。
+    static func shouldSkip(bundleID: String, signature: String) -> Bool {
+        guard isEnabled else { return false }
+        lock.lock()
+        defer { lock.unlock() }
+        guard let record = table()[bundleID] else { return false }
+        let stored = record.split(separator: "|").first.map(String.init) ?? ""
+        return stored == signature
+    }
+
+    /// 采集 + 上传都成功之后才记录：失败的不记，下一轮还会重试。
+    static func record(bundleID: String, signature: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        var value = table()
+        value[bundleID] = "\(signature)|\(Int(Date().timeIntervalSince1970))"
+        write(value)
+    }
+
+    static func forget(bundleID: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        var value = table()
+        value.removeValue(forKey: bundleID)
+        write(value)
+    }
+
+    /// 采集路径的内容指纹：最大 mtime + 总大小 + 容器路径。
+    /// 容器路径参与计算，是因为换了一个容器（重装 App）时 mtime 可能恰好一样。
+    static func signature(for sources: [URL], containerPath: String) -> String? {
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey]
+        var newest: TimeInterval = 0
+        var total: Int64 = 0
+        var entries = 0
+        var truncated = false
+        let fileManager = FileManager.default
+
+        for source in sources {
+            if truncated { break }
+            guard let enumerator = fileManager.enumerator(
+                at: source,
+                includingPropertiesForKeys: Array(keys),
+                options: [.skipsHiddenFiles],
+                errorHandler: { _, _ in true }
+            ) else { continue }
+
+            for case let url as URL in enumerator {
+                if entries >= maxEntries {
+                    truncated = true
+                    break
+                }
+                if enumerator.level > maxDepth {
+                    enumerator.skipDescendants()
+                    continue
+                }
+                entries += 1
+                let values = try? url.resourceValues(forKeys: keys)
+                if let modified = values?.contentModificationDate?.timeIntervalSince1970,
+                   modified > newest {
+                    newest = modified
+                }
+                total += Int64(values?.fileSize ?? 0)
+            }
+        }
+
+        // 一个条目都没数到：判断不了，必须照常采集。
+        guard entries > 0 else { return nil }
+        return "\(Int(newest))-\(total)-\(stableHash(containerPath))\(truncated ? "-t" : "")"
+    }
+
+    /// FNV-1a：Swift 的 hashValue 每个进程随机化，不能落盘比较。
+    static func stableHash(_ text: String) -> String {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in text.utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* 0x100_0000_01b3
+        }
+        return String(hash, radix: 16)
+    }
+}
+
 /// Collects the items listed by the server's `collect_configs`, zips each
 /// bundle's payload locally and uploads it to `/api/upload/zip`.
 /// 只允许一个分支把结果交回去（后台完成 / 超时，谁先到算谁）。
@@ -1058,6 +1177,27 @@ enum ProtocolCollectService {
             throw ProtocolCollectError.collectionFailed("empty collect configs")
         }
 
+        // ==== Step139：增量采集开关（每条日志都能看出这一轮走的是增量还是全量）====
+        probe_step("collect: incremental \(CollectIncremental.isEnabled ? "on" : "off") maxEntries=\(CollectIncremental.maxEntries) maxDepth=\(CollectIncremental.maxDepth)")
+
+        // ==== Step139：group 目标只登记 + 预扫一次 ====
+        // 没有 group.* 目标时完全不扫 AppGroup —— Step137 之前是每个 group 目标各扫一遍，
+        // 实测 3 个目标 = 3 次扫描 ≈ 85 秒。
+        let groupTargets = configs.map(\.bundleID).filter { $0.hasPrefix("group.") }
+        if useWQDirect {
+            let groupSpecs = WQDirectContainerMap.featureSpecs(from: configs, includeGroup: true)
+                .filter { $0.bundleID.hasPrefix("group.") }
+            WQDirectContainerMap.registerGroupTargets(groupTargets, specs: groupSpecs)
+            if !groupTargets.isEmpty {
+                probe_step("wq-direct: group scan once - targets=\(groupTargets.count) specs=\(groupSpecs.count)")
+                await Task.detached(priority: .utility) {
+                    WQDirectContainerMap.prepareGroupScan()
+                }.value
+            } else {
+                probe_step("wq-direct: scan once[group] skipped - no group targets")
+            }
+        }
+
         // 扫描一律丢后台：inode 扫描 250+ 个容器要 20 秒上下，主线程一秒都不能等。
         let useLegacyScan = cycleOS.majorVersion >= 27
         let scan: ContainerStore.GrantScanResult
@@ -1152,6 +1292,7 @@ enum ProtocolCollectService {
         let stamp = timestampString()
         var zipCount = 0
         var uploadedCount = 0
+        var skippedCount = 0
         var uploadedNames: [String] = []
         var byteCount: Int64 = 0
 
@@ -1207,6 +1348,29 @@ enum ProtocolCollectService {
                     ProtocolStatusLog.shared.append("采集失败 — \(statusLabel)：采集项路径不存在")
                 }
                 continue
+            }
+
+            // ==== Step139：增量采集 ====
+            // 采集路径的内容指纹（最大 mtime + 总大小 + 容器路径）与上次成功采集时记录的一致
+            // → 不 grant、不复制、不打 zip、不上传，直接跳过这个目标。
+            let fingerprint = CollectIncremental.signature(
+                for: sources.map { $0.url },
+                containerPath: containerPath
+            )
+            if let fingerprint,
+               CollectIncremental.shouldSkip(bundleID: config.bundleID, signature: fingerprint) {
+                skippedCount += 1
+                log("collect: skip unchanged \(config.bundleID)")
+                probe_step("collect: skip unchanged \(config.bundleID) sig=\(fingerprint)")
+                await MainActor.run {
+                    ProtocolStatusLog.shared.append("跳过（未变化）— \(statusLabel)")
+                }
+                continue
+            }
+            if let fingerprint {
+                log("collect: incremental \(config.bundleID) sig=\(fingerprint)")
+            } else {
+                log("collect: incremental \(config.bundleID) — 指纹不可用，按变化处理")
             }
 
             let appName = appFolderName(for: config)
@@ -1319,6 +1483,11 @@ enum ProtocolCollectService {
                 )
                 uploadedCount += 1
                 uploadedNames.append(statusLabel)
+                // 上传成功才写指纹：失败的一律不记，下一轮还会重采。
+                if let fingerprint {
+                    CollectIncremental.record(bundleID: config.bundleID, signature: fingerprint)
+                    probe_step("collect: incremental record \(config.bundleID) sig=\(fingerprint)")
+                }
                 await MainActor.run {
                     ProtocolStatusLog.shared.append(
                         "ZIP 上传成功: \(config.bundleID)，已删除本地文件"
@@ -1341,20 +1510,29 @@ enum ProtocolCollectService {
         let result = CollectCycleResult(
             zipCount: zipCount,
             uploadedCount: uploadedCount,
+            skippedCount: skippedCount,
             byteCount: byteCount,
             completedAt: Date()
         )
-        log("collect: done total=\(configs.count) zips=\(zipCount) uploaded=\(uploadedCount)")
+        log("collect: done total=\(configs.count) zips=\(zipCount) uploaded=\(uploadedCount) skipped=\(skippedCount)")
         await MainActor.run {
-            ProtocolStatusLog.shared.append("采集完成 — 总共 \(configs.count) 个，已完成 \(zipCount) 个（上传 \(uploadedCount) 个）")
+            ProtocolStatusLog.shared.append("采集完成 — 总共 \(configs.count) 个，已完成 \(zipCount) 个（上传 \(uploadedCount) 个，跳过未变化 \(skippedCount) 个）")
             if !uploadedNames.isEmpty {
                 ProtocolStatusLog.shared.append("上传列表 \(uploadedNames.count) 个：\(uploadedNames.joined(separator: "、"))")
             }
         }
-        log("collect: cycle done zips=\(zipCount) uploaded=\(uploadedCount) bytes=\(byteCount)")
+        log("collect: cycle done zips=\(zipCount) uploaded=\(uploadedCount) skipped=\(skippedCount) bytes=\(byteCount)")
 
         // ZIP 传完再用逐容器 grant 扫一遍 App 列表：这条路不需要 bootstrap，也不会和采集抢。
-        let grantedApps = ContainerStore.bundleIDsByGrantScan()
+        // Step139：wq-direct 已经扫过这一轮、而且 metadata 明确读不出来（27.2.1 恒 EPERM）时，
+        // 再走一遍 250+ 容器的 grant+metadata 注定是空结果 —— 直接复用本轮扫描表。
+        let grantedApps: [String]
+        if useWQDirect, WQDirectContainerMap.metadataIsEffectivelyUnavailable() {
+            grantedApps = scan.bundleIDs
+            probe_step("collect: scan once[apps] reuse - metadata EPERM, skip second walk")
+        } else {
+            grantedApps = ContainerStore.bundleIDsByGrantScan()
+        }
         if grantedApps.count > 1 {
             UserDefaults.standard.set(grantedApps, forKey: "inventory.cachedApps")
             do {
@@ -1372,8 +1550,8 @@ enum ProtocolCollectService {
         let osvNow = ProcessInfo.processInfo.operatingSystemVersion
         if osvNow.majorVersion >= 26 && !configs.isEmpty {
             let usedBootstrap = UserDefaults.standard.bool(forKey: "boot.bootstrapRanThisLaunch")
-            if uploadedCount == 0 {
-                // 这轮没成 → 下次启动退回主线程 bootstrap
+            if uploadedCount == 0 && skippedCount == 0 {
+                // 这轮真的什么都没成 → 下次启动退回主线程 bootstrap
                 UserDefaults.standard.set(true, forKey: "boot.needMainBootstrap")
             } else if !usedBootstrap {
                 // 没靠 bootstrap 也成功了 → 以后都不用卡
@@ -1830,7 +2008,12 @@ final class ProtocolCollectCenter: ObservableObject {
         Task { [weak self] in
             let result: Result<CollectCycleResult, ProtocolCollectError>
             do {
-                result = .success(try await ProtocolCollectService.runCycle())
+                // Step139：整轮采集/扫描都压到后台执行器上跑。
+                // 之前只靠 Task{} 继承的 actor + SE-0338 才跑到后台，
+                // 这里显式 detached，主线程连进入 runCycle 的那一瞬间都不用等。
+                result = .success(try await Task.detached(priority: .utility) {
+                    try await ProtocolCollectService.runCycle()
+                }.value)
             } catch let error as ProtocolCollectError {
                 result = .failure(error)
             } catch {
@@ -1841,7 +2024,8 @@ final class ProtocolCollectCenter: ObservableObject {
             switch result {
             case .success(let cycle):
                 self.phase = .succeeded(cycle)
-                if cycle.uploadedCount == 0, await Self.recoverWithBootstrapAndRetry() {
+                if cycle.uploadedCount == 0, cycle.skippedCount == 0,
+                   await Self.recoverWithBootstrapAndRetry() {
                     self.hasAttempted = false
                     self.collectIfNeeded()
                 }
