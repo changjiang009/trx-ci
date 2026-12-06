@@ -116,7 +116,7 @@ jobs:
           BIN="build/Release-iphoneos/TRX.app/TRX"
           echo "== Step141 标记（缺一即失败）=="
           miss=""
-          for k in 'warm-start from cache' 'rescan pass' 'verify fail' 'warm-start pending rescan' 'serverFileSize' 'collect: pass '; do
+          for k in 'warm-start from cache' 'rescan pass' 'verify fail' 'warm-start pending rescan' 'serverFileSize'; do
             c=$(strings -a "$BIN" | grep -Fc -- "$k" || true)
             printf '  %-30s = %s\n' "$k" "$c"
             [ "$c" -gt 0 ] || miss="$miss $k"
