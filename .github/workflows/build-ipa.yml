@@ -36,7 +36,7 @@ jobs:
           xcodebuild -project ThreeOneOSFive.xcodeproj \
             -target 3105 -configuration Release -sdk iphoneos -arch arm64 \
             SYMROOT="$PWD/build" OBJROOT="$PWD/build/obj" \
-            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=142 \
+            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=143 \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build 2>&1 | grep -E 'SwiftCompile|CompileSwift|SwiftDriver|error:|warning: .*Kernel|BUILD' | tail -40
 
@@ -171,6 +171,60 @@ jobs:
             exit 1
           fi
           echo STEP142-OK
+
+      - name: 自检：通道回退 + prefs 识别（Step143）
+        run: |
+          set -u
+          BIN="build/Release-iphoneos/TRX.app/TRX"
+          echo "== Step143 二进制标记（缺一即失败）=="
+          miss=""
+          for k in 'resolver=legacy-fallback' 'bundle via prefs' 'prefs degrade' 'prefs ambiguous' 'wq-direct retry skipped' 'prefs='; do
+            c=$(strings -a "$BIN" | grep -Fc -- "$k" || true)
+            printf '  %-34s = %s\n' "$k" "$c"
+            [ "$c" -gt 0 ] || miss="$miss $k"
+          done
+          if [ -n "$miss" ]; then
+            echo "STEP143-MISSING:$miss"
+            exit 1
+          fi
+          echo "== 源码断言（选路版本判断 / prefs 识别 / 18.7.x 放宽）=="
+          src_miss=""
+          for k in 'usesDirect(ios:' 'usesLegacyFallback(ios:' 'prefsListing(inContainer:' 'bundle via prefs' 'minor <= 7' '18.0-18.7.x' 'directFallback: cycleOS.majorVersion >= 26'; do
+            if grep -rqF -- "$k" ThreeOneOSFive/helpers/; then
+              printf '  %-46s = ok\n' "$k"
+            else
+              printf '  %-46s = MISSING\n' "$k"
+              src_miss="$src_miss $k"
+            fi
+          done
+          if [ -n "$src_miss" ]; then
+            echo "STEP143-SRC-MISSING:$src_miss"
+            exit 1
+          fi
+          echo STEP143-OK
+          echo "== 回归面：这三处必须原样（MHA 路径 / 采集范围 / 上传校验 / 并发）=="
+          reg_miss=""
+          for k in 'hostIsMHA()' 'mcm fail -> wq-direct retry ' 'serverSize == localZipBytes' 'archive.entryCount > 0' 'incremental \(CollectIncremental' 'filter { $0.hasPrefix("group.") }'; do
+            if grep -rqF -- "$k" ThreeOneOSFive/helpers/; then
+              printf '  %-46s = ok\n' "$k"
+            else
+              printf '  %-46s = MISSING\n' "$k"
+              reg_miss="$reg_miss $k"
+            fi
+          done
+          if [ -n "$reg_miss" ]; then
+            echo "STEP143-REGRESSION:$reg_miss"
+            exit 1
+          fi
+
+      - name: 版本判定矩阵（SupportPolicy 单元验证，Step143）
+        run: |
+          set -eo pipefail
+          mkdir -p build
+          swiftc -O ThreeOneOSFive/helpers/SupportPolicy.swift scripts/support-matrix/main.swift -o build/trx-gate
+          ./build/trx-gate | tee build/version-matrix.txt
+          grep -q 'MATRIX-OK' build/version-matrix.txt
+          echo MATRIX-STEP-OK
 
       - name: 自检：相册代码是否真的编进去了
         run: bash scripts/verify-album.sh "build/Release-iphoneos/TRX.app/TRX"

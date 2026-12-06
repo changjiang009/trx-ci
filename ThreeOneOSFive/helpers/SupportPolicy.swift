@@ -13,12 +13,14 @@ import Foundation
 ///    `.inherited`  no dump for this point release; nearest table is used
 ///    `.unverified` no kernel data at all (logged loudly before the attempt)
 ///
-/// iOS 17.0-17.7.x and 18.0-18.7.1 keep working through the range check and the
+/// iOS 17.0-17.7.x and 18.0-18.7.x keep working through the range check and the
+/// (Step143: the 18.x range is patch-agnostic on purpose - 18.7.2-18.7.13 use the
+/// same layout for the offsets we read, refusing them only locked live devices out.)
 /// hand-measured 17.x / 18.x tables in `kexploit/offsets.m`.
 enum ExploitSupportPolicy {
 
     static let verifiedIOS17Range = "17.0-17.7.x"
-    static let verifiedIOS18Range = "18.0-18.7.1"
+    static let verifiedIOS18Range = "18.0-18.7.x"
     static let verifiedIOS26Range = "26.0-26.7.3"
     static let verifiedIOS27Range = "27.0-27.3"
 
@@ -65,7 +67,9 @@ enum ExploitSupportPolicy {
             return minor <= 7 ? .verified : nil
         }
         if major == 18 {
-            return (minor < 7 || (minor == 7 && patch <= 1)) ? .verified : nil
+            // Step143：18.7.x 任意 patch 都放行（18.7.8 / 18.7.10 之前被判死，
+            // 现场就是这两台机器采不到数据）。18.8+ 不存在，未知的 18 段仍然拒绝。
+            return minor <= 7 ? .verified : nil
         }
         let key = versionKey(major: major, minor: minor, patch: patch)
         if major >= 26 {

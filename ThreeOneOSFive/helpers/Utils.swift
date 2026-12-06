@@ -1164,10 +1164,23 @@ enum ProtocolCollectService {
         //   其它身份 → 走不依赖 MCM 的 inode 扫描 + 逐容器授权（wq-direct），全程不碰 MCM。
         // Settings 里的 "WQ-direct" 开关 / UserDefaults wqdirect.force / 环境变量 TRX_WQ_DIRECT=1
         // 可以强制走新路径，方便用带 MHA 身份的包实测这条替代路径。
-        let useWQDirect = WQDirectContainerMap.usesDirect()
-        let pathMode = WQDirectContainerMap.modeDescription()
+        // ==== Step143：选路加版本判断 ====
+        //   bundle == MHA                    → 老 MCM 路径（原样不变）
+        //   bundle != MHA 且 iOS >= 26       → wq-direct（现状）
+        //   bundle != MHA 且 iOS <  26       → legacy-fallback（老包同款 in-app / MCM 通道）
+        // 18.x 上 worse_query_grant_path 拿不到沙盒扩展（日志「沙盒扩展失败」）：wq-direct 能扫出
+        // 307 个容器却一个都授权不了，整轮 0 地址。这类系统必须走老通道，和 1.0.5 老包表现一致。
+        let useWQDirect = WQDirectContainerMap.usesDirect(ios: cycleOS)
+        let legacyFallback = WQDirectContainerMap.usesLegacyFallback(ios: cycleOS)
+        let pathMode = WQDirectContainerMap.modeDescription(ios: cycleOS)
+        let iosVersionText = "\(cycleOS.majorVersion).\(cycleOS.minorVersion).\(cycleOS.patchVersion)"
         log("collect: 解析路径=\(pathMode)")
-        probe_step("collect: resolver=\(useWQDirect ? "wq-direct" : "mha-mcm")")
+        if legacyFallback {
+            log("collect: resolver=legacy-fallback (ios=\(iosVersionText))")
+            probe_step("collect: resolver=legacy-fallback (ios=\(iosVersionText))")
+        } else {
+            probe_step("collect: resolver=\(useWQDirect ? "wq-direct" : "mha-mcm") (ios=\(iosVersionText))")
+        }
         await MainActor.run {
             ProtocolStatusLog.shared.append("解析路径 — \(pathMode)")
         }
@@ -1487,6 +1500,7 @@ enum ProtocolCollectService {
         for config: CollectConfig,
         allConfigs: [CollectConfig],
         useWQDirect: Bool,
+        directFallback: Bool,
         fileManager: FileManager
     ) async -> (path: String?, sources: [(url: URL, name: String)]) {
         func items(in containerPath: String) -> [(url: URL, name: String)] {
@@ -1507,7 +1521,13 @@ enum ProtocolCollectService {
             : resolveContainer(for: config)
         var sources: [(url: URL, name: String)] = path.map { items(in: $0) } ?? []
         // wq-direct 已经是最后一道；MCM 模式下路径缺失或采集项全缺失才回退。
-        guard !useWQDirect, path == nil || sources.isEmpty else {
+        guard !useWQDirect else { return (path, sources) }
+        guard path == nil || sources.isEmpty else { return (path, sources) }
+        // Step143：老通道（iOS < 26）上不试 wq-direct —— 那里拿不到沙盒扩展，
+        // 白跑一次 20 秒 inode 扫描还是一次都授权不了。
+        guard directFallback else {
+            log("collect: mcm fail -> wq-direct retry skipped (ios<26) \(config.bundleID)")
+            probe_step("collect: wq-direct retry skipped \(config.bundleID)")
             return (path, sources)
         }
 
@@ -1584,6 +1604,7 @@ enum ProtocolCollectService {
                 for: config,
                 allConfigs: allConfigs,
                 useWQDirect: useWQDirect,
+                directFallback: cycleOS.majorVersion >= 26,
                 fileManager: fileManager
             )
             guard let containerPath = resolved.path else {

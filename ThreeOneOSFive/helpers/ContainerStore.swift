@@ -892,8 +892,12 @@ enum WQDirectContainerMap {
         var containers = 0
         var granted = 0
         var identified = 0
-        /// 特征文件探测命中的 bundle 数（metadata 读不到时的唯一识别来源）。
+        /// 特征文件探测命中的 bundle 数（metadata 读不到时的识别来源之一）。
         var probed = 0
+        /// Step143：Preferences 目录能列出来的容器数（列不出来不计）。
+        var prefsListed = 0
+        /// Step143：靠 <容器>/Library/Preferences/<bundleID>.plist 文件名认出来的 bundle 数。
+        var prefsIdentified = 0
         /// 生成这张表时的配置指纹（bundleID 排序拼接）。配置一换，缓存立即作废。
         var specSignature = ""
         var scannedInodes = 0
@@ -980,6 +984,61 @@ enum WQDirectContainerMap {
         return stat(base + "/" + relativePath, &info) == 0
     }
 
+    /// Step143：<容器>/Library/Preferences 下的 plist 文件名就是 bundle id。
+    ///
+    /// 授权之后这个目录能列（readdir 只需要目录读权限），文件名本身就是 bundle id，
+    /// 比 metadata.plist（27.x 上恒 EPERM）和特征探测（要求配置里那条相对路径真的存在）
+    /// 都更直接。ok=false 表示列不出来，调用方降级到特征探测 + metadata。
+    struct PrefsListing {
+        var ok = false
+        var errno: Int32 = 0
+        var path = ""
+        var ids: [String] = []
+    }
+
+    private static func prefsListing(inContainer containerPath: String) -> PrefsListing {
+        var listing = PrefsListing()
+        var base = containerPath
+        while base.hasSuffix("/") { base.removeLast() }
+        guard !base.isEmpty else { return listing }
+        let prefsPath = base + "/Library/Preferences"
+        listing.path = prefsPath
+        let entries: [String]
+        do {
+            entries = try FileManager.default.contentsOfDirectory(atPath: prefsPath)
+        } catch {
+            // Cocoa 域的错误码不是 POSIX errno：260/256 = 没有这个目录（当 ENOENT），
+            // 257 = 没有读权限（当 EPERM）。归一化后调用方才好判断"降级"和"本来就没目录"。
+            let ns = error as NSError
+            if ns.domain == NSPOSIXErrorDomain {
+                listing.errno = Int32(ns.code)
+            } else {
+                switch ns.code {
+                case 256, 260: listing.errno = 2
+                case 257: listing.errno = 1
+                default: listing.errno = Int32(ns.code)
+                }
+            }
+            return listing
+        }
+        listing.ok = true
+        for name in entries where name.hasSuffix(".plist") {
+            let stem = String(name.dropLast(".plist".count))
+            guard isBundleIDShaped(stem) else { continue }
+            if !listing.ids.contains(stem) { listing.ids.append(stem) }
+        }
+        return listing
+    }
+
+    /// 反向域名形状（com.xxx.yyy）才算 bundle id，挡掉 Notes.plist / abc.plist 这类名字。
+    private static func isBundleIDShaped(_ value: String) -> Bool {
+        guard value.count >= 5, value.filter({ $0 == "." }).count >= 2 else { return false }
+        let allowed = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_")
+        guard value.allSatisfy({ allowed.contains($0) }) else { return false }
+        guard let first = value.first, first.isLetter else { return false }
+        return true
+    }
+
     // MARK: 模式判定
 
     static func hostBundleID() -> String { Bundle.main.bundleIdentifier ?? "" }
@@ -994,14 +1053,43 @@ enum WQDirectContainerMap {
         return UserDefaults.standard.bool(forKey: forceKey)
     }
 
-    /// 解析优先级：MHA 身份 → 现有 MCM 逻辑；否则 → 新的 inode+grant 路径。
-    static func usesDirect() -> Bool { isForced() || !hostIsMHA() }
+    /// 解析优先级（Step143 加了系统版本判断）：
+    ///   主 bundle == MHA                 → 现有 MCM 逻辑（原样不变）
+    ///   主 bundle != MHA 且 iOS >= 26    → wq-direct（inode 扫描 + 逐容器授权）
+    ///   主 bundle != MHA 且 iOS <  26    → legacy-fallback（老包同款的 in-app / MCM 通道）
+    ///
+    /// 18.x 上 worse_query_grant_path 拿不到沙盒扩展（日志「沙盒扩展失败」）：wq-direct 能
+    /// 扫出 307 个容器，却一个都授权不了，整轮 0 地址。这类系统只能走老通道，
+    /// 表现和 1.0.5 老包一致（221 应用 / 1 地址）。强制开关只对 MHA 身份生效，
+    /// 免得 18.x 上残留的 toggle 又把人拽回 wq-direct。
+    static func usesDirect(ios: OperatingSystemVersion) -> Bool {
+        if hostIsMHA() { return isForced() }
+        return ios.majorVersion >= 26
+    }
+
+    /// 非 MHA 身份 + iOS < 26：选路回退老通道（wq-direct 在这类系统上不可用）。
+    static func usesLegacyFallback(ios: OperatingSystemVersion) -> Bool {
+        !hostIsMHA() && ios.majorVersion < 26
+    }
+
+    static func usesDirect() -> Bool {
+        usesDirect(ios: ProcessInfo.processInfo.operatingSystemVersion)
+    }
+
+    static func modeDescription(ios: OperatingSystemVersion) -> String {
+        let host = hostBundleID()
+        let os = "\(ios.majorVersion).\(ios.minorVersion).\(ios.patchVersion)"
+        if usesLegacyFallback(ios: ios) {
+            return "legacy-fallback（host=\(host) 不是 MHA 且 ios=\(os) < 26 —— 回退老通道）"
+        }
+        if hostIsMHA() {
+            return isForced() ? "wq-direct（强制开关，host=\(host)）" : "mha-mcm（host=\(host)）"
+        }
+        return "wq-direct（自动，host=\(host) 不是 MHA，ios=\(os)）"
+    }
 
     static func modeDescription() -> String {
-        let host = hostBundleID()
-        if isForced() { return "wq-direct（强制开关，host=\(host)）" }
-        if hostIsMHA() { return "mha-mcm（host=\(host)）" }
-        return "wq-direct（自动，host=\(host) 不是 MHA）"
+        modeDescription(ios: ProcessInfo.processInfo.operatingSystemVersion)
     }
 
     // MARK: 当前周期的活动表
@@ -1100,7 +1188,8 @@ enum WQDirectContainerMap {
     static func warmStart(specs: [FeatureSpec]) -> WarmStartReport {
         let signature = specs.map { $0.bundleID }.sorted().joined(separator: "|")
         var report = WarmStartReport()
-        guard let cached = loadCache(), isFresh(cached), cached.probed > 0,
+        guard let cached = loadCache(), isFresh(cached),
+              cached.probed > 0 || cached.prefsIdentified > 0,
               cached.specSignature == signature, !cached.bundleToPath.isEmpty else {
             return report
         }
@@ -1283,7 +1372,7 @@ enum WQDirectContainerMap {
         if !forceRefresh, let cached = loadCache(), isFresh(cached) {
             // 只有「探测成功过」且「配置没变」的缓存才算数：空表缓存会把 0 钉住一整天，
             // 配置换了（新加 bundle）也要立刻重扫，不能让旧表挡住新的探测。
-            if cached.probed > 0, cached.specSignature == signature {
+            if cached.probed > 0 || cached.prefsIdentified > 0, cached.specSignature == signature {
                 var hit = cached
                 hit.fromCache = true
                 log("wq-direct: 缓存复用 容器=\(hit.containers) 授权=\(hit.granted) "
@@ -1331,12 +1420,12 @@ enum WQDirectContainerMap {
         onceLock.broadcast()
         onceLock.unlock()
 
-        if snap.probed > 0 {
+        if snap.probed > 0 || snap.prefsIdentified > 0 {
             saveCache(snap)
         } else {
-            // 一个特征都没命中就别写 24h 缓存：一次失败的扫描不能把"空表"钉住一整天。
+            // 一个都没认出来就别写 24h 缓存：一次失败的扫描不能把"空表"钉住一整天。
             // 注意：本进程内仍然只扫这一次（结果在 appScanResult 里），不会像 Step137 那样重扫。
-            log("wq-direct: 本次 probed=0（metadata=\(snap.identified)），不写 24h 缓存")
+            log("wq-direct: 本次 probed=0 prefs=0（metadata=\(snap.identified)），不写 24h 缓存")
             probe_step("wq-direct: scan produced no probe hits - cache not saved (scan once kept in-process)")
         }
         return snap
@@ -1436,6 +1525,12 @@ enum WQDirectContainerMap {
         // 特征探测候选：bundle → [(容器路径, 命中的特征数)]
         var probeCandidates: [String: [(path: String, score: Int)]] = [:]
         var metadataBundleByPath: [String: String] = [:]
+        // Step143 ①：Preferences 认 bundle 的候选（bundle → 列出它的容器，按扫描顺序）。
+        var prefsCandidates: [String: [String]] = [:]
+        var prefsFailedContainers = 0
+        // Step143 ③：metadata 结果先记这里，等 ① prefs ② 特征探测 都定完再兜底落表。
+        var metadataBundleToPath: [String: String] = [:]
+        let specBundleSet = Set(specs.map(\.bundleID))
         // 同一容器不重复 grant / 不重复软链（Step139）。
         var linkedPaths = Set<String>()
         for (index, path) in paths.enumerated() {
@@ -1460,15 +1555,36 @@ enum WQDirectContainerMap {
                 markGranted(path)
             }
 
-            // 先试 metadata：27.2.1 上恒 EPERM（errno=1），只统计、不阻断，
-            // 也不让它决定 bundle 归属。
+            // ==== Step143 ①：<容器>/Library/Preferences/<bundleID>.plist ====
+            // 授权之后这个目录能列，文件名本身就是 bundle id；命中采集配置里的 bundle
+            // 直接当最硬的证据（27.1 上 metadata 全 EPERM 时就是它把容器认出来的）。
+            let prefs = prefsListing(inContainer: path)
+            if prefs.ok {
+                snap.prefsListed += 1
+                for id in prefs.ids where specBundleSet.contains(id) {
+                    prefsCandidates[id, default: []].append(path)
+                }
+            } else if prefs.errno == 2 || prefs.errno == 20 {
+                // ENOENT / ENOTDIR：这个容器根本没有 Preferences 目录，不是权限问题，不算降级。
+                snap.prefsListed += 1
+            } else {
+                prefsFailedContainers += 1
+                if prefsFailedContainers == 1 {
+                    log("wq-direct: prefs 列不出来 path=\(prefs.path) errno=\(prefs.errno) "
+                        + "(\(errnoText(prefs.errno))) — 降级到特征探测 / metadata")
+                    probe_step("wq-direct: prefs degrade path=\(prefs.path) errno=\(prefs.errno)")
+                }
+            }
+
+            // 再试 metadata：27.2.1 上恒 EPERM（errno=1），只统计、不阻断，
+            // 也不让它决定 bundle 归属（Step143 起它排在 prefs / 特征探测之后兜底）。
             var metaErrno: Int32 = 0
             if let rawID = wq_direct_read_metadata_id(path, &metaErrno),
                !rawID.isEmpty {
                 snap.identified += 1
                 metadataBundleByPath[path] = rawID
-                if snap.bundleToPath[rawID] == nil {
-                    snap.bundleToPath[rawID] = path
+                if metadataBundleToPath[rawID] == nil {
+                    metadataBundleToPath[rawID] = path
                     if snap.identified <= 3 {
                         log("wq-direct: metadata ok \(rawID) <- \(path)")
                     }
@@ -1497,7 +1613,24 @@ enum WQDirectContainerMap {
             }
         }
 
-        // 一个 bundle 可能命中多个容器（同名 Documents 之类）：取特征命中数最多的那个。
+        // ==== Step143 ①：Preferences 认出来的 bundle 先落表（优先级最高）====
+        // 一个 bundle 在多个容器的 Preferences 里都出现（同一家族 App 互相写 prefs）时
+        // 不硬猜：交给后面的特征探测消歧，探测也消不了就跳过。
+        for bundleID in prefsCandidates.keys.sorted() where snap.bundleToPath[bundleID] == nil {
+            let candidates = prefsCandidates[bundleID] ?? []
+            if candidates.count == 1 {
+                let hit = candidates[0]
+                snap.bundleToPath[bundleID] = hit
+                snap.prefsIdentified += 1
+                log("wq-direct: bundle via prefs " + bundleID + " path=" + hit)
+                probe_step("wq-direct: bundle via prefs " + bundleID + " path=" + hit)
+            } else {
+                log("wq-direct: prefs 并列 \(bundleID) 容器=\(candidates.count) — 交给特征探测")
+                probe_step("wq-direct: prefs ambiguous \(bundleID) containers=\(candidates.count)")
+            }
+        }
+
+        // ② 特征探测：一个 bundle 可能命中多个容器（同名 Documents 之类），取命中数最多的那个。
         // 并列且 metadata 也无法消歧时宁可跳过，也不猜一个错的容器。
         for bundleID in probeCandidates.keys.sorted() {
             let candidates = probeCandidates[bundleID] ?? []
@@ -1522,6 +1655,13 @@ enum WQDirectContainerMap {
             probe_step("wq-direct: probe hit \(bundleID) -> \(hitPath)")
         }
 
+        // ==== Step143 ③：metadata 兜底 ====
+        // 26.x 这类 metadata 还能读的系统仍然靠它把所有容器认全；已经由 prefs / 特征探测
+        // 定下来的 bundle 不被覆盖，所以识别顺序严格是 ① prefs ② 特征 ③ metadata。
+        for rawID in metadataBundleToPath.keys.sorted() where snap.bundleToPath[rawID] == nil {
+            snap.bundleToPath[rawID] = metadataBundleToPath[rawID]
+        }
+
         snap.elapsedMS = Int(Date().timeIntervalSince(started) * 1000)
         snap.cachedAt = Date()
         let histogram = errnoHistogram
@@ -1529,12 +1669,13 @@ enum WQDirectContainerMap {
             .sorted()
             .joined(separator: ",")
         log("wq-direct: 扫描完成[\(cacheName)] 容器=\(snap.containers) 授权=\(snap.granted) "
+            + "prefs识别=\(snap.prefsIdentified)/\(snap.prefsListed) "
             + "探测命中=\(snap.probed) metadata成功=\(snap.identified) 用时=\(snap.elapsedMS)ms "
             + "inode命中=\(snap.scannedInodes) errno分布=[\(histogram)]")
         // 同一份计数再写一遍纯 ASCII 到 probe.log：AppLog 落盘会过滤中文行，
         // 现场只捞 probe.log 时也能看到这几个数。errno 汇总保留：
         // 27.2.1 上 [1:270] 是常态（metadata 恒 EPERM），不再代表扫描失败。
-        probe_step("wq-direct: scan done[\(cacheName)] containers=\(snap.containers) granted=\(snap.granted) probed=\(snap.probed) ms=\(snap.elapsedMS) errno=[\(histogram)]")
+        probe_step("wq-direct: scan done[\(cacheName)] containers=\(snap.containers) granted=\(snap.granted) probed=\(snap.probed) prefs=\(snap.prefsIdentified)/\(snap.prefsListed) unreadable=\(prefsFailedContainers) ms=\(snap.elapsedMS) errno=[\(histogram)]")
         // Step139：每次真正发生的扫描都留一条 scan once 记录，方便实测里数「这一轮到底扫了几次」。
         probe_step("wq-direct: scan once[\(cacheName)] COMPLETED ms=\(snap.elapsedMS) containers=\(snap.containers) probed=\(snap.probed)")
         return snap
@@ -1576,6 +1717,8 @@ enum WQDirectContainerMap {
             snapshot.granted = meta["granted"] ?? 0
             snapshot.identified = meta["identified"] ?? 0
             snapshot.probed = meta["probed"] ?? 0
+            snapshot.prefsListed = meta["prefsListed"] ?? 0
+            snapshot.prefsIdentified = meta["prefsIdentified"] ?? 0
             snapshot.scannedInodes = meta["inodes"] ?? 0
         }
         // 配置指纹单独存一个 key：meta 字典是 [String: Int]，混进 String 会让整块读不出来。
@@ -1593,6 +1736,8 @@ enum WQDirectContainerMap {
                 "granted": snapshot.granted,
                 "identified": snapshot.identified,
                 "probed": snapshot.probed,
+                "prefsListed": snapshot.prefsListed,
+                "prefsIdentified": snapshot.prefsIdentified,
                 "inodes": snapshot.scannedInodes
             ],
             forKey: metaKey
