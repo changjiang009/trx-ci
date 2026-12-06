@@ -996,7 +996,12 @@ enum WQDirectContainerMap {
         stateLock.lock()
         let active = activeSnapshot
         stateLock.unlock()
-        if let path = active?.bundleToPath[identifier] { return path }
+        if let path = active?.bundleToPath[identifier] {
+            // 这张活动表是缓存命中的（上一次进程扫的），grant 句柄已经不在，
+            // 路径第一次被用到时补一次授权。
+            if active?.fromCache == true { ensureCachedGrant(path) }
+            return path
+        }
         if let cached = loadCache(), cached.probed > 0, isFresh(cached),
            let path = cached.bundleToPath[identifier] {
             // 缓存里的路径是上一个进程扫出来的，grant 句柄随进程消失：
