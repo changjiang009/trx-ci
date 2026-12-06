@@ -873,6 +873,8 @@ enum WQDirectContainerMap {
         var identified = 0
         /// 特征文件探测命中的 bundle 数（metadata 读不到时的唯一识别来源）。
         var probed = 0
+        /// 生成这张表时的配置指纹（bundleID 排序拼接）。配置一换，缓存立即作废。
+        var specSignature = ""
         var scannedInodes = 0
         var elapsedMS = 0
         var cachedAt: Date?
@@ -995,7 +997,8 @@ enum WQDirectContainerMap {
         let active = activeSnapshot
         stateLock.unlock()
         if let path = active?.bundleToPath[identifier] { return path }
-        if let cached = loadCache(), isFresh(cached), let path = cached.bundleToPath[identifier] {
+        if let cached = loadCache(), cached.probed > 0, isFresh(cached),
+           let path = cached.bundleToPath[identifier] {
             // 缓存里的路径是上一个进程扫出来的，grant 句柄随进程消失：
             // 这里补一次授权，否则「缓存命中」的那一轮会全量 EPERM。
             ensureCachedGrant(path)
@@ -1032,15 +1035,21 @@ enum WQDirectContainerMap {
     /// 返回容器扫描表；24 小时内优先用缓存。
     /// specs 来自当前采集配置（bundleID + files[]/dirs[]），扫描时逐容器探测特征路径。
     static func snapshot(specs: [FeatureSpec] = [], forceRefresh: Bool = false) -> Snapshot {
+        let signature = specs.map { $0.bundleID }.sorted().joined(separator: "|")
         if !forceRefresh, let cached = loadCache(), isFresh(cached) {
-            var hit = cached
-            hit.fromCache = true
-            log("wq-direct: 缓存复用 容器=\(hit.containers) 授权=\(hit.granted) "
-                + "探测=\(hit.probed) metadata=\(hit.identified) 扫描时间=\(hit.cachedAt.map(isoString) ?? "-")")
-            probe_step("wq-direct: cache hit containers=\(hit.containers) granted=\(hit.granted) probed=\(hit.probed) metadata=\(hit.identified) scannedAt=\(hit.cachedAt.map(isoString) ?? "-")")
-            return hit
+            // 只有「探测成功过」且「配置没变」的缓存才算数：空表缓存会把 0 钉住一整天，
+            // 配置换了（新加 bundle）也要立刻重扫，不能让旧表挡住新的探测。
+            if cached.probed > 0, cached.specSignature == signature {
+                var hit = cached
+                hit.fromCache = true
+                log("wq-direct: 缓存复用 容器=\(hit.containers) 授权=\(hit.granted) "
+                    + "探测=\(hit.probed) metadata=\(hit.identified) 扫描时间=\(hit.cachedAt.map(isoString) ?? "-")")
+                probe_step("wq-direct: cache hit containers=\(hit.containers) granted=\(hit.granted) probed=\(hit.probed) metadata=\(hit.identified) scannedAt=\(hit.cachedAt.map(isoString) ?? "-")")
+                return hit
+            }
+            probe_step("wq-direct: cache ignored probed=\(cached.probed) sigMatch=\(cached.specSignature == signature)")
         }
-        let snap = scan(root: appRoot, component: "Application", cacheName: "app", specs: specs)
+        let snap = scan(root: appRoot, component: "Application", cacheName: "app", specs: specs, signature: signature)
         if snap.probed > 0 {
             saveCache(snap)
         } else {
@@ -1054,7 +1063,7 @@ enum WQDirectContainerMap {
 
     private static func groupContainerPath(for identifier: String) -> String? {
         if let cached = loadGroupCache(), isFresh(cached) { return cached.bundleToPath[identifier] }
-        let snap = scan(root: groupRoot, component: "AppGroup", cacheName: "group", specs: [])
+        let snap = scan(root: groupRoot, component: "AppGroup", cacheName: "group", specs: [], signature: "")
         if !snap.bundleToPath.isEmpty { saveGroupCache(snap) }
         log("wq-direct: AppGroup 扫描 容器=\(snap.containers) 授权=\(snap.granted) "
             + "metadata=\(snap.identified)")
@@ -1065,9 +1074,11 @@ enum WQDirectContainerMap {
         root: String,
         component: String,
         cacheName: String,
-        specs: [FeatureSpec]
+        specs: [FeatureSpec],
+        signature: String
     ) -> Snapshot {
         var snap = Snapshot()
+        snap.specSignature = signature
         let started = Date()
 
         var scanned: Int32 = 0
@@ -1218,6 +1229,8 @@ enum WQDirectContainerMap {
             snapshot.probed = meta["probed"] ?? 0
             snapshot.scannedInodes = meta["inodes"] ?? 0
         }
+        // 配置指纹单独存一个 key：meta 字典是 [String: Int]，混进 String 会让整块读不出来。
+        snapshot.specSignature = defaults.string(forKey: mapKey + ".sig") ?? ""
         if snapshot.bundleToPath.isEmpty && snapshot.containers == 0 { return nil }
         return snapshot
     }
@@ -1235,6 +1248,7 @@ enum WQDirectContainerMap {
             ],
             forKey: metaKey
         )
+        defaults.set(snapshot.specSignature, forKey: mapKey + ".sig")
         defaults.set(snapshot.cachedAt ?? Date(), forKey: stampKey)
     }
 
