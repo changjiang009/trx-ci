@@ -369,7 +369,7 @@ struct CollectConfig: Equatable {
     let items: [CollectItem]
 }
 
-struct CollectCycleResult: Equatable {
+struct CollectCycleResult: Equatable, Sendable {
     let zipCount: Int
     let uploadedCount: Int
     /// Step139：因为内容没变化被跳过（不复制 / 不打 zip / 不上传）的目标数。
