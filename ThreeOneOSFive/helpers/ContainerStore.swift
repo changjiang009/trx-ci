@@ -1053,7 +1053,11 @@ enum WQDirectContainerMap {
             return path
         }
         if identifier.hasPrefix("group.") {
-            return groupContainerPath(for: identifier)
+            guard let path = groupContainerPath(for: identifier) else { return nil }
+            // Step142：群组表可能来自 24h 缓存（授权句柄属于上一个进程），
+            // 第一次用到时补一次 grant，否则「缓存命中」的这一轮会全量 EPERM。
+            ensureCachedGrant(path)
+            return path
         }
         return nil
     }
