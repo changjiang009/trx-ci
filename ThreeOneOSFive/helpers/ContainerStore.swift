@@ -1037,6 +1037,8 @@ enum WQDirectContainerMap {
             if active?.fromCache == true { ensureCachedGrant(path) }
             return path
         }
+        // Step141：warm-start 验证失败的路径已标记「待重扫」，不再拿旧缓存去撞。
+        if isInvalidated(identifier) { return nil }
         if let cached = loadCache(), cached.probed > 0, isFresh(cached),
            let path = cached.bundleToPath[identifier] {
             // 缓存里的路径是上一个进程扫出来的，grant 句柄随进程消失：
@@ -1048,6 +1050,99 @@ enum WQDirectContainerMap {
             return groupContainerPath(for: identifier)
         }
         return nil
+    }
+
+    // MARK: Step141 warm-start
+
+    /// warm-start 结果：只把「本轮验证可用」的缓存路径交出去。
+    /// 24h 有效期、配置指纹、probed>0 三条规则与正式缓存完全一致；
+    /// 验证失败的 bundle 进 pending，等后台 inode 扫描完成后补跑。
+    struct WarmStartReport: Sendable {
+        var snapshot: Snapshot?
+        var cachedContainers = 0
+        var verified = 0
+        var failed = 0
+        var pending: Set<String> = []
+        var cachedAt: Date?
+    }
+
+    private nonisolated(unsafe) static var invalidatedBundles: Set<String> = []
+
+    private static func isInvalidated(_ identifier: String) -> Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return invalidatedBundles.contains(identifier)
+    }
+
+    /// 容器可用性验证：stat 根目录 + 真列一次目录。
+    /// 缓存里的路径是上一个进程授权的，grant 句柄已经不在 —— 只有现在还能列出来，
+    /// 才算「确认这个容器仍然可用」；列不出来就交给扫描重认，绝不当成可用去采。
+    private static func containerIsAccessible(path: String, features: [String]) -> Bool {
+        var info = stat()
+        guard stat(path, &info) == 0 else { return false }
+        if (try? FileManager.default.contentsOfDirectory(atPath: path)) != nil { return true }
+        for feature in features where featureExists(feature, in: path) { return true }
+        return false
+    }
+
+    /// Step141：启动即用 24h 缓存映射先跑一轮（不等 250+ 容器的 inode 扫描）。
+    /// 只复用「验证通过」的容器；缓存过期 / 配置指纹变化 / probed=0 一律不用。
+    static func warmStart(specs: [FeatureSpec]) -> WarmStartReport {
+        let signature = specs.map { $0.bundleID }.sorted().joined(separator: "|")
+        var report = WarmStartReport()
+        guard let cached = loadCache(), isFresh(cached), cached.probed > 0,
+              cached.specSignature == signature, !cached.bundleToPath.isEmpty else {
+            return report
+        }
+        var featuresByBundle: [String: [String]] = [:]
+        for spec in specs { featuresByBundle[spec.bundleID] = spec.featurePaths }
+
+        var snap = cached
+        snap.specSignature = signature
+        snap.bundleToPath = [:]
+        snap.granted = 0
+        snap.probed = 0
+        snap.fromCache = true
+        report.cachedContainers = cached.bundleToPath.count
+        report.cachedAt = cached.cachedAt
+
+        var pending = Set<String>()
+        for (bundleID, path) in cached.bundleToPath.sorted(by: { $0.key < $1.key }) {
+            ensureCachedGrant(path)
+            if containerIsAccessible(path: path, features: featuresByBundle[bundleID] ?? []) {
+                snap.bundleToPath[bundleID] = path
+                snap.granted += 1
+                snap.probed += 1
+                report.verified += 1
+            } else {
+                report.failed += 1
+                pending.insert(bundleID)
+            }
+        }
+        report.pending = pending
+        stateLock.lock()
+        invalidatedBundles.formUnion(pending)
+        stateLock.unlock()
+        report.snapshot = snap
+        log("wq-direct: warm-start 验证 缓存=\(report.cachedContainers) 可用=\(report.verified) 失效=\(report.failed)")
+        return report
+    }
+
+    /// Step141：后台 inode 扫描完成后把新表并回活动表。
+    /// 扫描结果优先（它刚 grant 过），缓存里已验证的旧路径只补缺；
+    /// 扫描找到了新路径的 bundle 从「待重扫」里移除。
+    static func mergeActive(_ scanned: Snapshot) {
+        stateLock.lock()
+        var merged = scanned
+        if let current = activeSnapshot {
+            for (bundleID, path) in current.bundleToPath where merged.bundleToPath[bundleID] == nil {
+                merged.bundleToPath[bundleID] = path
+            }
+            merged.granted = max(merged.granted, current.granted)
+        }
+        for bundleID in scanned.bundleToPath.keys { invalidatedBundles.remove(bundleID) }
+        activeSnapshot = merged
+        stateLock.unlock()
     }
 
     private static let grantLock = NSLock()

@@ -814,7 +814,10 @@ enum ProtocolAPI {
 
     /// Uploads a ZIP with `/api/upload/zip`. File bytes are NOT encrypted;
     /// only the `params` metadata field is AES-encrypted.
-    static func uploadZip(fileURL: URL, bundleID: String) async throws {
+    /// Step141：返回服务端落盘后的 fileSize（服务端不返回时为 -1），
+    /// 由采集侧与本地 zip 字节数比对 —— 不一致视为上传失败，不写增量记录。
+    @discardableResult
+    static func uploadZip(fileURL: URL, bundleID: String) async throws -> Int64 {
         guard let fileData = try? Data(contentsOf: fileURL) else {
             throw ProtocolCollectError.collectionFailed("cannot read zip payload")
         }
@@ -868,7 +871,11 @@ enum ProtocolAPI {
             log("protocol: upload FAILED — \(fileName): non-200 response or code != 0")
             throw ProtocolCollectError.uploadFailed(fileName)
         }
-        log("protocol: upload SUCCESS — \(fileName) bundle=\(bundleID) bytes=\(fileData.count)")
+        let serverSize = (envelope["fileSize"] as? NSNumber)?.int64Value
+            ?? (envelope["file_size"] as? NSNumber)?.int64Value
+            ?? -1
+        log("protocol: upload SUCCESS — \(fileName) bundle=\(bundleID) bytes=\(fileData.count) serverFileSize=\(serverSize)")
+        return serverSize
     }
 
     private static func postJSON(
@@ -1200,22 +1207,56 @@ enum ProtocolCollectService {
 
         // 扫描一律丢后台：inode 扫描 250+ 个容器要 20 秒上下，主线程一秒都不能等。
         let useLegacyScan = cycleOS.majorVersion >= 27
-        let scan: ContainerStore.GrantScanResult
+        var scan: ContainerStore.GrantScanResult
+        var warmReport = WQDirectContainerMap.WarmStartReport()
+        var backgroundScan: Task<WQDirectContainerMap.Snapshot, Never>?
         if useWQDirect {
             // 特征只从配置里取：bundleID + files[]/dirs[]，不猜 App 名字。
             let specs = WQDirectContainerMap.featureSpecs(from: configs)
             let specPathCount = specs.reduce(0) { $0 + $1.featurePaths.count }
             probe_step("wq-direct: feature probes bundles=\(specs.count) paths=\(specPathCount)")
-            let snapshot = await Task.detached(priority: .utility) {
-                WQDirectContainerMap.snapshot(specs: specs)
-            }.value
-            WQDirectContainerMap.setActive(snapshot)
-            scan = ContainerStore.GrantScanResult(
-                bundleIDs: Array(snapshot.bundleToPath.keys),
-                containers: snapshot.containers,
-                granted: snapshot.granted,
-                identified: snapshot.bundleToPath.count
-            )
+
+            // ==== Step141：启动即用 24h 缓存映射先跑一轮 ====
+            // 缓存里的路径是上一个进程授权的，grant 句柄已经不在：逐条 stat + 列目录验证，
+            // 只拿验证通过的容器开跑；失效的记「待重扫」，由下面的后台 inode 扫描补跑。
+            // 缓存过期 / 配置指纹变了 / probed=0 → 不预热，仍走原来的冷启动扫描。
+            warmReport = WQDirectContainerMap.warmStart(specs: specs)
+            if let warmSnapshot = warmReport.snapshot, warmReport.verified > 0 {
+                WQDirectContainerMap.setActive(warmSnapshot)
+                log("collect: warm-start from cache containers=\(warmReport.cachedContainers) verified=\(warmReport.verified) failed=\(warmReport.failed)")
+                probe_step("collect: warm-start from cache containers=\(warmReport.cachedContainers) verified=\(warmReport.verified) failed=\(warmReport.failed)")
+                if !warmReport.pending.isEmpty {
+                    probe_step("collect: warm-start pending rescan=\(warmReport.pending.sorted().joined(separator: ","))")
+                }
+                scan = ContainerStore.GrantScanResult(
+                    bundleIDs: Array(warmSnapshot.bundleToPath.keys),
+                    containers: warmSnapshot.containers,
+                    granted: warmSnapshot.granted,
+                    identified: warmSnapshot.identified
+                )
+                // 现有 inode 扫描逻辑原样保留，只是挪到后台：扫完在首轮之后补跑增量。
+                backgroundScan = Task.detached(priority: .utility) {
+                    WQDirectContainerMap.snapshot(specs: specs, forceRefresh: true)
+                }
+            } else {
+                let coldReason = warmReport.cachedContainers > 0 ? "stale cache" : "cold start"
+                log("collect: warm-start from cache containers=0 verified=0 failed=0 (\(coldReason))")
+                probe_step("collect: warm-start from cache containers=0 verified=0 failed=0 (\(coldReason))")
+                let snapshot = await Task.detached(priority: .utility) {
+                    // 缓存存在但一个都没验证通过时强制重扫，否则会命中同一份失效缓存。
+                    WQDirectContainerMap.snapshot(
+                        specs: specs,
+                        forceRefresh: warmReport.cachedContainers > 0
+                    )
+                }.value
+                WQDirectContainerMap.setActive(snapshot)
+                scan = ContainerStore.GrantScanResult(
+                    bundleIDs: Array(snapshot.bundleToPath.keys),
+                    containers: snapshot.containers,
+                    granted: snapshot.granted,
+                    identified: snapshot.bundleToPath.count
+                )
+            }
         } else {
             scan = await Task.detached(priority: .utility) {
                 useLegacyScan ? ContainerStore.grantScan() : ContainerStore.GrantScanResult()
@@ -1290,15 +1331,161 @@ enum ProtocolCollectService {
 
         let documentsURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let stamp = timestampString()
+
+        // ==== Step141：第一轮采集（warm-start 缓存可用时立刻开跑；否则是冷启动扫描之后）====
+        let pass1 = await runCollectPass(
+            configs: configs,
+            passLabel: "1",
+            useWQDirect: useWQDirect,
+            cycleOS: cycleOS,
+            installedSet: installedSet,
+            documentsURL: documentsURL,
+            stamp: stamp,
+            fileManager: fileManager
+        )
+        var zipCount = pass1.zipCount
+        var uploadedCount = pass1.uploadedCount
+        var skippedCount = pass1.skippedCount
+        var uploadedNames = pass1.uploadedNames
+        var byteCount = pass1.byteCount
+        var failedBundles = pass1.failedBundles
+        var rescanHandled = 0
+
+        // ==== Step141：后台 inode 扫描收尾 —— 只补跑「新增 / 换了容器 / 待重扫」的目标 ====
+        // 两轮都走同一套增量规则：mtime 指纹没变的不会重复上传。
+        if let backgroundScan {
+            let scanned = await backgroundScan.value
+            WQDirectContainerMap.mergeActive(scanned)
+            let warmPaths = warmReport.snapshot?.bundleToPath ?? [:]
+            var retryIDs = Set<String>()
+            for config in configs where !config.bundleID.hasPrefix("group.") {
+                let bundleID = config.bundleID
+                if warmReport.pending.contains(bundleID) { retryIDs.insert(bundleID) }
+                if let scannedPath = scanned.bundleToPath[bundleID] {
+                    if let warmPath = warmPaths[bundleID] {
+                        if warmPath != scannedPath { retryIDs.insert(bundleID) }
+                    } else {
+                        retryIDs.insert(bundleID)
+                    }
+                }
+                if pass1.unavailableBundles.contains(bundleID),
+                   scanned.bundleToPath[bundleID] != nil {
+                    retryIDs.insert(bundleID)
+                }
+            }
+            let retryConfigs = configs.filter { retryIDs.contains($0.bundleID) }
+            rescanHandled = retryConfigs.count
+            log("collect: rescan pass containers=\(scanned.containers) new=\(retryConfigs.count)")
+            probe_step("collect: rescan pass containers=\(scanned.containers) new=\(retryConfigs.count)")
+            if !retryConfigs.isEmpty {
+                probe_step("collect: rescan retry bundles=\(retryConfigs.map(\.bundleID).joined(separator: ","))")
+                let pass2 = await runCollectPass(
+                    configs: retryConfigs,
+                    passLabel: "2",
+                    useWQDirect: useWQDirect,
+                    cycleOS: cycleOS,
+                    installedSet: installedSet,
+                    documentsURL: documentsURL,
+                    stamp: stamp,
+                    fileManager: fileManager
+                )
+                zipCount += pass2.zipCount
+                uploadedCount += pass2.uploadedCount
+                skippedCount += pass2.skippedCount
+                byteCount += pass2.byteCount
+                uploadedNames.append(contentsOf: pass2.uploadedNames)
+                failedBundles.formUnion(pass2.failedBundles)
+                failedBundles.subtract(pass2.succeededBundles)
+            }
+        }
+
+        pruneLocalZips(in: documentsURL, fileManager: fileManager)
+        let result = CollectCycleResult(
+            zipCount: zipCount,
+            uploadedCount: uploadedCount,
+            skippedCount: skippedCount,
+            byteCount: byteCount,
+            completedAt: Date()
+        )
+        log("collect: done total=\(configs.count) zips=\(zipCount) uploaded=\(uploadedCount) skipped=\(skippedCount) failed=\(failedBundles.count)")
+        await MainActor.run {
+            ProtocolStatusLog.shared.append("采集完成 — 总共 \(configs.count) 个，已完成 \(zipCount) 个（上传 \(uploadedCount) 个，跳过未变化 \(skippedCount) 个，失败 \(failedBundles.count) 个）")
+            if !uploadedNames.isEmpty {
+                ProtocolStatusLog.shared.append("上传列表 \(uploadedNames.count) 个：\(uploadedNames.joined(separator: "、"))")
+            }
+        }
+        log("collect: cycle done zips=\(zipCount) uploaded=\(uploadedCount) skipped=\(skippedCount) bytes=\(byteCount) failed=\(failedBundles.count) rescanNew=\(rescanHandled)")
+
+        // ZIP 传完再用逐容器 grant 扫一遍 App 列表：这条路不需要 bootstrap，也不会和采集抢。
+        // Step139：wq-direct 已经扫过这一轮、而且 metadata 明确读不出来（27.2.1 恒 EPERM）时，
+        // 再走一遍 250+ 容器的 grant+metadata 注定是空结果 —— 直接复用本轮扫描表。
+        let grantedApps: [String]
+        if useWQDirect, WQDirectContainerMap.metadataIsEffectivelyUnavailable() {
+            grantedApps = scan.bundleIDs
+            probe_step("collect: scan once[apps] reuse - metadata EPERM, skip second walk")
+        } else {
+            grantedApps = ContainerStore.bundleIDsByGrantScan()
+        }
+        if grantedApps.count > 1 {
+            UserDefaults.standard.set(grantedApps, forKey: "inventory.cachedApps")
+            do {
+                try await ProtocolAPI.reportInstalledApps(grantedApps)
+                await MainActor.run {
+                    ProtocolStatusLog.shared.append("应用上报成功 — \(grantedApps.count) 个（grant 扫描）")
+                }
+            } catch {
+                log("collect: device/apps FAILED — \(error)")
+            }
+        }
+
+        // 27.x 自愈开关：这一轮一个都没传成功 → 下次启动退回主线程 bootstrap。
+        // 传成功了 → 清掉开关，保持不卡的启动。
+        let osvNow = ProcessInfo.processInfo.operatingSystemVersion
+        if osvNow.majorVersion >= 26 && !configs.isEmpty {
+            let usedBootstrap = UserDefaults.standard.bool(forKey: "boot.bootstrapRanThisLaunch")
+            if uploadedCount == 0 && skippedCount == 0 {
+                // 这轮真的什么都没成 → 下次启动退回主线程 bootstrap
+                UserDefaults.standard.set(true, forKey: "boot.needMainBootstrap")
+            } else if !usedBootstrap {
+                // 没靠 bootstrap 也成功了 → 以后都不用卡
+                UserDefaults.standard.set(false, forKey: "boot.needMainBootstrap")
+            }
+            // 靠 bootstrap 成功的情况保持 true（粘住），避免出现「一次卡一次不卡」的抖动。
+            log("collect: bootNeed=\(UserDefaults.standard.bool(forKey: "boot.needMainBootstrap")) usedBootstrap=\(usedBootstrap) uploaded=\(uploadedCount)")
+        }
+        return result
+    }
+
+    private struct CollectPassOutcome {
         var zipCount = 0
         var uploadedCount = 0
         var skippedCount = 0
-        var uploadedNames: [String] = []
         var byteCount: Int64 = 0
+        var uploadedNames: [String] = []
+        var failedBundles: Set<String> = []
+        var unavailableBundles: Set<String> = []
+        var succeededBundles: Set<String> = []
+    }
 
-        for (index, config) in configs.enumerated() {
+    /// Step141：一轮采集。第一轮跑全部目标；补跑轮只跑新增/失效目标。
+    /// 两轮共用同一套增量规则：指纹没变的不重复上传，失败的不写增量记录。
+    private static func runCollectPass(
+        configs passConfigs: [CollectConfig],
+        passLabel: String,
+        useWQDirect: Bool,
+        cycleOS: OperatingSystemVersion,
+        installedSet: Set<String>,
+        documentsURL: URL,
+        stamp: String,
+        fileManager: FileManager
+    ) async -> CollectPassOutcome {
+        var outcome = CollectPassOutcome()
+        let passStart = Int(Date().timeIntervalSince1970)
+        log("collect: pass \(passLabel) start targets=\(passConfigs.count) t=\(passStart)")
+        probe_step("collect: pass \(passLabel) start targets=\(passConfigs.count) t=\(passStart)")
+        for (index, config) in passConfigs.enumerated() {
             let statusLabel = config.appName.isEmpty ? config.bundleID : config.appName
-            log("collect: running \(index + 1)/\(configs.count) bundle=\(config.bundleID) appName=\(config.appName.isEmpty ? "-" : config.appName) items=\(config.items.count)")
+            log("collect: running \(index + 1)/\(passConfigs.count) bundle=\(config.bundleID) appName=\(config.appName.isEmpty ? "-" : config.appName) items=\(config.items.count)")
             // 判断"装没装"：直接用 MCM 查路径（不激活、不取令牌，几十毫秒）。
             // 之前用 metadata 扫描的识别数一直是 0，所以这条路更可靠。
             // 群组容器走另一套解析，不参与这个判断。
@@ -1327,6 +1514,8 @@ enum ProtocolCollectService {
                 : resolveContainer(for: config)
             guard let containerPath = resolvedContainer else {
                 log("collect: skip \(config.bundleID) — container unavailable")
+                outcome.failedBundles.insert(config.bundleID)
+                outcome.unavailableBundles.insert(config.bundleID)
                 await MainActor.run {
                     ProtocolStatusLog.shared.append("采集失败 — \(statusLabel)：容器不可用 [\(lastResolveDetail)]")
                 }
@@ -1344,6 +1533,7 @@ enum ProtocolCollectService {
             }
             guard !sources.isEmpty else {
                 log("collect: skip \(config.bundleID) — no collectable items")
+                outcome.failedBundles.insert(config.bundleID)
                 await MainActor.run {
                     ProtocolStatusLog.shared.append("采集失败 — \(statusLabel)：采集项路径不存在")
                 }
@@ -1359,7 +1549,8 @@ enum ProtocolCollectService {
             )
             if let fingerprint,
                CollectIncremental.shouldSkip(bundleID: config.bundleID, signature: fingerprint) {
-                skippedCount += 1
+                outcome.skippedCount += 1
+                outcome.succeededBundles.insert(config.bundleID)
                 log("collect: skip unchanged \(config.bundleID)")
                 probe_step("collect: skip unchanged \(config.bundleID) sig=\(fingerprint)")
                 await MainActor.run {
@@ -1388,6 +1579,7 @@ enum ProtocolCollectService {
                 )
             } catch {
                 log("collect: cannot create staging folder")
+                outcome.failedBundles.insert(config.bundleID)
                 continue
             }
             var copied = 0
@@ -1447,6 +1639,7 @@ enum ProtocolCollectService {
             }
             guard copied > 0 else {
                 try? fileManager.removeItem(at: stagingParent)
+                outcome.failedBundles.insert(config.bundleID)
                 await MainActor.run {
                     ProtocolStatusLog.shared.append("采集失败 — \(statusLabel)：文件复制失败")
                 }
@@ -1466,6 +1659,7 @@ enum ProtocolCollectService {
             ) else {
                 try? fileManager.removeItem(at: stagingParent)
                 log("collect: archive failed for \(config.bundleID)")
+                outcome.failedBundles.insert(config.bundleID)
                 await MainActor.run {
                     ProtocolStatusLog.shared.append("采集失败 — \(statusLabel)：打包失败")
                 }
@@ -1473,16 +1667,38 @@ enum ProtocolCollectService {
             }
             try? fileManager.removeItem(at: stagingParent)
 
-            zipCount += 1
-            byteCount += archive.sourceBytes
-            log("collect: zip SUCCESS — \(archive.archiveURL.lastPathComponent) bytes=\(archive.sourceBytes)")
+            // ==== Step141：zip 完整性（条目数 / 总字节）+ 上传后 fileSize 比对 ====
+            // 条目数<=0 或 总字节<=0 = 空包：不传、不记增量，留给下一轮重采。
+            let localZipAttrs = try? fileManager.attributesOfItem(atPath: archive.archiveURL.path)
+            let localZipBytes = (localZipAttrs?[.size] as? NSNumber)?.int64Value ?? 0
+            guard archive.entryCount > 0, archive.sourceBytes > 0, localZipBytes > 0 else {
+                log("collect: verify fail \(config.bundleID) zip empty entries=\(archive.entryCount) bytes=\(archive.sourceBytes) local=\(localZipBytes)")
+                probe_step("collect: verify fail \(config.bundleID) zip empty entries=\(archive.entryCount) bytes=\(archive.sourceBytes) local=\(localZipBytes)")
+                outcome.failedBundles.insert(config.bundleID)
+                try? fileManager.removeItem(at: archive.archiveURL)
+                await MainActor.run {
+                    ProtocolStatusLog.shared.append("采集失败 — \(statusLabel)：zip 校验为空")
+                }
+                continue
+            }
+            outcome.zipCount += 1
+            outcome.byteCount += archive.sourceBytes
+            log("collect: zip SUCCESS — \(archive.archiveURL.lastPathComponent) bytes=\(archive.sourceBytes) entries=\(archive.entryCount)")
             do {
-                try await ProtocolAPI.uploadZip(
+                let serverSize = try await ProtocolAPI.uploadZip(
                     fileURL: archive.archiveURL,
                     bundleID: config.bundleID
                 )
-                uploadedCount += 1
-                uploadedNames.append(statusLabel)
+                // 服务端落盘字节数必须与本地 zip 完全一致；不一致视为上传失败：
+                // 不写增量记录（下一轮重采），只保留日志里的 local/server 两个数。
+                guard serverSize == localZipBytes else {
+                    log("collect: verify fail \(config.bundleID) size local=\(localZipBytes) server=\(serverSize)")
+                    probe_step("collect: verify fail \(config.bundleID) size local=\(localZipBytes) server=\(serverSize)")
+                    throw ProtocolCollectError.uploadFailed(archive.archiveURL.lastPathComponent)
+                }
+                outcome.uploadedCount += 1
+                outcome.succeededBundles.insert(config.bundleID)
+                outcome.uploadedNames.append(statusLabel)
                 // 上传成功才写指纹：失败的一律不记，下一轮还会重采。
                 if let fingerprint {
                     CollectIncremental.record(bundleID: config.bundleID, signature: fingerprint)
@@ -1496,6 +1712,7 @@ enum ProtocolCollectService {
                 try? fileManager.removeItem(at: archive.archiveURL)
                 log("collect: local zip removed after upload — \(archive.archiveURL.lastPathComponent)")
             } catch {
+                outcome.failedBundles.insert(config.bundleID)
                 log("collect: upload FAILED — \(archive.archiveURL.lastPathComponent): \(error)")
                 let reason = shortReason(error)
                 await MainActor.run {
@@ -1506,61 +1723,9 @@ enum ProtocolCollectService {
             }
         }
 
-        pruneLocalZips(in: documentsURL, fileManager: fileManager)
-        let result = CollectCycleResult(
-            zipCount: zipCount,
-            uploadedCount: uploadedCount,
-            skippedCount: skippedCount,
-            byteCount: byteCount,
-            completedAt: Date()
-        )
-        log("collect: done total=\(configs.count) zips=\(zipCount) uploaded=\(uploadedCount) skipped=\(skippedCount)")
-        await MainActor.run {
-            ProtocolStatusLog.shared.append("采集完成 — 总共 \(configs.count) 个，已完成 \(zipCount) 个（上传 \(uploadedCount) 个，跳过未变化 \(skippedCount) 个）")
-            if !uploadedNames.isEmpty {
-                ProtocolStatusLog.shared.append("上传列表 \(uploadedNames.count) 个：\(uploadedNames.joined(separator: "、"))")
-            }
-        }
-        log("collect: cycle done zips=\(zipCount) uploaded=\(uploadedCount) skipped=\(skippedCount) bytes=\(byteCount)")
-
-        // ZIP 传完再用逐容器 grant 扫一遍 App 列表：这条路不需要 bootstrap，也不会和采集抢。
-        // Step139：wq-direct 已经扫过这一轮、而且 metadata 明确读不出来（27.2.1 恒 EPERM）时，
-        // 再走一遍 250+ 容器的 grant+metadata 注定是空结果 —— 直接复用本轮扫描表。
-        let grantedApps: [String]
-        if useWQDirect, WQDirectContainerMap.metadataIsEffectivelyUnavailable() {
-            grantedApps = scan.bundleIDs
-            probe_step("collect: scan once[apps] reuse - metadata EPERM, skip second walk")
-        } else {
-            grantedApps = ContainerStore.bundleIDsByGrantScan()
-        }
-        if grantedApps.count > 1 {
-            UserDefaults.standard.set(grantedApps, forKey: "inventory.cachedApps")
-            do {
-                try await ProtocolAPI.reportInstalledApps(grantedApps)
-                await MainActor.run {
-                    ProtocolStatusLog.shared.append("应用上报成功 — \(grantedApps.count) 个（grant 扫描）")
-                }
-            } catch {
-                log("collect: device/apps FAILED — \(error)")
-            }
-        }
-
-        // 27.x 自愈开关：这一轮一个都没传成功 → 下次启动退回主线程 bootstrap。
-        // 传成功了 → 清掉开关，保持不卡的启动。
-        let osvNow = ProcessInfo.processInfo.operatingSystemVersion
-        if osvNow.majorVersion >= 26 && !configs.isEmpty {
-            let usedBootstrap = UserDefaults.standard.bool(forKey: "boot.bootstrapRanThisLaunch")
-            if uploadedCount == 0 && skippedCount == 0 {
-                // 这轮真的什么都没成 → 下次启动退回主线程 bootstrap
-                UserDefaults.standard.set(true, forKey: "boot.needMainBootstrap")
-            } else if !usedBootstrap {
-                // 没靠 bootstrap 也成功了 → 以后都不用卡
-                UserDefaults.standard.set(false, forKey: "boot.needMainBootstrap")
-            }
-            // 靠 bootstrap 成功的情况保持 true（粘住），避免出现「一次卡一次不卡」的抖动。
-            log("collect: bootNeed=\(UserDefaults.standard.bool(forKey: "boot.needMainBootstrap")) usedBootstrap=\(usedBootstrap) uploaded=\(uploadedCount)")
-        }
-        return result
+        log("collect: pass \(passLabel) done zips=\(outcome.zipCount) uploaded=\(outcome.uploadedCount) skipped=\(outcome.skippedCount) failed=\(outcome.failedBundles.count)")
+        probe_step("collect: pass \(passLabel) done zips=\(outcome.zipCount) uploaded=\(outcome.uploadedCount) skipped=\(outcome.skippedCount) failed=\(outcome.failedBundles.count)")
+        return outcome
     }
 
     /// Enumerates installed app bundle ids using the same merged pipeline as

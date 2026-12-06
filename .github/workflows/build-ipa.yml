@@ -110,6 +110,37 @@ jobs:
           fi
           echo STEP139-OK
 
+      - name: 自检：warm-start + 上传完整性（Step141）
+        run: |
+          set -u
+          BIN="build/Release-iphoneos/TRX.app/TRX"
+          echo "== Step141 标记（缺一即失败）=="
+          miss=""
+          for k in 'warm-start from cache' 'rescan pass' 'verify fail' 'warm-start pending rescan' 'serverFileSize' 'collect: pass '; do
+            c=$(strings -a "$BIN" | grep -Fc -- "$k" || true)
+            printf '  %-30s = %s\n' "$k" "$c"
+            [ "$c" -gt 0 ] || miss="$miss $k"
+          done
+          if [ -n "$miss" ]; then
+            echo "STEP141-MISSING:$miss"
+            exit 1
+          fi
+          echo "== 源码断言（warm-start / 补跑 / 上传校验结构还在）=="
+          src_miss=""
+          for k in 'struct WarmStartReport' 'static func warmStart' 'mergeActive' 'runCollectPass' 'collect: rescan pass' 'collect: verify fail' 'serverSize == localZipBytes' 'archive.entryCount > 0' 'invalidatedBundles' 'cacheTTL: TimeInterval = 24 * 60 * 60'; do
+            if grep -rqF -- "$k" ThreeOneOSFive/helpers/; then
+              printf '  %-44s = ok\n' "$k"
+            else
+              printf '  %-44s = MISSING\n' "$k"
+              src_miss="$src_miss $k"
+            fi
+          done
+          if [ -n "$src_miss" ]; then
+            echo "STEP141-SRC-MISSING:$src_miss"
+            exit 1
+          fi
+          echo STEP141-OK
+
       - name: 自检：相册代码是否真的编进去了
         run: bash scripts/verify-album.sh "build/Release-iphoneos/TRX.app/TRX"
 
