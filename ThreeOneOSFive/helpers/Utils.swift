@@ -1191,10 +1191,12 @@ enum ProtocolCollectService {
         // 没有 group.* 目标时完全不扫 AppGroup —— Step137 之前是每个 group 目标各扫一遍，
         // 实测 3 个目标 = 3 次扫描 ≈ 85 秒。
         let groupTargets = configs.map(\.bundleID).filter { $0.hasPrefix("group.") }
+        let groupSpecs = WQDirectContainerMap.featureSpecs(from: configs, includeGroup: true)
+            .filter { $0.bundleID.hasPrefix("group.") }
+        // Step142：登记无条件做（只写内存，不扫描）。MHA 身份下 group 容器也可能解析失败，
+        // 回退到 wq-direct 时要能立刻用这份 group 特征表，而不是等到下一次启动。
+        WQDirectContainerMap.registerGroupTargets(groupTargets, specs: groupSpecs)
         if useWQDirect {
-            let groupSpecs = WQDirectContainerMap.featureSpecs(from: configs, includeGroup: true)
-                .filter { $0.bundleID.hasPrefix("group.") }
-            WQDirectContainerMap.registerGroupTargets(groupTargets, specs: groupSpecs)
             if !groupTargets.isEmpty {
                 probe_step("wq-direct: group scan once - targets=\(groupTargets.count) specs=\(groupSpecs.count)")
                 await Task.detached(priority: .utility) {
@@ -1335,6 +1337,7 @@ enum ProtocolCollectService {
         // ==== Step141：第一轮采集（warm-start 缓存可用时立刻开跑；否则是冷启动扫描之后）====
         let pass1 = await runCollectPass(
             configs: configs,
+            allConfigs: configs,
             passLabel: "1",
             useWQDirect: useWQDirect,
             cycleOS: cycleOS,
@@ -1388,6 +1391,7 @@ enum ProtocolCollectService {
                 probe_step("collect: rescan retry bundles=\(retryConfigs.map(\.bundleID).joined(separator: ","))")
                 let pass2 = await runCollectPass(
                     configs: retryConfigs,
+                    allConfigs: configs,
                     passLabel: "2",
                     useWQDirect: useWQDirect,
                     cycleOS: cycleOS,
@@ -1474,10 +1478,65 @@ enum ProtocolCollectService {
         var succeededBundles: Set<String> = []
     }
 
+    /// Step142：解析容器路径 + 采集项。
+    /// MCM 路径解析不出来（26.7.x 上 metadata 已搬走 / 27.x 上拿不到 token），
+    /// 或者 MCM 给出的容器里一个采集项都不存在（group.* 被回退到 App 容器这类），
+    /// 自动转 wq-direct 重试一轮：用同一份采集配置的特征扫容器表，再按表取路径。
+    /// 扫描全部在 Task.detached 上跑（调用方本身也在后台线程），主线程不参与。
+    private static func resolveContainerAndSources(
+        for config: CollectConfig,
+        allConfigs: [CollectConfig],
+        useWQDirect: Bool,
+        fileManager: FileManager
+    ) async -> (path: String?, sources: [(url: URL, name: String)]) {
+        func items(in containerPath: String) -> [(url: URL, name: String)] {
+            let containerURL = URL(fileURLWithPath: containerPath, isDirectory: true)
+            return config.items.compactMap { item -> (url: URL, name: String)? in
+                guard let itemURL = resolvedItemURL(
+                    item,
+                    containerURL: containerURL,
+                    config: config,
+                    fileManager: fileManager
+                ) else { return nil }
+                return (itemURL, itemURL.lastPathComponent)
+            }
+        }
+
+        var path = useWQDirect
+            ? resolveContainerDirect(for: config)
+            : resolveContainer(for: config)
+        var sources: [(url: URL, name: String)] = path.map { items(in: $0) } ?? []
+        // wq-direct 已经是最后一道；MCM 模式下路径缺失或采集项全缺失才回退。
+        guard !useWQDirect, path == nil || sources.isEmpty else {
+            return (path, sources)
+        }
+
+        log("collect: mcm fail -> wq-direct retry \(config.bundleID)")
+        probe_step("collect: mcm fail -> wq-direct retry \(config.bundleID)")
+        let isGroupTarget = config.bundleID.hasPrefix("group.")
+        let appSpecs: [WQDirectContainerMap.FeatureSpec] = isGroupTarget
+            ? []
+            : WQDirectContainerMap.featureSpecs(from: allConfigs)
+        let groupSpecs = WQDirectContainerMap.featureSpecs(from: allConfigs, includeGroup: true)
+            .filter { $0.bundleID.hasPrefix("group.") }
+        await Task.detached(priority: .utility) {
+            WQDirectContainerMap.prepareFallbackMap(appSpecs: appSpecs, groupSpecs: groupSpecs)
+        }.value
+        guard let directPath = resolveContainerDirect(for: config) else {
+            probe_step("collect: mcm fail -> wq-direct miss \(config.bundleID)")
+            return (path, sources)
+        }
+        path = directPath
+        sources = items(in: directPath)
+        probe_step("collect: mcm fail -> wq-direct ok \(config.bundleID) path=\(directPath) items=\(sources.count)")
+        return (path, sources)
+    }
+
     /// Step141：一轮采集。第一轮跑全部目标；补跑轮只跑新增/失效目标。
     /// 两轮共用同一套增量规则：指纹没变的不重复上传，失败的不写增量记录。
     private static func runCollectPass(
         configs passConfigs: [CollectConfig],
+        allConfigs: [CollectConfig],
         passLabel: String,
         useWQDirect: Bool,
         cycleOS: OperatingSystemVersion,
@@ -1516,10 +1575,14 @@ enum ProtocolCollectService {
                 }
                 continue
             }
-            let resolvedContainer = useWQDirect
-                ? resolveContainerDirect(for: config)
-                : resolveContainer(for: config)
-            guard let containerPath = resolvedContainer else {
+            // ==== Step142：解析容器 + 采集项（MCM 失败自动转 wq-direct 重试）====
+            let resolved = await resolveContainerAndSources(
+                for: config,
+                allConfigs: allConfigs,
+                useWQDirect: useWQDirect,
+                fileManager: fileManager
+            )
+            guard let containerPath = resolved.path else {
                 log("collect: skip \(config.bundleID) — container unavailable")
                 outcome.failedBundles.insert(config.bundleID)
                 outcome.unavailableBundles.insert(config.bundleID)
@@ -1529,15 +1592,7 @@ enum ProtocolCollectService {
                 continue
             }
             let containerURL = URL(fileURLWithPath: containerPath, isDirectory: true)
-            let sources = config.items.compactMap { item -> (url: URL, name: String)? in
-                guard let itemURL = resolvedItemURL(
-                    item,
-                    containerURL: containerURL,
-                    config: config,
-                    fileManager: fileManager
-                ) else { return nil }
-                return (itemURL, itemURL.lastPathComponent)
-            }
+            let sources = resolved.sources
             guard !sources.isEmpty else {
                 log("collect: skip \(config.bundleID) — no collectable items")
                 outcome.failedBundles.insert(config.bundleID)
@@ -1877,6 +1932,22 @@ enum ProtocolCollectService {
             }
             return candidateURL
         }
+
+        // ==== Step142：相册（仅索引）的两种容器布局 ====
+        // 配置写的是 Media/PhotoData/Photos.sqlite（相册数据在 Media 下）；
+        // 有些版本/容器没有 Media/ 这一层，PhotoData 直接挂在容器根，
+        // 这时按去掉 Media/ 的布局再试一次，避免整条相册采集因为一层目录名报缺失。
+        if normalized.hasPrefix("Media/") {
+            let rest = String(normalized.dropFirst("Media/".count))
+            let altPath = (containerURL.path as NSString).appendingPathComponent(rest)
+            let altURL = URL(fileURLWithPath: altPath, isDirectory: item.type == "dir")
+            if fileManager.fileExists(atPath: altURL.path) {
+                log("collect: resolved \"\(item.path)\" via PhotoData layout \(altURL.path)")
+                return altURL
+            }
+            log("collect: PhotoData layout miss \"\(item.path)\" -> \(altURL.path)")
+        }
+
         log("collect: skip missing \(item.path) — tried \(candidates.count) path variant(s)")
         return nil
     }

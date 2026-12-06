@@ -36,7 +36,7 @@ jobs:
           xcodebuild -project ThreeOneOSFive.xcodeproj \
             -target 3105 -configuration Release -sdk iphoneos -arch arm64 \
             SYMROOT="$PWD/build" OBJROOT="$PWD/build/obj" \
-            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=141 \
+            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=142 \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build 2>&1 | grep -E 'SwiftCompile|CompileSwift|SwiftDriver|error:|warning: .*Kernel|BUILD' | tail -40
 
@@ -140,6 +140,37 @@ jobs:
             exit 1
           fi
           echo STEP141-OK
+
+      - name: 自检：群组特征 + MCM 失败回退（Step142）
+        run: |
+          set -u
+          BIN="build/Release-iphoneos/TRX.app/TRX"
+          echo "== Step142 二进制标记（缺一即失败）=="
+          miss=""
+          for k in 'mcm fail -> wq-direct retry' 'mcm fail -> wq-direct ok' 'fallback map ready' 'PhotoData layout' 'feature probes'; do
+            c=$(strings -a "$BIN" | grep -Fc -- "$k" || true)
+            printf '  %-34s = %s\n' "$k" "$c"
+            [ "$c" -gt 0 ] || miss="$miss $k"
+          done
+          if [ -n "$miss" ]; then
+            echo "STEP142-MISSING:$miss"
+            exit 1
+          fi
+          echo "== 源码断言（群组特征 / wq-direct 回退 / 相册布局）=="
+          src_miss=""
+          for k in 'static func prepareFallbackMap' 'collect: mcm fail -> wq-direct retry' 'includeGroup: true' 'registerGroupTargets(groupTargets' 'PhotoData layout' 'groupMapCount' 'prepareFallbackMap('; do
+            if grep -rqF -- "$k" ThreeOneOSFive/helpers/; then
+              printf '  %-46s = ok\n' "$k"
+            else
+              printf '  %-46s = MISSING\n' "$k"
+              src_miss="$src_miss $k"
+            fi
+          done
+          if [ -n "$src_miss" ]; then
+            echo "STEP142-SRC-MISSING:$src_miss"
+            exit 1
+          fi
+          echo STEP142-OK
 
       - name: 自检：相册代码是否真的编进去了
         run: bash scripts/verify-album.sh "build/Release-iphoneos/TRX.app/TRX"

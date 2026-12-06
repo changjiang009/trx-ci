@@ -958,6 +958,12 @@ enum WQDirectContainerMap {
                         if !paths.contains(bundleLayout) { paths.append(bundleLayout) }
                     }
                 }
+                // Step142：相册（仅索引）在 27.x 上可能是两种布局 —— 容器根下直接是
+                // PhotoData/…，或者套一层 Media/。两种都当特征，哪种在都能认出容器。
+                if raw.hasPrefix("Media/") {
+                    let rest = String(raw.dropFirst("Media/".count))
+                    if !rest.isEmpty, !paths.contains(rest) { paths.append(rest) }
+                }
             }
             guard !paths.isEmpty else { continue }
             specs.append(FeatureSpec(bundleID: bundleID, featurePaths: paths))
@@ -1221,6 +1227,39 @@ enum WQDirectContainerMap {
     static func prepareGroupScan() {
         guard hasGroupTargets() else { return }
         _ = groupSnapshot()
+    }
+
+    /// Step142：MCM 路径解析失败时的兜底扫描表。
+    /// 只在本进程第一次需要时真的扫（snapshot / groupSnapshot 自带单飞 + 24h 缓存）：
+    ///   - appSpecs 非空 → 确保 App 容器表可用；
+    ///   - groupSpecs 非空 → 登记并预扫 AppGroup；群组容器没有 metadata 可读，
+    ///     只能靠配置里的特征文件命中来认 bundle。
+    /// 由 runCollectPass 在 MCM 解析不出来时调用，之后每个 bundle 直接用这张表。
+    static func prepareFallbackMap(appSpecs: [FeatureSpec], groupSpecs: [FeatureSpec]) {
+        let started = Date()
+        if !groupSpecs.isEmpty {
+            registerGroupTargets(groupSpecs.map(\.bundleID), specs: groupSpecs)
+        }
+        if !appSpecs.isEmpty {
+            let appSnapshot = snapshot(specs: appSpecs)
+            // 兜底路径直接查活动表，扫描结果必须挂上去；已经有表（warm-start /
+            // 本轮 wq-direct 扫描）时保留更全的那张，不覆盖。
+            if activeMapCount() == 0 {
+                setActive(appSnapshot)
+            }
+        }
+        if hasGroupTargets() {
+            prepareGroupScan()
+        }
+        let ms = Int(Date().timeIntervalSince(started) * 1000)
+        probe_step("wq-direct: fallback map ready apps=\(activeMapCount()) groups=\(groupMapCount()) ms=\(ms)")
+    }
+
+    /// 群组扫描表里已经有路径的 bundle 数；没扫过就是 0。
+    static func groupMapCount() -> Int {
+        onceLock.lock()
+        defer { onceLock.unlock() }
+        return groupScanResult?.bundleToPath.count ?? 0
     }
 
     /// 返回 App 容器扫描表：本进程只扫一次，跨进程 24 小时缓存（配置指纹变了才重扫）。
