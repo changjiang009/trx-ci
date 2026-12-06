@@ -1356,6 +1356,13 @@ enum ProtocolCollectService {
         if let backgroundScan {
             let scanned = await backgroundScan.value
             WQDirectContainerMap.mergeActive(scanned)
+            // 扫描表更完整：后面的「应用上报 / 复用本轮扫描」都该用这张表，而不是 warm 子集。
+            scan = ContainerStore.GrantScanResult(
+                bundleIDs: Array(scanned.bundleToPath.keys),
+                containers: scanned.containers,
+                granted: scanned.granted,
+                identified: scanned.identified
+            )
             let warmPaths = warmReport.snapshot?.bundleToPath ?? [:]
             var retryIDs = Set<String>()
             for config in configs where !config.bundleID.hasPrefix("group.") {
