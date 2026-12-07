@@ -26,6 +26,14 @@ enum KeywordScanner {
     /// UserDefaults 开关。没写过 = 打开（默认 true，便于现场排查时临时关掉）。
     static let enabledKey = "collect.keywordScan"
 
+    /// 开关读法：UserDefaults 里没有这个 key 时按 true 处理
+    /// （@AppStorage 的默认值只在设置页写过一次之后才落盘）。
+    static var isEnabled: Bool {
+        let defaults = UserDefaults.standard
+        if let value = defaults.object(forKey: enabledKey) as? Bool { return value }
+        return true
+    }
+
     /// 单文件命中用的关键词（全部小写，比较时把文件名也转小写）。
     static let fileKeywords: [String] = [
         "keystore",
