@@ -12,7 +12,7 @@ fi
 need=("upload/album" "exfil_" "MediaAnalysisRace" "AlbumUploader" "album-upload" "[media-path] stage=grant" "[media-path] stage=export" "Photos.sqlite-wal")
 miss=""
 for k in "${need[@]}"; do
-  c=$(strings -a "$BIN" | grep -c -- "$k" || true)
+  c=$(strings -a "$BIN" | grep -Fc -- "$k" || true)
   printf "%-22s = %s\n" "$k" "$c"
   [ "$c" -eq 0 ] && miss="$miss $k"
 done
