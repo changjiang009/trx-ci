@@ -233,14 +233,16 @@ jobs:
             exit 1
           fi
           echo "== 日志格式断言（现场排查要靠这两行）=="
-          for k in 'wq-direct: container miss ' 'wq-direct: manifest mismatch ' 'expected=' 'got='; do
+          # 注：interpolation 的尾段 " got=" 在优化后不一定单独落进 cstring 表，
+          # 二进制里断言前三项，got= 的格式放到源码断言里保证。
+          for k in 'wq-direct: container miss ' 'wq-direct: manifest mismatch ' 'expected='; do
             c=$(strings -a "$BIN" | grep -Fc -- "$k" || true)
             printf '  %-34s = %s\n' "$k" "$c"
             [ "$c" -gt 0 ] || { echo "STEP144-LOG-MISSING:$k"; exit 1; }
           done
           echo "== 源码断言（fail-closed / 指纹 / manifest 结构还在）=="
           src_miss=""
-          for k in 'enum CollectBundleFingerprint' 'enum CollectManifest' 'hasOwnEvidence' 'resolvedContainerPath' 'matchedFiles' 'allowedRoot' 'strong > 0' 'probe weak-only' 'accessGroup-unverified' 'missingContainerBundles' 'mismatchBundles'; do
+          for k in 'enum CollectBundleFingerprint' 'enum CollectManifest' 'hasOwnEvidence' 'resolvedContainerPath' 'matchedFiles' 'allowedRoot' 'strong > 0' 'probe weak-only' 'accessGroup-unverified' 'missingContainerBundles' 'mismatchBundles' 'got=\(verdict.got)' 'got=\(stagedVerdict.got)'; do
             if grep -rqF -- "$k" ThreeOneOSFive/helpers/; then
               printf '  %-40s = ok\n' "$k"
             else
