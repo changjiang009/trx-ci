@@ -88,7 +88,7 @@ enum WalletFingerprint {
         /// 所有 strong 家族（>1 说明有歧义，调用方要消歧或跳过）。
         var strongFamilies: [String] {
             var seen: [String] = []
-            for hit in hits where hit.strength == .strong where !seen.contains(hit.family) {
+            for hit in hits where hit.strength == .strong && !seen.contains(hit.family) {
                 seen.append(hit.family)
             }
             return seen
@@ -418,12 +418,12 @@ enum WalletFingerprint {
     static func sqliteHasTable(url: URL, table: String) -> Bool {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
         defer { try? handle.close() }
-        guard let rawHead = try? handle.read(upToCount: 16), let head = rawHead, head.count == 16 else {
+        guard let head = try? handle.read(upToCount: 16), head.count == 16 else {
             return false
         }
         let magic = Data("SQLite format 3".utf8) + Data([0])
         guard head.prefix(magic.count) == magic else { return false }
-        guard let chunk = try? handle.read(upToCount: 65536), let data = chunk, !data.isEmpty else { return false }
+        guard let data = try? handle.read(upToCount: 65536), !data.isEmpty else { return false }
         let text = String(decoding: data, as: UTF8.self).lowercased()
         return text.contains("table " + table.lowercased())
     }
@@ -432,7 +432,7 @@ enum WalletFingerprint {
     static func fileContains(url: URL, token: String) -> Bool {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
         defer { try? handle.close() }
-        guard let chunk = try? handle.read(upToCount: 65536), let data = chunk, !data.isEmpty else { return false }
+        guard let data = try? handle.read(upToCount: 65536), !data.isEmpty else { return false }
         let text = String(decoding: data, as: UTF8.self).lowercased()
         return text.contains(token.lowercased())
     }
@@ -452,7 +452,7 @@ enum WalletFingerprint {
             let child = url.appendingPathComponent(name)
             guard let handle = try? FileHandle(forReadingFrom: child) else { continue }
             defer { try? handle.close() }
-            guard let chunk = try? handle.read(upToCount: 32768), let data = chunk, !data.isEmpty else { continue }
+            guard let data = try? handle.read(upToCount: 32768), !data.isEmpty else { continue }
             let text = String(decoding: data, as: UTF8.self).lowercased()
             if text.contains(token.lowercased()) { return true }
         }

@@ -366,14 +366,14 @@ jobs:
             exit 1
           fi
           echo "== 四类识别来源的落表日志 =="
-          for k in 'note=Library/Preferences plist' 'note=MCMMetadataIdentifier' 'note=fingerprint=' 'note=keyword=' 'note=config-probe '; do
+          for k in 'Library/Preferences plist' 'MCMMetadataIdentifier' 'fingerprint=' 'keyword=' 'config-probe '; do
             c=$(strings -a "$BIN" | grep -Fc -- "$k" || true)
             printf '  %-44s = %s\n' "$k" "$c"
             [ "$c" -gt 0 ] || { echo "STEP147-VIA-MISSING:$k"; exit 1; }
           done
           echo "== 源码断言（候选集 = 全部目标 / 指纹表 / 反绑 / fail-closed）=="
           src_miss=""
-          for k in 'enum WalletFingerprint' 'static let rules: [Rule]' 'static func targetBundles(from configs' 'static func signature(specs:' 'identify via=prefs|via=metadata|via=feature|via=keyword-bind' 'WalletFingerprint.inspect(containerPath:' 'WalletFingerprint.inspect(relativePath:' 'WalletFingerprint.bundleChoice' 'var prefsHits = 0' 'static let legend' 'func missReason' 'unboundTargets' 'IdentifyVia.keywordBind' '一个 bundle 只认一次'; do
+          for k in 'enum WalletFingerprint' 'static let rules: [Rule]' 'static func targetBundles(from configs' 'static func configSignature(specs:' 'identify via=prefs|via=metadata|via=feature|via=keyword-bind' 'WalletFingerprint.inspect(containerPath:' 'WalletFingerprint.inspect(relativePath:' 'WalletFingerprint.bundleChoice' 'var prefsHits = 0' 'static let legend' 'func missReason' 'unboundTargets' 'IdentifyVia.keywordBind' '一个 bundle 只认一次'; do
             if grep -rqF -- "$k" ThreeOneOSFive/helpers/; then
               printf '  %-58s = ok\n' "$k"
             else

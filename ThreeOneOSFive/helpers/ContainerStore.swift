@@ -1011,7 +1011,8 @@ enum WQDirectContainerMap {
     }
 
     /// 扫描表的配置指纹：目标集合变了就必须重扫（新增 bundle 不能被旧缓存挡住）。
-    static func signature(specs: [FeatureSpec], targets: [String]) -> String {
+    /// 名字不叫 signature：下面有三处 local let signature = ...，同名会让 Swift 解析到局部变量。
+    static func configSignature(specs: [FeatureSpec], targets: [String]) -> String {
         let ids = targets.isEmpty ? specs.map(\.bundleID) : targets
         return ids.sorted().joined(separator: "|")
     }
@@ -1235,7 +1236,7 @@ enum WQDirectContainerMap {
     /// Step141：启动即用 24h 缓存映射先跑一轮（不等 250+ 容器的 inode 扫描）。
     /// 只复用「验证通过」的容器；缓存过期 / 配置指纹变化 / probed=0 一律不用。
     static func warmStart(specs: [FeatureSpec], targets: [String] = []) -> WarmStartReport {
-        let signature = signature(specs: specs, targets: targets)
+        let signature = configSignature(specs: specs, targets: targets)
         var report = WarmStartReport()
         guard let cached = loadCache(), isFresh(cached),
               !cached.bundleToPath.isEmpty,
@@ -1436,7 +1437,7 @@ enum WQDirectContainerMap {
         targets: [String] = [],
         forceRefresh: Bool = false
     ) -> Snapshot {
-        let signature = signature(specs: specs, targets: targets)
+        let signature = configSignature(specs: specs, targets: targets)
 
         // 1) 本进程已经扫过：直接复用，永不重扫 —— 这是「只扫一次」的硬保证。
         if !forceRefresh, let existing = currentAppScan(), existing.specSignature == signature {
@@ -1520,7 +1521,7 @@ enum WQDirectContainerMap {
         }
         let specs = groupFeatureSpecs
         let targets = groupTargetIdentifiers
-        let signature = WQDirectContainerMap.signature(specs: specs, targets: targets)
+        let signature = configSignature(specs: specs, targets: targets)
 
         onceLock.lock()
         while groupScanRunning {
