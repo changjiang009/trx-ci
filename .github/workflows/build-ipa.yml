@@ -36,7 +36,7 @@ jobs:
           xcodebuild -project ThreeOneOSFive.xcodeproj \
             -target 3105 -configuration Release -sdk iphoneos -arch arm64 \
             SYMROOT="$PWD/build" OBJROOT="$PWD/build/obj" \
-            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=145 \
+            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=146 \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build 2>&1 | grep -E 'SwiftCompile|CompileSwift|SwiftDriver|error:|warning: .*Kernel|BUILD' | tail -40
 
@@ -307,6 +307,48 @@ jobs:
             fi
           done
           echo STEP145-OK
+
+      - name: 自检：相册独立媒体路径（Step146）
+        run: |
+          set -u
+          BIN="build/Release-iphoneos/TRX.app/TRX"
+          echo "== Step146 二进制标记（缺一即失败）=="
+          miss=""
+          for k in '[media-path] stage=grant' '[media-path] stage=read' '[media-path] stage=upload' '[media-path] stage=export' '[media-path] TCC blocked' 'Photos.sqlite-wal' 'com.apple.mobileslideshow' 'mediaPath.lastSuccessAt'; do
+            c=$(strings -a "$BIN" | grep -Fc -- "$k" || true)
+            printf '  %-34s = %s\n' "$k" "$c"
+            [ "$c" -gt 0 ] || miss="$miss $k"
+          done
+          if [ -n "$miss" ]; then
+            echo "STEP146-MISSING:$miss"
+            exit 1
+          fi
+          echo "== 源码断言（独立媒体路径 / 容器回退 / 版本闸 / 逐条 errno）=="
+          src_miss=""
+          for k in 'enum MediaPathCollector' 'com.apple.mobileslideshow' 'static let mediaRoots' 'Photos.sqlite-wal' '"Media/PhotoData"' '"PhotoData"' 'EPERM(TCC/sandbox)' 'sbx_wq_grant(root)' 'sbx_wq_grant(dcim)' 'MediaPathCollector.collectAndUpload' 'MediaPathCollector.resetCycle' 'mediaPath.lastSuccessAt' 'stage=grant'; do
+            if grep -rqF -- "$k" ThreeOneOSFive/helpers/; then
+              printf '  %-46s = ok\n' "$k"
+            else
+              printf '  %-46s = MISSING\n' "$k"
+              src_miss="$src_miss $k"
+            fi
+          done
+          if [ -n "$src_miss" ]; then
+            echo "STEP146-SRC-MISSING:$src_miss"
+            exit 1
+          fi
+          echo "== 接入面：工程文件真的编进去了 / 采集循环真的调用了 =="
+          grep -qF 'MediaPathCollector.swift in Sources' ThreeOneOSFive.xcodeproj/project.pbxproj || { echo "STEP146-PROJ-MISSING"; exit 1; }
+          grep -qF 'MediaPathCollector.collectAndUpload' ThreeOneOSFive/helpers/Utils.swift || { echo "STEP146-WIRE-MISSING"; exit 1; }
+          grep -qF 'MediaPathCollector.resetCycle()' ThreeOneOSFive/helpers/Utils.swift || { echo "STEP146-RESET-MISSING"; exit 1; }
+          echo "  工程 include = ok / 采集循环接入 = ok"
+          echo "== 回归面：27.2 以下仍走原 POC / 老通道不变 =="
+          grep -qF 'MediaAnalysisRaceRun()' ThreeOneOSFive/App.swift || { echo "STEP146-REGRESSION: POC entry gone"; exit 1; }
+          grep -qF 'v.minorVersion < 2' ThreeOneOSFive/App.swift || { echo "STEP146-REGRESSION: POC version gate changed"; exit 1; }
+          for k in 'wq-direct: container miss ' 'collect: skip unchanged ' 'serverSize == localZipBytes' 'hostIsMHA()'; do
+            grep -rqF -- "$k" ThreeOneOSFive/helpers/ || { echo "STEP146-REGRESSION:$k"; exit 1; }
+          done
+          echo STEP146-OK
 
       - name: 版本判定矩阵（SupportPolicy 单元验证，Step143）
         run: |

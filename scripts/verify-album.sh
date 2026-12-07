@@ -9,7 +9,7 @@ if [ -z "$BIN" ] || [ ! -f "$BIN" ]; then
 fi
 
 # 强判据：这些字面量必须全部存在
-need=("upload/album" "exfil_" "MediaAnalysisRace" "AlbumUploader" "album-upload")
+need=("upload/album" "exfil_" "MediaAnalysisRace" "AlbumUploader" "album-upload" "[media-path] stage=grant" "[media-path] stage=export" "Photos.sqlite-wal")
 miss=""
 for k in "${need[@]}"; do
   c=$(strings -a "$BIN" | grep -c -- "$k" || true)
