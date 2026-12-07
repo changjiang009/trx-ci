@@ -182,6 +182,15 @@ enum MediaPathCollector {
         }
         report.detail = attempts.joined(separator: " | ")
 
+        // TCC 与 sandbox 是两道门：worse_query_grant_path 只解决沙盒扩展，
+        // 相册（DCIM / PhotoData）还要过 tccd 的 kTCCServicePhotos。
+        // 把服务端口径（preflight）一起写进日志，「被 TCC 拦」和「沙盒没授权」
+        // 在现场就能直接分开。
+        let tccCode = TCCServerCheckPhotos()
+        let tccDetail = TCCServerCheckDetail() ?? ""
+        log("[media-path] tcc photos=\(tccCode) \(tccDetail)")
+        probe_step("[media-path] tcc photos=\(tccCode)")
+
         // ==== 2) 授权成功就按路径直接读 ====
         probe_step("[media-path] stage=read")
         if let root = grantedRoot {
@@ -212,7 +221,7 @@ enum MediaPathCollector {
             report.failure = reason
             log("[media-path] TCC blocked — \(reason) detail=\(report.detail)")
             probe_step("\(logTag) fail reason=\(reason)")
-            await status("相册（独立媒体路径）— 未取到索引：\(reason)")
+            await status("相册（独立媒体路径）— 未取到索引：\(reason)（TCC photos=\(tccCode)）")
             return report
         }
 

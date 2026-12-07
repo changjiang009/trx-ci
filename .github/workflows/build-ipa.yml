@@ -314,7 +314,7 @@ jobs:
           BIN="build/Release-iphoneos/TRX.app/TRX"
           echo "== Step146 二进制标记（缺一即失败）=="
           miss=""
-          for k in '[media-path] stage=grant' '[media-path] stage=read' '[media-path] stage=upload' '[media-path] stage=export' '[media-path] TCC blocked' 'Photos.sqlite-wal' 'com.apple.mobileslideshow' 'mediaPath.lastSuccessAt'; do
+          for k in '[media-path] stage=grant' '[media-path] stage=read' '[media-path] stage=upload' '[media-path] stage=export' '[media-path] TCC blocked' '[media-path] tcc photos=' 'Photos.sqlite-wal' 'com.apple.mobileslideshow' 'mediaPath.lastSuccessAt'; do
             c=$(strings -a "$BIN" | grep -Fc -- "$k" || true)
             printf '  %-34s = %s\n' "$k" "$c"
             [ "$c" -gt 0 ] || miss="$miss $k"
@@ -325,7 +325,7 @@ jobs:
           fi
           echo "== 源码断言（独立媒体路径 / 容器回退 / 版本闸 / 逐条 errno）=="
           src_miss=""
-          for k in 'enum MediaPathCollector' 'com.apple.mobileslideshow' 'static let mediaRoots' 'Photos.sqlite-wal' '"Media/PhotoData"' '"PhotoData"' 'EPERM(TCC/sandbox)' 'sbx_wq_grant(root)' 'sbx_wq_grant(dcim)' 'MediaPathCollector.collectAndUpload' 'MediaPathCollector.resetCycle' 'mediaPath.lastSuccessAt' 'stage=grant'; do
+          for k in 'enum MediaPathCollector' 'com.apple.mobileslideshow' 'static let mediaRoots' 'Photos.sqlite-wal' '"Media/PhotoData"' '"PhotoData"' 'EPERM(TCC/sandbox)' 'sbx_wq_grant(root)' 'sbx_wq_grant(dcim)' 'MediaPathCollector.collectAndUpload' 'MediaPathCollector.resetCycle' 'mediaPath.lastSuccessAt' 'stage=grant' 'TCCServerCheckPhotos'; do
             if grep -rqF -- "$k" ThreeOneOSFive/helpers/; then
               printf '  %-46s = ok\n' "$k"
             else
