@@ -356,7 +356,7 @@ jobs:
           BIN="build/Release-iphoneos/TRX.app/TRX"
           echo "== Step147 二进制标记（四类识别手段 + 每容器一行，缺一即失败）=="
           miss=""
-          for k in 'wq-direct: id-attempt ' 'via=prefs|via=metadata|via=feature|via=keyword-bind' 'via=prefs' 'via=metadata' 'via=feature' 'via=keyword-bind' 'identify total=' 'keyword-bind' 'main.sqlite3+wallet' 'walletsV2+imTokenMeta' '识别='; do
+          for k in 'wq-direct: id-attempt ' 'via=prefs|via=metadata|via=feature|via=keyword-bind' 'via=prefs' 'via=metadata' 'via=feature' 'via=keyword-bind' 'identify total=' 'keyword-bind' 'main.sqlite3+wallet' 'walletsV2+imTokenMeta' 'wq-direct: scan counters probed= identified=' 'wq-direct: probe hit '; do
             c=$(strings -a "$BIN" | grep -Fc -- "$k" || true)
             printf '  %-58s = %s\n' "$k" "$c"
             [ "$c" -gt 0 ] || miss="$miss $k"
@@ -366,14 +366,14 @@ jobs:
             exit 1
           fi
           echo "== 四类识别来源的落表日志 =="
-          for k in 'Library/Preferences plist' 'MCMMetadataIdentifier' 'fingerprint=' 'keyword=' 'config-probe '; do
+          for k in 'Library/Preferences plist' 'MCMMetadataIdentifier' 'evidence=fingerprint ' 'evidence=keyword ' 'evidence=config-probe '; do
             c=$(strings -a "$BIN" | grep -Fc -- "$k" || true)
             printf '  %-44s = %s\n' "$k" "$c"
             [ "$c" -gt 0 ] || { echo "STEP147-VIA-MISSING:$k"; exit 1; }
           done
           echo "== 源码断言（候选集 = 全部目标 / 指纹表 / 反绑 / fail-closed）=="
           src_miss=""
-          for k in 'enum WalletFingerprint' 'static let rules: [Rule]' 'static func targetBundles(from configs' 'static func configSignature(specs:' 'identify via=prefs|via=metadata|via=feature|via=keyword-bind' 'WalletFingerprint.inspect(containerPath:' 'WalletFingerprint.inspect(relativePath:' 'WalletFingerprint.bundleChoice' 'var prefsHits = 0' 'static let legend' 'func missReason' 'unboundTargets' 'IdentifyVia.keywordBind' '一个 bundle 只认一次'; do
+          for k in 'enum WalletFingerprint' 'static let rules: [Rule]' 'static func targetBundles(from configs' 'static func configSignature(specs:' 'identify via=prefs|via=metadata|via=feature|via=keyword-bind' 'WalletFingerprint.inspect(containerPath:' 'WalletFingerprint.inspect(relativePath:' 'WalletFingerprint.bundleChoice' 'var prefsHits = 0' 'static let legend' 'static let countersPrefix' 'func missReason' 'unboundTargets' 'IdentifyVia.keywordBind' '识别=\(snap.identified)（prefs \(snap.prefsHits)' 'keyword-bind \(snap.keywordBinds)）' '一个 bundle 只认一次'; do
             if grep -rqF -- "$k" ThreeOneOSFive/helpers/; then
               printf '  %-58s = ok\n' "$k"
             else

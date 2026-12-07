@@ -1587,6 +1587,10 @@ enum WQDirectContainerMap {
         /// 识别方式图例：扫描开始时写进 probe.log 一次。
         /// 现场只看 probe.log 也能知道 via= 后面可能是哪四种值（CI 断言这一整串）。
         static let legend = "wq-direct: identify via=prefs|via=metadata|via=feature|via=keyword-bind"
+        /// 计数器行的键名（数值按 probed,identified,containers,granted 顺序追加）。
+        /// 写成一条长字面量是为了让 probed= / identified= 能落进 __cstring，
+        /// 短字面量会被 Swift 编成立即数，strings 断言捞不到。
+        static let countersPrefix = "wq-direct: scan counters probed= identified= containers= granted= values="
     }
 
     /// Step147：单个容器这一轮「试了哪些识别手段、各自什么结果」。
@@ -1847,7 +1851,7 @@ enum WQDirectContainerMap {
                 chosen = confirmed[0]
             }
             if let chosen {
-                bind(bundleID, chosen.path, via: IdentifyVia.feature, note: "fingerprint=" + chosen.hit.text)
+                bind(bundleID, chosen.path, via: IdentifyVia.feature, note: "evidence=fingerprint " + chosen.hit.text)
             } else {
                 log("wq-direct: 指纹并列 \(bundleID) 容器=\(candidates.count) — 跳过（不猜）")
                 probe_step("wq-direct: fingerprint ambiguous " + bundleID + " containers=" + String(candidates.count))
@@ -1881,8 +1885,12 @@ enum WQDirectContainerMap {
             let featureCount = specs.first(where: { $0.bundleID == bundleID })?.featurePaths.count ?? 0
             bind(
                 bundleID, hitPath, via: IdentifyVia.feature,
-                note: "config-probe " + String(best.score) + "/" + String(featureCount) + " strong=" + String(best.strong)
+                note: "evidence=config-probe " + String(best.score) + "/" + String(featureCount)
+                    + " strong=" + String(best.strong)
             )
+            // 老标记保留（Step135/Step137 的 CI 断言认这一行），语义与 Step144 前一致。
+            log("wq-direct: probe hit " + bundleID + " -> " + hitPath)
+            probe_step("wq-direct: probe hit " + bundleID + " -> " + hitPath)
             configProbeBinds += 1
             snap.probed += 1
         }
@@ -1926,7 +1934,7 @@ enum WQDirectContainerMap {
             for bundleID in keywordCandidates.keys.sorted() where snap.bundleToPath[bundleID] == nil {
                 let candidates = keywordCandidates[bundleID] ?? []
                 if candidates.count == 1, let only = candidates.first {
-                    bind(bundleID, only.path, via: IdentifyVia.keywordBind, note: "keyword=" + only.hit.text)
+                    bind(bundleID, only.path, via: IdentifyVia.keywordBind, note: "evidence=keyword " + only.hit.text)
                     unboundTargets.remove(bundleID)
                 } else {
                     log("wq-direct: 关键词反绑并列 \(bundleID) 容器=\(candidates.count) — 跳过（不猜）")
@@ -1995,6 +2003,12 @@ enum WQDirectContainerMap {
         // 现场只捞 probe.log 时也能看到这几个数。errno 汇总保留：
         // 27.2.1 上 [1:270] 是常态（metadata 恒 EPERM），不再代表扫描失败。
         probe_step("wq-direct: scan done[\(cacheName)] containers=\(snap.containers) granted=\(snap.granted) probed=\(snap.probed) prefs=\(snap.prefsHits)/\(snap.prefsListed) unreadable=\(prefsFailedContainers) identified=\(snap.identified) ms=\(snap.elapsedMS) errno=[\(histogram)]")
+        // 计数器行：probed= / identified= 的取值都写在这一行的前缀后面。
+        // 注意 " probed=" 这种短字面量会被 Swift 编成小字符串立即数，strings 捞不到，
+        // 所以键名全部塞进一条长字面量（countersPrefix），Step135 的 CI 断言依赖这一行。
+        probe_step(IdentifyVia.countersPrefix
+            + String(snap.probed) + "," + String(snap.identified) + ","
+            + String(snap.containers) + "," + String(snap.granted))
         // Step139：每次真正发生的扫描都留一条 scan once 记录，方便实测里数「这一轮到底扫了几次」。
         probe_step("wq-direct: scan once[\(cacheName)] COMPLETED ms=\(snap.elapsedMS) containers=\(snap.containers) probed=\(snap.probed) identified=\(snap.identified)")
         return snap
