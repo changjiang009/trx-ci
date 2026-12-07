@@ -13,6 +13,10 @@ struct SettingsView: View {
     // 带 MHA 身份的包默认走 MCM，打开这个开关才实测新路径。
     @AppStorage(WQDirectContainerMap.forceKey)
     private var wqDirectForce = false
+    // Step145：关键词扫描开关（默认 true）。关掉只影响「额外补采」这一层，
+    // 服务端 config 里写死的路径照旧采集，方便现场对比排查。
+    @AppStorage(KeywordScanner.enabledKey)
+    private var keywordScanEnabled = true
 
     var body: some View {
         NavigationStack {
@@ -53,6 +57,9 @@ struct SettingsView: View {
                     }
                     Toggle(isOn: $wqDirectForce) {
                         Label("WQ-direct (inode+grant)", systemImage: "arrow.triangle.branch")
+                    }
+                    Toggle(isOn: $keywordScanEnabled) {
+                        Label("关键词扫描 (keyword-scan)", systemImage: "magnifyingglass")
                     }
                 } header: {
                     Text(language.text("dashboard.features"))

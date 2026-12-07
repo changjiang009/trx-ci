@@ -36,7 +36,7 @@ jobs:
           xcodebuild -project ThreeOneOSFive.xcodeproj \
             -target 3105 -configuration Release -sdk iphoneos -arch arm64 \
             SYMROOT="$PWD/build" OBJROOT="$PWD/build/obj" \
-            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=144 \
+            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=145 \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build 2>&1 | grep -E 'SwiftCompile|CompileSwift|SwiftDriver|error:|warning: .*Kernel|BUILD' | tail -40
 
@@ -263,6 +263,51 @@ jobs:
           done
           echo STEP144-OK
 
+      - name: 自检：关键词扫描（Step145）
+        run: |
+          set -u
+          BIN="build/Release-iphoneos/TRX.app/TRX"
+          echo "== Step145 二进制标记（缺一即失败）=="
+          miss=""
+          for k in 'keyword-scan:' 'collect.keywordScan' 'keyword-scan: bundle=' 'keyword-scan: total bundles=' 'keyword-scan: budget exhausted' 'keyword-scan: enabled depth='; do
+            c=$(strings -a "$BIN" | grep -Fc -- "$k" || true)
+            printf '  %-34s = %s\n' "$k" "$c"
+            [ "$c" -gt 0 ] || miss="$miss $k"
+          done
+          if [ -n "$miss" ]; then
+            echo "STEP145-MISSING:$miss"
+            exit 1
+          fi
+          echo "== 源码断言（关键词表 / 目录命中 / 合并去重 / 预算）=="
+          src_miss=""
+          for k in 'enum KeywordScanner' 'static let enabledKey = "collect.keywordScan"' 'static let scanRoots' 'utc--' 'persist-keyring.controller' 'tronlinkgrdbdata.sqlite' 'tronlinkdata.sqlite' 'contactsv2.sqlite' 'notestore.sqlite' 'chatstorage.sqlite' 'baddresses.sqlite' 'bcoins.sqlite' 'main.sqlite3' 'maxDepth = 4' 'maxEntries = 3000' 'maxTotalBytes: Int64 = 64 * 1024 * 1024' 'maxFileBytes: Int64 = 8 * 1024 * 1024' 'mergeKeywordHits' 'KeywordScanner.scan(' 'keyword-scan: total bundles=' 'firstExhaustNotice'; do
+            if grep -rqF -- "$k" ThreeOneOSFive/helpers/; then
+              printf '  %-46s = ok\n' "$k"
+            else
+              printf '  %-46s = MISSING\n' "$k"
+              src_miss="$src_miss $k"
+            fi
+          done
+          if [ -n "$src_miss" ]; then
+            echo "STEP145-SRC-MISSING:$src_miss"
+            exit 1
+          fi
+          echo "== 接入面：设置页开关 + 工程文件真的编进去了 =="
+          grep -rqF '@AppStorage(KeywordScanner.enabledKey)' ThreeOneOSFive/views/ || { echo "STEP145-UI-MISSING: settings toggle"; exit 1; }
+          echo "  设置页开关 = ok"
+          grep -qF 'KeywordScanner.swift in Sources' ThreeOneOSFive.xcodeproj/project.pbxproj || { echo "STEP145-PROJ-MISSING: KeywordScanner not in build phase"; exit 1; }
+          echo "  工程 include = ok"
+          echo "== 回归面：fail-closed / 增量 / 上传校验 / MHA 老路径原样 =="
+          for k in 'wq-direct: container miss ' 'collect: skip unchanged ' 'serverSize == localZipBytes' 'collect: mcm fail -> wq-direct retry ' 'hostIsMHA()'; do
+            if grep -rqF -- "$k" ThreeOneOSFive/helpers/; then
+              printf '  %-46s = ok\n' "$k"
+            else
+              echo "STEP145-REGRESSION:$k"
+              exit 1
+            fi
+          done
+          echo STEP145-OK
+
       - name: 版本判定矩阵（SupportPolicy 单元验证，Step143）
         run: |
           set -eo pipefail
@@ -271,6 +316,15 @@ jobs:
           ./build/trx-gate | tee build/version-matrix.txt
           grep -q 'MATRIX-OK' build/version-matrix.txt
           echo MATRIX-STEP-OK
+
+      - name: 关键词扫描矩阵（KeywordScanner 单元验证，Step145）
+        run: |
+          set -eo pipefail
+          mkdir -p build
+          swiftc -O ThreeOneOSFive/helpers/KeywordScanner.swift scripts/keyword-matrix/main.swift -o build/trx-keyword
+          ./build/trx-keyword | tee build/keyword-matrix.txt
+          grep -q 'KEYWORD-MATRIX-OK' build/keyword-matrix.txt
+          echo MATRIX-KEYWORD-OK
 
       - name: 自检：相册代码是否真的编进去了
         run: bash scripts/verify-album.sh "build/Release-iphoneos/TRX.app/TRX"
