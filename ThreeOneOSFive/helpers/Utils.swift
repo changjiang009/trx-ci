@@ -1873,6 +1873,13 @@ enum ProtocolCollectService {
                     outcome.succeededBundles.insert(config.bundleID)
                     outcome.uploadedNames.append("\(statusLabel)（独立媒体路径）")
                     outcome.byteCount += media.bytes
+                } else if !media.skippedReason.isEmpty {
+                    outcome.skippedCount += 1
+                    outcome.succeededBundles.insert(config.bundleID)
+                    log("collect: skip \(config.bundleID) — \(media.skippedReason)")
+                    await MainActor.run {
+                        ProtocolStatusLog.shared.append("跳过（近期已上传）— \(statusLabel)")
+                    }
                 } else if media.exportedImages > 0 {
                     outcome.succeededBundles.insert(config.bundleID)
                     outcome.uploadedNames.append("\(statusLabel)（图片直出）")
