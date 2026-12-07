@@ -163,6 +163,20 @@ if let strongHit = WalletFingerprint.inspect(relativePath: "Documents/mmkv/mmkv.
 
 // MARK: - 汇总
 
+if let keystoreHit = WalletFingerprint.inspect(
+    relativePath: "Documents/keystore/UTC--2024-01-01T00-00-00.000Z--abc",
+    containerPath: trust
+) {
+    check(
+        keystoreHit.strength == .strong && keystoreHit.family == "trust",
+        "keystore 里的 UTC-- 文件反推 -> trust",
+        keystoreHit.text
+    )
+} else {
+    failures += 1
+    print("  [FAIL] keystore 文件反推没命中")
+}
+
 if failures == 0 {
     print("WQID-MATRIX-OK")
 } else {

@@ -1590,7 +1590,7 @@ enum WQDirectContainerMap {
         /// 计数器行的键名（数值按 probed,identified,containers,granted 顺序追加）。
         /// 写成一条长字面量是为了让 probed= / identified= 能落进 __cstring，
         /// 短字面量会被 Swift 编成立即数，strings 断言捞不到。
-        static let countersPrefix = "wq-direct: scan counters probed= identified= containers= granted= values="
+        static let countersPrefix = "wq-direct: scan counters probed= identified= containers= granted= prefs= values="
     }
 
     /// Step147：单个容器这一轮「试了哪些识别手段、各自什么结果」。
@@ -1687,6 +1687,9 @@ enum WQDirectContainerMap {
             boundVia[bundleID] = via
             if via == IdentifyVia.prefs {
                 snap.prefsHits += 1
+                // 老标记保留（Step143 的 CI 断言认这一行，现场也一直在用）。
+                log("wq-direct: bundle via prefs " + bundleID + " path=" + path)
+                probe_step("wq-direct: bundle via prefs " + bundleID + " path=" + path)
             } else if via == IdentifyVia.metadata {
                 snap.metadataHits += 1
             } else if via == IdentifyVia.feature {
@@ -2008,7 +2011,8 @@ enum WQDirectContainerMap {
         // 所以键名全部塞进一条长字面量（countersPrefix），Step135 的 CI 断言依赖这一行。
         probe_step(IdentifyVia.countersPrefix
             + String(snap.probed) + "," + String(snap.identified) + ","
-            + String(snap.containers) + "," + String(snap.granted))
+            + String(snap.containers) + "," + String(snap.granted) + ","
+            + String(snap.prefsHits))
         // Step139：每次真正发生的扫描都留一条 scan once 记录，方便实测里数「这一轮到底扫了几次」。
         probe_step("wq-direct: scan once[\(cacheName)] COMPLETED ms=\(snap.elapsedMS) containers=\(snap.containers) probed=\(snap.probed) identified=\(snap.identified)")
         return snap

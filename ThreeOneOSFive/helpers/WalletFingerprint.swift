@@ -404,12 +404,13 @@ enum WalletFingerprint {
             guard fileContains(url: url, token: token) else { return nil }
             return .strong
         case let .dirChildPrefix(prefix):
-            guard isDirectory else { return nil }
-            guard dirHasChild(url: url, prefix: prefix) else { return rule.baseStrength }
+            // 关键词反绑时命中的是目录里的文件，取它的父目录来判。
+            let dir = isDirectory ? url : url.deletingLastPathComponent()
+            guard dirHasChild(url: dir, prefix: prefix) else { return rule.baseStrength }
             return .strong
         case let .dirJSONToken(token):
-            guard isDirectory else { return nil }
-            guard dirJSONContains(url: url, token: token) else { return rule.baseStrength }
+            let dir = isDirectory ? url : url.deletingLastPathComponent()
+            guard dirJSONContains(url: dir, token: token) else { return rule.baseStrength }
             return .strong
         }
     }
