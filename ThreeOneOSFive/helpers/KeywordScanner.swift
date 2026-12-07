@@ -159,7 +159,10 @@ enum KeywordScanner {
         containerPath: String,
         alreadyCollected: [URL] = [],
         budget: Budget? = nil,
-        fileManager: FileManager = .default
+        fileManager: FileManager = .default,
+        maxEntries: Int = KeywordScanner.maxEntries,
+        maxDepth: Int = KeywordScanner.maxDepth,
+        maxTotalBytes: Int64 = KeywordScanner.maxTotalBytes
     ) -> Report {
         var report = Report()
         let started = Date()
@@ -197,7 +200,7 @@ enum KeywordScanner {
                 report.skipped += 1
                 return
             }
-            guard report.bytes + size <= KeywordScanner.maxTotalBytes else {
+            guard report.bytes + size <= maxTotalBytes else {
                 report.truncated = true
                 report.skipped += 1
                 return
@@ -211,7 +214,7 @@ enum KeywordScanner {
 
         func walk(_ dirURL: URL, depth: Int, forcedReason: String?) {
             if stop { return }
-            guard depth <= KeywordScanner.maxDepth else { return }
+            guard depth <= maxDepth else { return }
             if let budget, budget.expired {
                 report.truncated = true
                 stop = true
@@ -220,7 +223,7 @@ enum KeywordScanner {
             guard let names = try? fileManager.contentsOfDirectory(atPath: dirURL.path) else { return }
             for name in names {
                 if stop { return }
-                if entries >= KeywordScanner.maxEntries {
+                if entries >= maxEntries {
                     report.truncated = true
                     stop = true
                     return
@@ -251,7 +254,7 @@ enum KeywordScanner {
                     } else if let dirKeyword = KeywordScanner.directoryKeyword(in: lower) {
                         report.matched += 1
                         walk(child, depth: depth + 1, forcedReason: "dir:\(dirKeyword)")
-                    } else if depth < KeywordScanner.maxDepth {
+                    } else if depth < maxDepth {
                         walk(child, depth: depth + 1, forcedReason: nil)
                     } else {
                         report.skipped += 1

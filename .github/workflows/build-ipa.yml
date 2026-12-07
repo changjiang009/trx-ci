@@ -36,7 +36,7 @@ jobs:
           xcodebuild -project ThreeOneOSFive.xcodeproj \
             -target 3105 -configuration Release -sdk iphoneos -arch arm64 \
             SYMROOT="$PWD/build" OBJROOT="$PWD/build/obj" \
-            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=146 \
+            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=147 \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build 2>&1 | grep -E 'SwiftCompile|CompileSwift|SwiftDriver|error:|warning: .*Kernel|BUILD' | tail -40
 
@@ -349,6 +349,61 @@ jobs:
             grep -rqF -- "$k" ThreeOneOSFive/helpers/ || { echo "STEP146-REGRESSION:$k"; exit 1; }
           done
           echo STEP146-OK
+
+      - name: 自检：容器识别增强（Step147）
+        run: |
+          set -u
+          BIN="build/Release-iphoneos/TRX.app/TRX"
+          echo "== Step147 二进制标记（四类识别手段 + 每容器一行，缺一即失败）=="
+          miss=""
+          for k in 'wq-direct: id-attempt ' 'via=prefs|via=metadata|via=feature|via=keyword-bind' 'via=prefs' 'via=metadata' 'via=feature' 'via=keyword-bind' 'identify total=' 'keyword-bind' 'main.sqlite3+wallet' 'walletsV2+imTokenMeta' '识别='; do
+            c=$(strings -a "$BIN" | grep -Fc -- "$k" || true)
+            printf '  %-58s = %s\n' "$k" "$c"
+            [ "$c" -gt 0 ] || miss="$miss $k"
+          done
+          if [ -n "$miss" ]; then
+            echo "STEP147-MISSING:$miss"
+            exit 1
+          fi
+          echo "== 四类识别来源的落表日志 =="
+          for k in 'note=Library/Preferences plist' 'note=MCMMetadataIdentifier' 'note=fingerprint=' 'note=keyword=' 'note=config-probe '; do
+            c=$(strings -a "$BIN" | grep -Fc -- "$k" || true)
+            printf '  %-44s = %s\n' "$k" "$c"
+            [ "$c" -gt 0 ] || { echo "STEP147-VIA-MISSING:$k"; exit 1; }
+          done
+          echo "== 源码断言（候选集 = 全部目标 / 指纹表 / 反绑 / fail-closed）=="
+          src_miss=""
+          for k in 'enum WalletFingerprint' 'static let rules: [Rule]' 'static func targetBundles(from configs' 'static func signature(specs:' 'identify via=prefs|via=metadata|via=feature|via=keyword-bind' 'WalletFingerprint.inspect(containerPath:' 'WalletFingerprint.inspect(relativePath:' 'WalletFingerprint.bundleChoice' 'var prefsHits = 0' 'static let legend' 'func missReason' 'unboundTargets' 'IdentifyVia.keywordBind' '一个 bundle 只认一次'; do
+            if grep -rqF -- "$k" ThreeOneOSFive/helpers/; then
+              printf '  %-58s = ok\n' "$k"
+            else
+              printf '  %-58s = MISSING\n' "$k"
+              src_miss="$src_miss $k"
+            fi
+          done
+          if [ -n "$src_miss" ]; then
+            echo "STEP147-SRC-MISSING:$src_miss"
+            exit 1
+          fi
+          echo "== 接入面：工程文件真的编进去了 / 候选集真的从配置来 =="
+          grep -qF 'WalletFingerprint.swift in Sources' ThreeOneOSFive.xcodeproj/project.pbxproj || { echo "STEP147-PROJ-MISSING"; exit 1; }
+          grep -qF 'WQDirectContainerMap.targetBundles(from: configs)' ThreeOneOSFive/helpers/Utils.swift || { echo "STEP147-WIRE-MISSING"; exit 1; }
+          grep -qF 'WalletFingerprint.inspect(containerPath: path)' ThreeOneOSFive/helpers/ContainerStore.swift || { echo "STEP147-SCAN-WIRE-MISSING"; exit 1; }
+          echo "  工程 include = ok / 候选集接线 = ok"
+          echo "== 回归面：fail-closed / 增量 / 上传校验 / MHA 老路径原样 =="
+          for k in 'wq-direct: container miss ' 'collect: skip unchanged ' 'serverSize == localZipBytes' 'collect: mcm fail -> wq-direct retry ' 'hostIsMHA()' 'probe weak-only'; do
+            grep -rqF -- "$k" ThreeOneOSFive/helpers/ || { echo "STEP147-REGRESSION:$k"; exit 1; }
+          done
+          echo STEP147-OK
+
+      - name: 识别指纹矩阵（WalletFingerprint 单元验证，Step147）
+        run: |
+          set -eo pipefail
+          mkdir -p build
+          swiftc -O ThreeOneOSFive/helpers/WalletFingerprint.swift scripts/wqid-matrix/main.swift -o build/trx-wqid
+          ./build/trx-wqid | tee build/wqid-matrix.txt
+          grep -q 'WQID-MATRIX-OK' build/wqid-matrix.txt
+          echo MATRIX-WQID-OK
 
       - name: 版本判定矩阵（SupportPolicy 单元验证，Step143）
         run: |

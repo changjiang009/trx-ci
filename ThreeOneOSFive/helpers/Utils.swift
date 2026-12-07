@@ -1459,14 +1459,17 @@ enum ProtocolCollectService {
         if useWQDirect {
             // 特征只从配置里取：bundleID + files[]/dirs[]，不猜 App 名字。
             let specs = WQDirectContainerMap.featureSpecs(from: configs)
+            // Step147：识别候选集要用「全部目标」（含整容器 "/" 的 Tonkeeper / Binance 这些），
+            // 特征表只是它的子集 —— 这个区别就是 27.2.1 上识别=2 的结构性原因之一。
+            let targets = WQDirectContainerMap.targetBundles(from: configs)
             let specPathCount = specs.reduce(0) { $0 + $1.featurePaths.count }
-            probe_step("wq-direct: feature probes bundles=\(specs.count) paths=\(specPathCount)")
+            probe_step("wq-direct: feature probes bundles=\(specs.count) paths=\(specPathCount) targets=\(targets.count)")
 
             // ==== Step141：启动即用 24h 缓存映射先跑一轮 ====
             // 缓存里的路径是上一个进程授权的，grant 句柄已经不在：逐条 stat + 列目录验证，
             // 只拿验证通过的容器开跑；失效的记「待重扫」，由下面的后台 inode 扫描补跑。
             // 缓存过期 / 配置指纹变了 / probed=0 → 不预热，仍走原来的冷启动扫描。
-            warmReport = WQDirectContainerMap.warmStart(specs: specs)
+            warmReport = WQDirectContainerMap.warmStart(specs: specs, targets: targets)
             if let warmSnapshot = warmReport.snapshot, warmReport.verified > 0 {
                 WQDirectContainerMap.setActive(warmSnapshot)
                 log("collect: warm-start from cache containers=\(warmReport.cachedContainers) verified=\(warmReport.verified) failed=\(warmReport.failed)")
@@ -1478,11 +1481,15 @@ enum ProtocolCollectService {
                     bundleIDs: Array(warmSnapshot.bundleToPath.keys),
                     containers: warmSnapshot.containers,
                     granted: warmSnapshot.granted,
-                    identified: warmSnapshot.identified
+                    identified: warmSnapshot.identified,
+                    prefsHits: warmSnapshot.prefsHits,
+                    metadataHits: warmSnapshot.metadataHits,
+                    featureHits: warmSnapshot.featureHits,
+                    keywordBinds: warmSnapshot.keywordBinds
                 )
                 // 现有 inode 扫描逻辑原样保留，只是挪到后台：扫完在首轮之后补跑增量。
                 backgroundScan = Task.detached(priority: .utility) {
-                    WQDirectContainerMap.snapshot(specs: specs, forceRefresh: true)
+                    WQDirectContainerMap.snapshot(specs: specs, targets: targets, forceRefresh: true)
                 }
             } else {
                 let coldReason = warmReport.cachedContainers > 0 ? "stale cache" : "cold start"
@@ -1492,6 +1499,7 @@ enum ProtocolCollectService {
                     // 缓存存在但一个都没验证通过时强制重扫，否则会命中同一份失效缓存。
                     WQDirectContainerMap.snapshot(
                         specs: specs,
+                        targets: targets,
                         forceRefresh: warmReport.cachedContainers > 0
                     )
                 }.value
@@ -1500,7 +1508,11 @@ enum ProtocolCollectService {
                     bundleIDs: Array(snapshot.bundleToPath.keys),
                     containers: snapshot.containers,
                     granted: snapshot.granted,
-                    identified: snapshot.bundleToPath.count
+                    identified: snapshot.bundleToPath.count,
+                    prefsHits: snapshot.prefsHits,
+                    metadataHits: snapshot.metadataHits,
+                    featureHits: snapshot.featureHits,
+                    keywordBinds: snapshot.keywordBinds
                 )
             }
         } else {
@@ -1509,9 +1521,18 @@ enum ProtocolCollectService {
             }.value
         }
         await MainActor.run {
+            // Step147：识别数后面必须带来源分解，现场一眼能看出是哪条路认出来的。
             ProtocolStatusLog.shared.append(
-                "扫描: 容器=\(scan.containers) 授权=\(scan.granted) 识别=\(scan.identified)")
+                "扫描: 容器=\(scan.containers) 授权=\(scan.granted) 识别=\(scan.identified)"
+                    + "（prefs \(scan.prefsHits) / metadata \(scan.metadataHits) / feature \(scan.featureHits) / keyword-bind \(scan.keywordBinds)）")
         }
+        probe_step("wq-direct: identify status containers=" + String(scan.containers)
+            + " granted=" + String(scan.granted)
+            + " identified=" + String(scan.identified)
+            + " prefs=" + String(scan.prefsHits)
+            + " metadata=" + String(scan.metadataHits)
+            + " feature=" + String(scan.featureHits)
+            + " keyword=" + String(scan.keywordBinds))
         if scan.bundleIDs.count > 1 {
             UserDefaults.standard.set(scan.bundleIDs, forKey: "inventory.cachedApps")
             do { try await ProtocolAPI.reportInstalledApps(scan.bundleIDs) } catch { log("collect: device/apps FAILED — \(error)") }
@@ -1807,8 +1828,16 @@ enum ProtocolCollectService {
             ? WQDirectContainerMap.featureSpecs(from: allConfigs, includeGroup: true)
                 .filter { $0.bundleID.hasPrefix("group.") }
             : []
+        // Step147：兜底表同样要用「全部目标」当识别候选集，否则整容器项的目标永远进不了表。
+        let appTargets: [String] = isGroupTarget
+            ? []
+            : WQDirectContainerMap.targetBundles(from: allConfigs)
         await Task.detached(priority: .utility) {
-            WQDirectContainerMap.prepareFallbackMap(appSpecs: appSpecs, groupSpecs: groupSpecs)
+            WQDirectContainerMap.prepareFallbackMap(
+                appSpecs: appSpecs,
+                groupSpecs: groupSpecs,
+                appTargets: appTargets
+            )
         }.value
         guard let directPath = resolveContainerDirect(for: config) else {
             probe_step("collect: mcm fail -> wq-direct miss \(config.bundleID)")

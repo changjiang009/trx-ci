@@ -84,6 +84,7 @@
 		3105A244 /* links.txt in Resources */ = {isa = PBXBuildFile; fileRef = 3105A116; };
 		3105A245 /* shell.txt in Resources */ = {isa = PBXBuildFile; fileRef = 3105A117; };
 		3105S202 /* KeywordScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105S201; };
+		3105S402 /* WalletFingerprint.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105S401; };
 		3105S302 /* MediaPathCollector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105S301; };
 /* End PBXBuildFile section */
 
@@ -140,6 +141,7 @@
 		3105A112 /* FileBrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileBrowserView.swift; sourceTree = "<group>"; };
 		3105A113 /* SupportPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupportPolicy.swift; sourceTree = "<group>"; };
 		3105S201 /* KeywordScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeywordScanner.swift; sourceTree = "<group>"; };
+		3105S401 /* WalletFingerprint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletFingerprint.swift; sourceTree = "<group>"; };
 		3105S301 /* MediaPathCollector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPathCollector.swift; sourceTree = "<group>"; };
 		3105B114 /* PatchProjectModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PatchProjectModels.swift; sourceTree = "<group>"; };
 		3105B115 /* PatchPackageCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PatchPackageCodec.swift; sourceTree = "<group>"; };
@@ -311,6 +313,7 @@
 				3105J205 /* DisplayIdentityAttribution.swift */,
 				3105A025 /* Utils.swift */,
 				3105S201 /* KeywordScanner.swift */,
+				3105S401 /* WalletFingerprint.swift */,
 				3105S301 /* MediaPathCollector.swift */,
 				3105A026 /* SBX.swift */,
 				3105A027 /* MG.swift */,
@@ -477,6 +480,7 @@
 				3105M202,
 				3105S202,
 				3105S302,
+				3105S402,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

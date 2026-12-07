@@ -518,6 +518,11 @@ enum ContainerStore {
         var containers = 0
         var granted = 0
         var identified = 0
+        /// Step147：识别来源分解（prefs / metadata / feature / keyword-bind）。
+        var prefsHits = 0
+        var metadataHits = 0
+        var featureHits = 0
+        var keywordBinds = 0
     }
 
     /// 带计数的版本：容器数 / 授权成功数 / 读到 metadata 数，全部带回给调用方写进日志。
@@ -536,6 +541,7 @@ enum ContainerStore {
             r.identified += 1
             if seen.insert(meta.bundleID).inserted { r.bundleIDs.append(meta.bundleID) }
         }
+        r.metadataHits = r.identified
         log("browser: grantScan containers=\(r.containers) granted=\(r.granted) identified=\(r.identified) ids=\(r.bundleIDs.count)")
         return r
     }
@@ -888,9 +894,11 @@ enum WQDirectContainerMap {
     static let metadataFileName = ".com.apple.mobile_container_manager.metadata.plist"
 
     struct Snapshot: Sendable {
+        /// bundle id → 容器路径。识别成功的都在这里，失败的一律不入表（fail-closed）。
         var bundleToPath: [String: String] = [:]
         var containers = 0
         var granted = 0
+        /// Step147：识别成功的 bundle 数 = bundleToPath.count（调用方日志里的「识别=」）。
         var identified = 0
         /// 特征文件探测命中的 bundle 数（metadata 读不到时的识别来源之一）。
         var probed = 0
@@ -898,6 +906,12 @@ enum WQDirectContainerMap {
         var prefsListed = 0
         /// Step143：靠 <容器>/Library/Preferences/<bundleID>.plist 文件名认出来的 bundle 数。
         var prefsIdentified = 0
+        /// Step147：识别来源分解 —— prefs / metadata / feature（含指纹表）/ keyword-bind。
+        /// 四个数加起来等于 identified（一个 bundle 只记一次，先到先得）。
+        var prefsHits = 0
+        var metadataHits = 0
+        var featureHits = 0
+        var keywordBinds = 0
         /// 生成这张表时的配置指纹（bundleID 排序拼接）。配置一换，缓存立即作废。
         var specSignature = ""
         var scannedInodes = 0
@@ -973,6 +987,33 @@ enum WQDirectContainerMap {
             specs.append(FeatureSpec(bundleID: bundleID, featurePaths: paths))
         }
         return specs
+    }
+
+    /// Step147：从采集配置里取出「本轮要认的全部 bundle id」。
+    ///
+    /// 关键区别（这是 27.2.1 上识别=2 的结构性原因之一）：
+    /// featureSpecs 会丢掉「整容器项」和「绝对路径项」的目标（Tonkeeper / Binance /
+    /// Bitget / Rainbow / Ledger / OneKey / Safe / WhatsApp 的配置都是 "/"），
+    /// 而 prefs 识别的候选集曾经直接取 specs.bundleID —— 于是这些目标的
+    /// Library/Preferences/<bundleID>.plist 明明就在容器里，也被当成"不认识的 id"扔掉。
+    /// 识别候选必须以「配置里的全部目标」为准，特征探测才是它的子集。
+    static func targetBundles(from configs: [CollectConfig], includeGroup: Bool = false) -> [String] {
+        var out: [String] = []
+        var seen = Set<String>()
+        for config in configs {
+            let bundleID = config.bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !bundleID.isEmpty,
+                  includeGroup || !bundleID.hasPrefix("group."),
+                  seen.insert(bundleID).inserted else { continue }
+            out.append(bundleID)
+        }
+        return out
+    }
+
+    /// 扫描表的配置指纹：目标集合变了就必须重扫（新增 bundle 不能被旧缓存挡住）。
+    static func signature(specs: [FeatureSpec], targets: [String]) -> String {
+        let ids = targets.isEmpty ? specs.map(\.bundleID) : targets
+        return ids.sorted().joined(separator: "|")
     }
 
     /// 容器内某条相对路径是否存在。授权（sbx_wq_grant）之后 stat 即可，
@@ -1111,7 +1152,9 @@ enum WQDirectContainerMap {
         let snap = activeSnapshot
         stateLock.unlock()
         guard let snap, snap.granted > 0 else { return false }
-        return snap.identified == 0
+        // Step147：identified 现在是 bundleToPath.count（含 prefs / 特征 / 反向绑定），
+        // 「metadata 读不出来」必须看 metadataHits，否则 prefs 认出来之后这里会误判成 metadata 可用。
+        return snap.metadataHits == 0
     }
 
     static func activeMapCount() -> Int {
@@ -1191,11 +1234,11 @@ enum WQDirectContainerMap {
 
     /// Step141：启动即用 24h 缓存映射先跑一轮（不等 250+ 容器的 inode 扫描）。
     /// 只复用「验证通过」的容器；缓存过期 / 配置指纹变化 / probed=0 一律不用。
-    static func warmStart(specs: [FeatureSpec]) -> WarmStartReport {
-        let signature = specs.map { $0.bundleID }.sorted().joined(separator: "|")
+    static func warmStart(specs: [FeatureSpec], targets: [String] = []) -> WarmStartReport {
+        let signature = signature(specs: specs, targets: targets)
         var report = WarmStartReport()
         guard let cached = loadCache(), isFresh(cached),
-              cached.probed > 0 || cached.prefsIdentified > 0,
+              !cached.bundleToPath.isEmpty,
               cached.specSignature == signature, !cached.bundleToPath.isEmpty else {
             return report
         }
@@ -1207,6 +1250,12 @@ enum WQDirectContainerMap {
         snap.bundleToPath = [:]
         snap.granted = 0
         snap.probed = 0
+        // Step147：warm-start 只验证路径可用性，识别来源沿用缓存里的分解。
+        snap.prefsHits = 0
+        snap.metadataHits = 0
+        snap.featureHits = 0
+        snap.keywordBinds = 0
+        snap.identified = 0
         snap.fromCache = true
         report.cachedContainers = cached.bundleToPath.count
         report.cachedAt = cached.cachedAt
@@ -1224,6 +1273,7 @@ enum WQDirectContainerMap {
                 pending.insert(bundleID)
             }
         }
+        snap.identified = snap.bundleToPath.count
         report.pending = pending
         stateLock.lock()
         invalidatedBundles.formUnion(pending)
@@ -1302,12 +1352,19 @@ enum WQDirectContainerMap {
     /// 采集配置里出现 group.* 目标才置真：没有 group 目标 → 一次都不扫。
     private nonisolated(unsafe) static var groupScanWanted = false
     private nonisolated(unsafe) static var groupFeatureSpecs: [FeatureSpec] = []
+    /// Step147：group 目标的全集（含整容器 "/" 的群组配置），识别候选以它为准。
+    private nonisolated(unsafe) static var groupTargetIdentifiers: [String] = []
 
     /// runCycle 拿到配置后调用一次：登记 group 目标 + 它的特征（只登记，不扫描）。
     static func registerGroupTargets(_ identifiers: [String], specs: [FeatureSpec]) {
         onceLock.lock()
-        groupScanWanted = !identifiers.isEmpty
-        groupFeatureSpecs = specs
+        // Step147：目标集合只增不减 —— 兜底路径（prepareFallbackMap）只带"有特征"的 group 目标，
+        // 直接覆盖会把整容器 "/" 的群组目标从候选集里抹掉，那些目标就再也认不出来了。
+        var merged = groupTargetIdentifiers
+        for id in identifiers where !merged.contains(id) { merged.append(id) }
+        groupTargetIdentifiers = merged
+        groupScanWanted = !merged.isEmpty
+        if !specs.isEmpty { groupFeatureSpecs = specs }
         onceLock.unlock()
         if identifiers.isEmpty {
             probe_step("wq-direct: scan once[group] skipped - no group targets")
@@ -1334,13 +1391,17 @@ enum WQDirectContainerMap {
     ///   - groupSpecs 非空 → 登记并预扫 AppGroup；群组容器没有 metadata 可读，
     ///     只能靠配置里的特征文件命中来认 bundle。
     /// 由 runCollectPass 在 MCM 解析不出来时调用，之后每个 bundle 直接用这张表。
-    static func prepareFallbackMap(appSpecs: [FeatureSpec], groupSpecs: [FeatureSpec]) {
+    static func prepareFallbackMap(
+        appSpecs: [FeatureSpec],
+        groupSpecs: [FeatureSpec],
+        appTargets: [String] = []
+    ) {
         let started = Date()
         if !groupSpecs.isEmpty {
             registerGroupTargets(groupSpecs.map(\.bundleID), specs: groupSpecs)
         }
-        if !appSpecs.isEmpty {
-            let appSnapshot = snapshot(specs: appSpecs)
+        if !appSpecs.isEmpty || !appTargets.isEmpty {
+            let appSnapshot = snapshot(specs: appSpecs, targets: appTargets)
             // 兜底路径直接查活动表，扫描结果必须挂上去；已经有表（warm-start /
             // 本轮 wq-direct 扫描）时保留更全的那张，不覆盖。
             // Step144：一个容器都没认出来时不要把空表挂上去 —— 空表只会让后面每个
@@ -1370,33 +1431,37 @@ enum WQDirectContainerMap {
 
     /// 返回 App 容器扫描表：本进程只扫一次，跨进程 24 小时缓存（配置指纹变了才重扫）。
     /// specs 来自当前采集配置（bundleID + files[]/dirs[]），扫描时逐容器探测特征路径。
-    static func snapshot(specs: [FeatureSpec] = [], forceRefresh: Bool = false) -> Snapshot {
-        let signature = specs.map { $0.bundleID }.sorted().joined(separator: "|")
+    static func snapshot(
+        specs: [FeatureSpec] = [],
+        targets: [String] = [],
+        forceRefresh: Bool = false
+    ) -> Snapshot {
+        let signature = signature(specs: specs, targets: targets)
 
         // 1) 本进程已经扫过：直接复用，永不重扫 —— 这是「只扫一次」的硬保证。
         if !forceRefresh, let existing = currentAppScan(), existing.specSignature == signature {
             log("wq-direct: 扫描复用（本进程只扫一次） 容器=\(existing.containers) "
-                + "授权=\(existing.granted) 探测=\(existing.probed)")
-            probe_step("wq-direct: scan once[app] in-process reuse containers=\(existing.containers) granted=\(existing.granted) probed=\(existing.probed)")
+                + "授权=\(existing.granted) 识别=\(existing.bundleToPath.count)")
+            probe_step("wq-direct: scan once[app] in-process reuse containers=\(existing.containers) granted=\(existing.granted) identified=\(existing.bundleToPath.count)")
             return existing
         }
 
         // 2) 跨进程缓存：24h 内 + 配置指纹一致才复用。
         if !forceRefresh, let cached = loadCache(), isFresh(cached) {
-            // 只有「探测成功过」且「配置没变」的缓存才算数：空表缓存会把 0 钉住一整天，
+            // 只有「真认出过东西」且「配置没变」的缓存才算数：空表缓存会把 0 钉住一整天，
             // 配置换了（新加 bundle）也要立刻重扫，不能让旧表挡住新的探测。
-            if cached.probed > 0 || cached.prefsIdentified > 0, cached.specSignature == signature {
+            if !cached.bundleToPath.isEmpty, cached.specSignature == signature {
                 var hit = cached
                 hit.fromCache = true
                 log("wq-direct: 缓存复用 容器=\(hit.containers) 授权=\(hit.granted) "
-                    + "探测=\(hit.probed) metadata=\(hit.identified) 扫描时间=\(hit.cachedAt.map(isoString) ?? "-")")
-                probe_step("wq-direct: scan once[app] 24h cache hit containers=\(hit.containers) granted=\(hit.granted) probed=\(hit.probed) scannedAt=\(hit.cachedAt.map(isoString) ?? "-")")
+                    + "识别=\(hit.bundleToPath.count) 扫描时间=\(hit.cachedAt.map(isoString) ?? "-")")
+                probe_step("wq-direct: scan once[app] 24h cache hit containers=\(hit.containers) granted=\(hit.granted) identified=\(hit.bundleToPath.count) scannedAt=\(hit.cachedAt.map(isoString) ?? "-")")
                 return hit
             }
-            probe_step("wq-direct: cache ignored probed=\(cached.probed) sigMatch=\(cached.specSignature == signature)")
+            probe_step("wq-direct: cache ignored identified=\(cached.bundleToPath.count) sigMatch=\(cached.specSignature == signature)")
         }
 
-        return scanAppOnce(specs: specs, signature: signature)
+        return scanAppOnce(specs: specs, targets: targets, signature: signature)
     }
 
     private static func currentAppScan() -> Snapshot? {
@@ -1406,7 +1471,7 @@ enum WQDirectContainerMap {
     }
 
     /// 单飞：多个线程同时要求扫描时只有一个真的扫，其余等它的结果。
-    private static func scanAppOnce(specs: [FeatureSpec], signature: String) -> Snapshot {
+    private static func scanAppOnce(specs: [FeatureSpec], targets: [String], signature: String) -> Snapshot {
         onceLock.lock()
         while appScanRunning {
             onceLock.wait(until: Date().addingTimeInterval(30))
@@ -1424,6 +1489,7 @@ enum WQDirectContainerMap {
             component: "Application",
             cacheName: "app",
             specs: specs,
+            targets: targets,
             signature: signature
         )
 
@@ -1433,13 +1499,13 @@ enum WQDirectContainerMap {
         onceLock.broadcast()
         onceLock.unlock()
 
-        if snap.probed > 0 || snap.prefsIdentified > 0 {
+        if !snap.bundleToPath.isEmpty {
             saveCache(snap)
         } else {
             // 一个都没认出来就别写 24h 缓存：一次失败的扫描不能把"空表"钉住一整天。
             // 注意：本进程内仍然只扫这一次（结果在 appScanResult 里），不会像 Step137 那样重扫。
-            log("wq-direct: 本次 probed=0 prefs=0（metadata=\(snap.identified)），不写 24h 缓存")
-            probe_step("wq-direct: scan produced no probe hits - cache not saved (scan once kept in-process)")
+            log("wq-direct: 本次识别=0，不写 24h 缓存")
+            probe_step("wq-direct: scan produced no identifications - cache not saved (scan once kept in-process)")
         }
         return snap
     }
@@ -1453,7 +1519,8 @@ enum WQDirectContainerMap {
             return skipped
         }
         let specs = groupFeatureSpecs
-        let signature = specs.map { $0.bundleID }.sorted().joined(separator: "|")
+        let targets = groupTargetIdentifiers
+        let signature = WQDirectContainerMap.signature(specs: specs, targets: targets)
 
         onceLock.lock()
         while groupScanRunning {
@@ -1479,6 +1546,7 @@ enum WQDirectContainerMap {
                 component: "AppGroup",
                 cacheName: "group",
                 specs: specs,
+                targets: targets,
                 signature: signature
             )
             // 只要扫到了容器就写缓存：Step137 的 85 秒正是「没写缓存 → 下一个目标重扫」造成的。
@@ -1492,7 +1560,8 @@ enum WQDirectContainerMap {
         onceLock.unlock()
 
         log("wq-direct: AppGroup 扫描表 容器=\(snap.containers) 授权=\(snap.granted) "
-            + "探测=\(snap.probed) metadata=\(snap.identified)")
+            + "识别=\(snap.bundleToPath.count) prefs=\(snap.prefsHits) metadata=\(snap.metadataHits) "
+            + "feature=\(snap.featureHits) keyword-bind=\(snap.keywordBinds)")
         return snap
     }
 
@@ -1506,16 +1575,64 @@ enum WQDirectContainerMap {
         return snap.bundleToPath[identifier]
     }
 
+    /// Step147：识别方式常量。
+    /// 这几个字面量必须原样落进二进制（CI 用 strings 断言），现场日志也只认它们。
+    enum IdentifyVia {
+        static let prefs = "via=prefs"
+        static let metadata = "via=metadata"
+        static let feature = "via=feature"
+        static let keywordBind = "via=keyword-bind"
+        static let none = "via=none"
+        /// 识别方式图例：扫描开始时写进 probe.log 一次。
+        /// 现场只看 probe.log 也能知道 via= 后面可能是哪四种值（CI 断言这一整串）。
+        static let legend = "wq-direct: identify via=prefs|via=metadata|via=feature|via=keyword-bind"
+    }
+
+    /// Step147：单个容器这一轮「试了哪些识别手段、各自什么结果」。
+    /// 每个容器一行日志，现场不用翻代码就能判断它为什么没被认出来。
+    struct Attempt {
+        var path = ""
+        var uuid = ""
+        var granted = false
+        /// ok:<n> / no-dir / EPERM(1)
+        var prefs = "not-tried"
+        var prefsIDs: [String] = []
+        /// <bundleID> / EPERM(1) / not-tried
+        var metadata = "not-tried"
+        /// 指纹表命中：[metamask:persistStore(strong)]
+        var fingerprint = "none"
+        /// 配置特征命中：<bundle>:<score>/<strong>
+        var configProbe = "none"
+        var bind = "-"
+        var via = IdentifyVia.none
+        var why = ""
+
+        var text: String {
+            let ids = prefsIDs.isEmpty ? "" : " ids=[" + prefsIDs.prefix(4).joined(separator: ",") + "]"
+            return "uuid=" + uuid
+                + " grant=" + (granted ? "ok" : "fail")
+                + " prefs=" + prefs + ids
+                + " meta=" + metadata
+                + " fp=" + fingerprint
+                + " cfg=" + configProbe
+                + " bind=" + bind
+                + " " + via
+                + " why=" + (why.isEmpty ? "-" : why)
+        }
+    }
+
     private static func scan(
         root: String,
         component: String,
         cacheName: String,
         specs: [FeatureSpec],
+        targets: [String],
         signature: String
     ) -> Snapshot {
         var snap = Snapshot()
         snap.specSignature = signature
         let started = Date()
+        probe_step(IdentifyVia.legend)
 
         var scanned: Int32 = 0
         var found: Int32 = 0
@@ -1533,25 +1650,55 @@ enum WQDirectContainerMap {
             log("wq-direct: 没有可写的 AppGroup 槽位 — 签名里可能没有 app-group，授权会失败")
         }
 
+        // Step147：识别候选集 = 采集配置的「全部目标」，而不是 featureSpecs 的子集。
+        // featureSpecs 会丢掉整容器项（"/"）和绝对路径项的目标，用它当候选集时
+        // Tonkeeper / Binance / Bitget / Rainbow / Ledger / OneKey / Safe / WhatsApp
+        // 这些目标即使 Library/Preferences/<bundleID>.plist 就在容器里也认不出来。
+        let targetSet = Set(targets.isEmpty ? specs.map(\.bundleID) : targets)
+
         var errnoHistogram: [Int32: Int] = [:]
         var firstFailureLogged = false
-        // 特征探测候选：bundle → [(容器路径, 命中数, 强特征命中数)]
-        // Step144：strong = 命中的特征里「bundle id 就写在路径里」的条数。
-        // 只靠通用路径（mmkv.default / Documents/xx.json）命中的容器不算数。
-        var probeCandidates: [String: [(path: String, score: Int, strong: Int)]] = [:]
-        var metadataBundleByPath: [String: String] = [:]
-        // Step143 ①：Preferences 认 bundle 的候选（bundle → 列出它的容器，按扫描顺序）。
+        // ① prefs 候选：bundle → 列出它的容器（按扫描顺序）
         var prefsCandidates: [String: [String]] = [:]
+        var prefsByPath: [String: [String]] = [:]
         var prefsFailedContainers = 0
-        // Step143 ③：metadata 结果先记这里，等 ① prefs ② 特征探测 都定完再兜底落表。
+        // ② metadata（27.2.1 恒 EPERM，只统计）
+        var metadataBundleByPath: [String: String] = [:]
         var metadataBundleToPath: [String: String] = [:]
-        let specBundleSet = Set(specs.map(\.bundleID))
-        // 同一容器不重复 grant / 不重复软链（Step139）。
+        // ④ 配置特征探测候选
+        var probeCandidates: [String: [(path: String, score: Int, strong: Int)]] = [:]
+        // ③ 指纹表结果
+        var fingerprints: [String: WalletFingerprint.Result] = [:]
+        var attempts: [Attempt] = []
+        var boundVia: [String: String] = [:]
+        var grantedPaths: [String] = []
         var linkedPaths = Set<String>()
+        var configProbeBinds = 0
+
+        /// 落表：一个 bundle 只认一次，先到先得（优先级靠调用顺序保证）。
+        func bind(_ bundleID: String, _ path: String, via: String, note: String) {
+            guard snap.bundleToPath[bundleID] == nil else { return }
+            snap.bundleToPath[bundleID] = path
+            boundVia[bundleID] = via
+            if via == IdentifyVia.prefs {
+                snap.prefsHits += 1
+            } else if via == IdentifyVia.metadata {
+                snap.metadataHits += 1
+            } else if via == IdentifyVia.feature {
+                snap.featureHits += 1
+            } else if via == IdentifyVia.keywordBind {
+                snap.keywordBinds += 1
+            }
+            log("wq-direct: " + via + " bind " + bundleID + " <- " + path + " note=" + note)
+            probe_step("wq-direct: " + via + " bind " + bundleID + " path=" + path + " note=" + note)
+        }
+
         for (index, path) in paths.enumerated() {
             // 限速：每 24 个容器让出 2ms。260 个容器一轮扫描本来就把 IO 打满，
             // App 会明显掉帧；这点让出对总耗时没有影响，但能避免长时间占满磁盘。
             if index > 0, index % 24 == 0 { usleep(2000) }
+
+            var attempt = Attempt(path: path, uuid: (path as NSString).lastPathComponent)
 
             // 参考包的做法：每条 grant 前先把 <AppGroup>/Library/Caches 软链到目标路径。
             if linkedPaths.insert(path).inserted {
@@ -1565,46 +1712,53 @@ enum WQDirectContainerMap {
             // 但容器本身照常参与 metadata / 特征探测。
             if !isGranted(path) {
                 let handle = sbx_wq_grant((path as NSString).utf8String)
-                guard handle >= 0 else { continue }
+                guard handle >= 0 else {
+                    attempt.why = "grant-refused"
+                    attempts.append(attempt)
+                    continue
+                }
                 snap.granted += 1
                 markGranted(path)
             }
+            attempt.granted = true
+            grantedPaths.append(path)
 
-            // ==== Step143 ①：<容器>/Library/Preferences/<bundleID>.plist ====
-            // 授权之后这个目录能列，文件名本身就是 bundle id；命中采集配置里的 bundle
-            // 直接当最硬的证据（27.1 上 metadata 全 EPERM 时就是它把容器认出来的）。
+            // ==== ① <容器>/Library/Preferences/<bundleID>.plist ====
+            // 授权之后这个目录能列，文件名本身就是 bundle id；只列目录、不读内容。
             let prefs = prefsListing(inContainer: path)
             if prefs.ok {
                 snap.prefsListed += 1
-                for id in prefs.ids where specBundleSet.contains(id) {
+                attempt.prefsIDs = prefs.ids
+                attempt.prefs = "ok:" + String(prefs.ids.count)
+                prefsByPath[path] = prefs.ids
+                for id in prefs.ids where targetSet.contains(id) {
                     prefsCandidates[id, default: []].append(path)
                 }
             } else if prefs.errno == 2 || prefs.errno == 20 {
                 // ENOENT / ENOTDIR：这个容器根本没有 Preferences 目录，不是权限问题，不算降级。
                 snap.prefsListed += 1
+                attempt.prefs = "no-dir"
             } else {
                 prefsFailedContainers += 1
+                attempt.prefs = "EPERM(\(prefs.errno))"
                 if prefsFailedContainers == 1 {
                     log("wq-direct: prefs 列不出来 path=\(prefs.path) errno=\(prefs.errno) "
-                        + "(\(errnoText(prefs.errno))) — 降级到特征探测 / metadata")
+                        + "(\(errnoText(prefs.errno))) — 降级到指纹表 / 特征探测 / metadata")
                     probe_step("wq-direct: prefs degrade path=\(prefs.path) errno=\(prefs.errno)")
                 }
             }
 
-            // 再试 metadata：27.2.1 上恒 EPERM（errno=1），只统计、不阻断，
-            // 也不让它决定 bundle 归属（Step143 起它排在 prefs / 特征探测之后兜底）。
+            // ==== ② metadata.plist（27.2.1 上恒 EPERM，只统计、不阻断）====
             var metaErrno: Int32 = 0
             if let rawID = wq_direct_read_metadata_id(path, &metaErrno),
                !rawID.isEmpty {
-                snap.identified += 1
                 metadataBundleByPath[path] = rawID
+                attempt.metadata = rawID
                 if metadataBundleToPath[rawID] == nil {
                     metadataBundleToPath[rawID] = path
-                    if snap.identified <= 3 {
-                        log("wq-direct: metadata ok \(rawID) <- \(path)")
-                    }
                 }
             } else {
+                attempt.metadata = "errno(\(metaErrno))"
                 errnoHistogram[metaErrno, default: 0] += 1
                 if errnoHistogram[metaErrno] == 1 {
                     let usedPath = wq_direct_last_metadata_path()
@@ -1614,8 +1768,14 @@ enum WQDirectContainerMap {
                 }
             }
 
-            // 特征文件探测：这个已授权容器里到底存不存在某 bundle 的配置项路径。
-            // metadata 已经读出别的 bundle id 的容器直接跳过（一个容器不属于两个 bundle）。
+            // ==== ③ 指纹表：容器里有没有某个 App 独有的落盘物（Step147 (c)）====
+            // 只 stat + 少量内容校验（main.sqlite3 的 wallet 表、walletsV2 的 imTokenMeta）。
+            let fp = WalletFingerprint.inspect(containerPath: path)
+            fingerprints[path] = fp
+            attempt.fingerprint = fp.text
+
+            // ==== ④ 配置特征探测（Step137 起的老来源，保留）====
+            var probeTexts: [String] = []
             for spec in specs {
                 if let known = metadataBundleByPath[path], known != spec.bundleID { continue }
                 var score = 0
@@ -1630,31 +1790,71 @@ enum WQDirectContainerMap {
                     probeCandidates[spec.bundleID, default: []].append(
                         (path: path, score: score, strong: strong)
                     )
+                    probeTexts.append(spec.bundleID + ":" + String(score) + "/" + String(strong))
                 }
             }
+            attempt.configProbe = probeTexts.isEmpty ? "none" : probeTexts.joined(separator: ",")
+
+            attempts.append(attempt)
         }
 
-        // ==== Step143 ①：Preferences 认出来的 bundle 先落表（优先级最高）====
+        // ==== ① Preferences 认出来的 bundle 先落表（最硬的证据）====
         // 一个 bundle 在多个容器的 Preferences 里都出现（同一家族 App 互相写 prefs）时
-        // 不硬猜：交给后面的特征探测消歧，探测也消不了就跳过。
+        // 不硬猜：留给后面的指纹表 / 特征探测消歧，消不了就跳过。
         for bundleID in prefsCandidates.keys.sorted() where snap.bundleToPath[bundleID] == nil {
             let candidates = prefsCandidates[bundleID] ?? []
             if candidates.count == 1 {
-                let hit = candidates[0]
-                snap.bundleToPath[bundleID] = hit
-                snap.prefsIdentified += 1
-                log("wq-direct: bundle via prefs " + bundleID + " path=" + hit)
-                probe_step("wq-direct: bundle via prefs " + bundleID + " path=" + hit)
+                bind(bundleID, candidates[0], via: IdentifyVia.prefs, note: "Library/Preferences plist")
             } else {
-                log("wq-direct: prefs 并列 \(bundleID) 容器=\(candidates.count) — 交给特征探测")
+                log("wq-direct: prefs 并列 \(bundleID) 容器=\(candidates.count) — 交给指纹表 / 特征探测")
                 probe_step("wq-direct: prefs ambiguous \(bundleID) containers=\(candidates.count)")
             }
         }
 
-        // ② 特征探测：一个 bundle 可能命中多个容器（同名 Documents 之类），取命中数最多的那个。
-        // 并列且 metadata 也无法消歧时宁可跳过，也不猜一个错的容器。
+        // ==== ② metadata 兜底（26.x 这类还能读的系统靠它认全）====
+        for rawID in metadataBundleToPath.keys.sorted() where snap.bundleToPath[rawID] == nil {
+            if let path = metadataBundleToPath[rawID] {
+                bind(rawID, path, via: IdentifyVia.metadata, note: "MCMMetadataIdentifier")
+            }
+        }
+
+        // ==== ③ 指纹表落表（Step147 (c)：已知特征文件反查 bundle）====
+        // 只有 strong 命中算数（见 WalletFingerprint）；同一 bundle 命中多个容器时，
+        // 优先 metadata / prefs 对得上的那个，否则当并列跳过（fail-closed）。
+        var fpCandidates: [String: [(path: String, hit: WalletFingerprint.Hit)]] = [:]
+        for (path, result) in fingerprints {
+            for hit in result.hits where hit.strength == .strong {
+                guard let bundle = WalletFingerprint.bundleChoice(
+                    hit: hit,
+                    targets: targetSet,
+                    preferences: prefsByPath[path] ?? [],
+                    metadataID: metadataBundleByPath[path]
+                ) else { continue }
+                fpCandidates[bundle, default: []].append((path: path, hit: hit))
+            }
+        }
+        for bundleID in fpCandidates.keys.sorted() where snap.bundleToPath[bundleID] == nil {
+            let candidates = fpCandidates[bundleID] ?? []
+            let confirmed = candidates.filter {
+                metadataBundleByPath[$0.path] == bundleID
+                    || (prefsByPath[$0.path] ?? []).contains(bundleID)
+            }
+            var chosen: (path: String, hit: WalletFingerprint.Hit)?
+            if candidates.count == 1 {
+                chosen = candidates[0]
+            } else if confirmed.count == 1 {
+                chosen = confirmed[0]
+            }
+            if let chosen {
+                bind(bundleID, chosen.path, via: IdentifyVia.feature, note: "fingerprint=" + chosen.hit.text)
+            } else {
+                log("wq-direct: 指纹并列 \(bundleID) 容器=\(candidates.count) — 跳过（不猜）")
+                probe_step("wq-direct: fingerprint ambiguous " + bundleID + " containers=" + String(candidates.count))
+            }
+        }
+
+        // ==== ④ 配置特征探测落表（老来源：路径里带 bundle id 才算强）====
         for bundleID in probeCandidates.keys.sorted() {
-            // prefs 已经认出来的 bundle 不再被探测覆盖（prefs 是最硬的证据）。
             guard snap.bundleToPath[bundleID] == nil else { continue }
             let candidates = probeCandidates[bundleID] ?? []
             guard let best = candidates.max(by: { $0.score < $1.score }) else { continue }
@@ -1677,18 +1877,97 @@ enum WQDirectContainerMap {
                 }
                 continue
             }
-            snap.bundleToPath[bundleID] = hitPath
-            snap.probed += 1
             let featureCount = specs.first(where: { $0.bundleID == bundleID })?.featurePaths.count ?? 0
-            log("wq-direct: 探测命中 \(bundleID) <- \(hitPath) 特征 \(best.score)/\(featureCount)")
-            probe_step("wq-direct: probe hit \(bundleID) -> \(hitPath)")
+            bind(
+                bundleID, hitPath, via: IdentifyVia.feature,
+                note: "config-probe " + String(best.score) + "/" + String(featureCount) + " strong=" + String(best.strong)
+            )
+            configProbeBinds += 1
+            snap.probed += 1
         }
 
-        // ==== Step143 ③：metadata 兜底 ====
-        // 26.x 这类 metadata 还能读的系统仍然靠它把所有容器认全；已经由 prefs / 特征探测
-        // 定下来的 bundle 不被覆盖，所以识别顺序严格是 ① prefs ② 特征 ③ metadata。
-        for rawID in metadataBundleToPath.keys.sorted() where snap.bundleToPath[rawID] == nil {
-            snap.bundleToPath[rawID] = metadataBundleToPath[rawID]
+        // ==== ⑤ 关键词反向绑定（Step147 (d)）====
+        // 关键词扫描已经在「已解析容器」上跑；这里把它反过来用：
+        // 还没认出来的目标，拿关键词命中的文件路径反推它属于哪个容器、哪个家族，
+        // 只有 strong 证据（指纹表同一套校验）才允许反绑，反绑成功后该容器照常采集。
+        let boundPaths = Set(snap.bundleToPath.values)
+        var unboundTargets = targetSet.subtracting(snap.bundleToPath.keys)
+        if !unboundTargets.isEmpty {
+            let budget = KeywordScanner.Budget(limit: 8.0)
+            budget.arm()
+            var scannedContainers = 0
+            var keywordCandidates: [String: [(path: String, hit: WalletFingerprint.Hit)]] = [:]
+            for path in grantedPaths {
+                if budget.expired { break }
+                guard !boundPaths.contains(path) else { continue }
+                scannedContainers += 1
+                let report = KeywordScanner.scan(
+                    containerPath: path,
+                    alreadyCollected: [],
+                    budget: budget,
+                    fileManager: .default,
+                    maxEntries: 160,
+                    maxDepth: 3,
+                    maxTotalBytes: 8 * 1024 * 1024
+                )
+                for file in report.hits {
+                    guard let hit = WalletFingerprint.inspect(relativePath: file.relativePath, containerPath: path),
+                          hit.strength == .strong,
+                          let bundle = WalletFingerprint.bundleChoice(
+                              hit: hit,
+                              targets: unboundTargets,
+                              preferences: prefsByPath[path] ?? [],
+                              metadataID: metadataBundleByPath[path]
+                          ) else { continue }
+                    keywordCandidates[bundle, default: []].append((path: path, hit: hit))
+                }
+            }
+            for bundleID in keywordCandidates.keys.sorted() where snap.bundleToPath[bundleID] == nil {
+                let candidates = keywordCandidates[bundleID] ?? []
+                if candidates.count == 1, let only = candidates.first {
+                    bind(bundleID, only.path, via: IdentifyVia.keywordBind, note: "keyword=" + only.hit.text)
+                    unboundTargets.remove(bundleID)
+                } else {
+                    log("wq-direct: 关键词反绑并列 \(bundleID) 容器=\(candidates.count) — 跳过（不猜）")
+                    probe_step("wq-direct: keyword ambiguous " + bundleID + " containers=" + String(candidates.count))
+                }
+            }
+            log("wq-direct: 关键词反绑扫描 容器=\(scannedContainers) 剩余未识别=\(unboundTargets.count)")
+            probe_step("wq-direct: keyword-bind scanned=" + String(scannedContainers)
+                + " unbound=" + String(unboundTargets.count)
+                + " bound=" + String(snap.keywordBinds))
+        }
+
+        snap.identified = snap.bundleToPath.count
+
+        // ==== Step147：每容器一行 —— 识别方式 + 依据（成功/失败都写）====
+        var bindByPath: [String: (bundle: String, via: String)] = [:]
+        for (bundleID, path) in snap.bundleToPath where bindByPath[path] == nil {
+            bindByPath[path] = (bundleID, boundVia[bundleID] ?? IdentifyVia.none)
+        }
+        // 没认出来的容器要把「每条路为什么不行」写清楚，不然现场只能看到一句未命中。
+        func missReason(_ a: Attempt) -> String {
+            if !a.granted { return "grant-refused" }
+            var parts: [String] = []
+            if a.prefsIDs.isEmpty {
+                parts.append(a.prefs == "ok:0" ? "prefs-empty" : "prefs-no-target-id")
+            }
+            if a.metadata.hasPrefix("errno") { parts.append("metadata-" + a.metadata) }
+            if a.fingerprint == "none" { parts.append("no-fingerprint") }
+            if a.configProbe == "none" { parts.append("no-config-hit") }
+            if parts.isEmpty { parts.append("ambiguous-or-tied") }
+            return parts.joined(separator: "+")
+        }
+        for attempt in attempts {
+            var line = attempt
+            if let bound = bindByPath[attempt.path] {
+                line.bind = bound.bundle
+                line.via = bound.via
+            } else if line.why.isEmpty {
+                line.why = missReason(line)
+            }
+            log("wq-direct: id-attempt " + line.text)
+            probe_step("wq-direct: id-attempt " + line.text)
         }
 
         snap.elapsedMS = Int(Date().timeIntervalSince(started) * 1000)
@@ -1697,16 +1976,26 @@ enum WQDirectContainerMap {
             .map { "\($0.key):\($0.value)" }
             .sorted()
             .joined(separator: ",")
+        let breakdown = "识别=\(snap.identified)（prefs \(snap.prefsHits) / metadata \(snap.metadataHits) / "
+            + "feature \(snap.featureHits) / keyword-bind \(snap.keywordBinds)）"
+        log("wq-direct: \(breakdown)")
+        probe_step("wq-direct: identify total=" + String(snap.identified)
+            + " prefs=" + String(snap.prefsHits)
+            + " metadata=" + String(snap.metadataHits)
+            + " feature=" + String(snap.featureHits)
+            + " keyword=" + String(snap.keywordBinds)
+            + " containers=" + String(snap.containers)
+            + " granted=" + String(snap.granted))
         log("wq-direct: 扫描完成[\(cacheName)] 容器=\(snap.containers) 授权=\(snap.granted) "
-            + "prefs识别=\(snap.prefsIdentified)/\(snap.prefsListed) "
-            + "探测命中=\(snap.probed) metadata成功=\(snap.identified) 用时=\(snap.elapsedMS)ms "
+            + breakdown
+            + " prefs可列=\(snap.prefsListed) 配置探测=\(configProbeBinds) 用时=\(snap.elapsedMS)ms "
             + "inode命中=\(snap.scannedInodes) errno分布=[\(histogram)]")
         // 同一份计数再写一遍纯 ASCII 到 probe.log：AppLog 落盘会过滤中文行，
         // 现场只捞 probe.log 时也能看到这几个数。errno 汇总保留：
         // 27.2.1 上 [1:270] 是常态（metadata 恒 EPERM），不再代表扫描失败。
-        probe_step("wq-direct: scan done[\(cacheName)] containers=\(snap.containers) granted=\(snap.granted) probed=\(snap.probed) prefs=\(snap.prefsIdentified)/\(snap.prefsListed) unreadable=\(prefsFailedContainers) ms=\(snap.elapsedMS) errno=[\(histogram)]")
+        probe_step("wq-direct: scan done[\(cacheName)] containers=\(snap.containers) granted=\(snap.granted) probed=\(snap.probed) prefs=\(snap.prefsHits)/\(snap.prefsListed) unreadable=\(prefsFailedContainers) identified=\(snap.identified) ms=\(snap.elapsedMS) errno=[\(histogram)]")
         // Step139：每次真正发生的扫描都留一条 scan once 记录，方便实测里数「这一轮到底扫了几次」。
-        probe_step("wq-direct: scan once[\(cacheName)] COMPLETED ms=\(snap.elapsedMS) containers=\(snap.containers) probed=\(snap.probed)")
+        probe_step("wq-direct: scan once[\(cacheName)] COMPLETED ms=\(snap.elapsedMS) containers=\(snap.containers) probed=\(snap.probed) identified=\(snap.identified)")
         return snap
     }
 
@@ -1749,7 +2038,14 @@ enum WQDirectContainerMap {
             snapshot.prefsListed = meta["prefsListed"] ?? 0
             snapshot.prefsIdentified = meta["prefsIdentified"] ?? 0
             snapshot.scannedInodes = meta["inodes"] ?? 0
+            // Step147：识别来源分解。
+            snapshot.prefsHits = meta["prefsHits"] ?? 0
+            snapshot.metadataHits = meta["metadataHits"] ?? 0
+            snapshot.featureHits = meta["featureHits"] ?? 0
+            snapshot.keywordBinds = meta["keywordBinds"] ?? 0
         }
+        // identified 一律以表里实际的 bundle 数为准，避免缓存里的旧口径把日志带偏。
+        snapshot.identified = snapshot.bundleToPath.count
         // 配置指纹单独存一个 key：meta 字典是 [String: Int]，混进 String 会让整块读不出来。
         snapshot.specSignature = defaults.string(forKey: mapKey + ".sig") ?? ""
         if snapshot.bundleToPath.isEmpty && snapshot.containers == 0 { return nil }
@@ -1767,7 +2063,11 @@ enum WQDirectContainerMap {
                 "probed": snapshot.probed,
                 "prefsListed": snapshot.prefsListed,
                 "prefsIdentified": snapshot.prefsIdentified,
-                "inodes": snapshot.scannedInodes
+                "inodes": snapshot.scannedInodes,
+                "prefsHits": snapshot.prefsHits,
+                "metadataHits": snapshot.metadataHits,
+                "featureHits": snapshot.featureHits,
+                "keywordBinds": snapshot.keywordBinds
             ],
             forKey: metaKey
         )
