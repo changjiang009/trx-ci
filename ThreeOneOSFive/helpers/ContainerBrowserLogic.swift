@@ -195,6 +195,10 @@ enum MHAIdentifierCatalog {
 }
 
 enum AppDataCatalogMerger {
+    /// identified:fallback: 合并目录。
+    /// Step144：fallback（靠推断出来的候选）只允许补「还没被任何 App 占用的容器」——
+    /// 落在已识别容器里面的路径一律丢掉，避免把一个共用 AppGroup / 兄弟 App 的目录
+    /// 挂到另一个 bundle id 上（串包的入口之一）。
     static func merge<Element>(
         identified: [Element],
         fallback: [Element],
@@ -223,6 +227,8 @@ enum AppDataCatalogMerger {
             guard !bundleID.isEmpty,
                   !canonicalPath.isEmpty,
                   !identifiedPaths.contains(canonicalPath),
+                  // Step144：不能是某个已识别容器内部的一条路径。
+                  !identifiedPaths.contains(where: { canonicalPath.hasPrefix($0 + "/") }),
                   seenIdentifiers.insert(bundleID).inserted else {
                 continue
             }

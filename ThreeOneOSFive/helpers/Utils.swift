@@ -1086,6 +1086,176 @@ private final class BootstrapRace: @unchecked Sendable {
     }
 }
 
+// ===========================================================================
+//  Step144：串包防护
+//
+//  背景：wq-direct 用「采集配置里的相对路径」当容器特征，而 mmkv.default /
+//  Documents/*.json 这类路径在几十个 App 里都存在。特征探测一旦认错容器，
+//  整容器采集就会把别人的钱包数据打进这一包（实测 Coin98 / Uniswap 的包里出现
+//  @MetaMask: 键，两台设备四次采集 md5 相同 = 采的是同一个别人的容器）。
+//
+//  两道闸：
+//    1) 内容指纹 CollectBundleFingerprint：容器 / 暂存目录里出现别的 App 的强特征、
+//       同时找不到本 App 的任何标识 → 判串包，丢弃并记 mismatchBundle；
+//    2) 每包 manifest.json CollectManifest：记录 bundleId / 容器路径 / 命中文件，
+//       事后能直接看出这包是从哪个容器抓的。
+// ===========================================================================
+enum CollectBundleFingerprint {
+    struct Verdict {
+        /// 通过：没发现别的 App 的特征，或本 App 的特征也在。
+        var ok = true
+        /// 是否真的读到了本 App 的标识（共用 AppGroup 判定要求它为真）。
+        var hasOwnEvidence = false
+        /// 期望看到的标识（日志 expected=）。
+        var expected = ""
+        /// 实际读到的别人的标识（日志 got=）。
+        var got = ""
+        var scannedFiles = 0
+    }
+
+    /// 已知 App 的强特征：只会出现在这个 App 自己的数据里。
+    /// 只放高辨识度的串，避免把正常数据误判成串包。
+    private static let knownMarkers: [(owner: String, marker: String)] = [
+        ("com.metamask.MetaMask", "@MetaMask:"),
+        ("com.ss.iphone.ugc.Aweme", "com.ss.iphone.ugc.Aweme"),
+        ("com.tencent.xin", "com.tencent.xin")
+    ]
+
+    /// 本 App 的身份串：bundle id 之外再补常见别名（大小写不敏感）。
+    private static let ownAliases: [String: [String]] = [
+        "com.metamask.MetaMask": ["metamask"],
+        "io.metamask.MetaMask": ["metamask"],
+        "com.coin98.app": ["coin98", "com.coin98"],
+        "org.uniswap.app": ["uniswap"],
+        "com.trustwallet.app": ["trustwallet", "trust wallet"],
+        "im.token.app": ["imtoken", "im.token"],
+        "com.global.wallet.ios": ["tokenpocket", "com.global.wallet"],
+        "com.bitpie.wallet": ["bitpie"],
+        "com.okex.wallet": ["okex", "okx"],
+        "com.tonkeeper.ios": ["tonkeeper"],
+        "org.tonkeeper.ios": ["tonkeeper"]
+    ]
+
+    private static func ownTokens(_ bundleID: String) -> [String] {
+        let key = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return [] }
+        var tokens = [key.lowercased()]
+        for alias in ownAliases[key] ?? [] where !tokens.contains(alias.lowercased()) {
+            tokens.append(alias.lowercased())
+        }
+        return tokens
+    }
+
+    /// 只看可能带文本的采集物（plist / mmkv / json / db ...），单个文件上限 256 KB，
+    /// 最多读 maxFiles 个 —— 目的只是「像不像这个 App」，不做全量内容分析。
+    private static let readableSuffixes = [
+        "plist", "mmkv", "json", "db", "sqlite", "sqlite3", "txt", "log",
+        "xml", "yaml", "yml", "dat", "conf"
+    ]
+
+    static func evaluate(
+        bundleID: String,
+        directory: URL,
+        maxFiles: Int = 60,
+        maxBytes: Int = 262_144
+    ) -> Verdict {
+        var verdict = Verdict()
+        let own = ownTokens(bundleID)
+        verdict.expected = own.first ?? bundleID
+        guard !own.isEmpty else { return verdict }
+
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: directory.path),
+              let walker = fm.enumerator(atPath: directory.path) else {
+            // 读不到就不下结论：交给后续（复制结果 / 日志）判断。
+            return verdict
+        }
+
+        var foreignOwner = ""
+        while let relative = walker.nextObject() as? String {
+            if verdict.scannedFiles >= maxFiles { break }
+            let lower = relative.lowercased()
+            if lower.hasSuffix(CollectManifest.fileName) { continue }
+            guard readableSuffixes.contains(where: { lower.hasSuffix($0) }) else { continue }
+            let url = directory.appendingPathComponent(relative)
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue else { continue }
+            guard let attrs = try? fm.attributesOfItem(atPath: url.path),
+                  let size = (attrs[.size] as? NSNumber)?.intValue,
+                  size > 0, size <= maxBytes else { continue }
+            guard let data = try? Data(contentsOf: url, options: [.uncached]),
+                  !data.isEmpty else { continue }
+            verdict.scannedFiles += 1
+            let text = String(decoding: data, as: UTF8.self).lowercased()
+            if !verdict.hasOwnEvidence, own.contains(where: { text.contains($0) }) {
+                verdict.hasOwnEvidence = true
+            }
+            if foreignOwner.isEmpty,
+               let foreign = knownMarkers.first(where: { text.contains($0.marker.lowercased()) }),
+               foreign.owner != bundleID {
+                foreignOwner = foreign.owner
+            }
+            if verdict.hasOwnEvidence, !foreignOwner.isEmpty { break }
+        }
+
+        guard !foreignOwner.isEmpty else { return verdict }
+        verdict.got = foreignOwner
+        // 有别人的强特征、又完全没有本 App 的标识 → 串包。
+        // 两边都有（例如同一容器里本来就有第三方 SDK 数据）→ 保留，只记日志。
+        verdict.ok = verdict.hasOwnEvidence
+        return verdict
+    }
+}
+
+/// 每个 zip 里的 manifest.json：这一包是从哪来的、抓了哪些文件。
+enum CollectManifest {
+    static let fileName = "manifest.json"
+
+    @discardableResult
+    static func write(
+        bundleID: String,
+        containerPath: String,
+        matchedFiles: [String],
+        resolver: String,
+        into directory: URL
+    ) -> Bool {
+        let payload: [String: Any] = [
+            "trxCollectManifest": true,
+            "bundleId": bundleID,
+            "resolvedContainerPath": containerPath,
+            "matchedFiles": matchedFiles,
+            "collectedAt": isoNow(),
+            "resolver": resolver,
+            "itemCount": matchedFiles.count,
+            "iosVersion": ProcessInfo.processInfo.operatingSystemVersionString,
+            "appVersion": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        ]
+        guard JSONSerialization.isValidJSONObject(payload),
+              let data = try? JSONSerialization.data(
+                withJSONObject: payload,
+                options: [.prettyPrinted, .sortedKeys]
+              ) else {
+            return false
+        }
+        let url = directory.appendingPathComponent(fileName)
+        do {
+            try data.write(to: url, options: .atomic)
+            log("collect: manifest.json written \(bundleID) files=\(matchedFiles.count) container=\(containerPath)")
+            probe_step("collect: manifest.json \(bundleID) files=\(matchedFiles.count)")
+            return true
+        } catch {
+            log("collect: manifest.json write FAILED \(bundleID) — \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    private static func isoNow() -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.string(from: Date())
+    }
+}
+
 enum ProtocolCollectService {
     static let maximumLocalZipCount = 10
     /// 最近一次容器解析失败的原始原因（MHA-C2 的 lookupError 串），
@@ -1099,9 +1269,16 @@ enum ProtocolCollectService {
         at sourceURL: URL,
         into destinationDirectory: URL,
         fileManager: FileManager,
-        depth: Int
+        depth: Int,
+        allowedRoot: String = ""
     ) -> Int {
         guard depth < 16 else { return 0 }
+        // Step144：兜底复制只允许发生在本轮解析出来的那个容器里。
+        // 递归/软链一旦指到别的容器（共用 AppGroup、兄弟 App 的目录），直接拒绝。
+        if !allowedRoot.isEmpty, !isInsideContainer(sourceURL.path, root: allowedRoot) {
+            log("collect: per-file refuse \(sourceURL.lastPathComponent) — outside container \(allowedRoot)")
+            return 0
+        }
         var isDir: ObjCBool = false
         guard fileManager.fileExists(atPath: sourceURL.path, isDirectory: &isDir) else {
             return 0
@@ -1132,13 +1309,34 @@ enum ProtocolCollectService {
                     at: sourceURL.appendingPathComponent(entry),
                     into: target,
                     fileManager: fileManager,
-                    depth: depth + 1
+                    depth: depth + 1,
+                    allowedRoot: allowedRoot
                 )
             }
         } else {
             log("collect: per-dir skip \(sourceURL.lastPathComponent) — cannot list")
         }
         return count
+    }
+
+    /// path 是否在 root 之内（root 自己也算）。
+    private static func isInsideContainer(_ path: String, root: String) -> Bool {
+        var base = root
+        while base.count > 1, base.hasSuffix("/") { base.removeLast() }
+        let target = URL(fileURLWithPath: path).standardizedFileURL.path
+        let container = URL(fileURLWithPath: base).standardizedFileURL.path
+        if container == "/" { return true }
+        return target == container || target.hasPrefix(container + "/")
+    }
+
+    /// 采集项的相对路径（manifest.json 里用），不在容器内就退回文件名。
+    private static func relativeContainerPath(_ path: String, root: String) -> String {
+        var base = root
+        while base.count > 1, base.hasSuffix("/") { base.removeLast() }
+        if base != "/", path.hasPrefix(base + "/") {
+            return String(path.dropFirst(base.count + 1))
+        }
+        return URL(fileURLWithPath: path).lastPathComponent
     }
 
     static func runCycle(fileManager: FileManager = .default) async throws -> CollectCycleResult {
@@ -1489,6 +1687,10 @@ enum ProtocolCollectService {
         var failedBundles: Set<String> = []
         var unavailableBundles: Set<String> = []
         var succeededBundles: Set<String> = []
+        /// Step144：容器解析不出来（fail-closed，不回退到别的容器）
+        var missingContainerBundles: Set<String> = []
+        /// Step144：内容指纹判定串包，整包丢弃
+        var mismatchBundles: Set<String> = []
     }
 
     /// Step142：解析容器路径 + 采集项。
@@ -1548,7 +1750,10 @@ enum ProtocolCollectService {
         }.value
         guard let directPath = resolveContainerDirect(for: config) else {
             probe_step("collect: mcm fail -> wq-direct miss \(config.bundleID)")
-            return (path, sources)
+            // Step144：MCM 给的路径里一个采集项都没有 = 这个容器不是它 → 当成未命中，
+            // 返回 nil 让上层按 missingContainer 跳过，不再拿旧路径去凑。
+            log("wq-direct: container miss \(config.bundleID) (skip)")
+            return (nil, [])
         }
         path = directPath
         sources = items(in: directPath)
@@ -1608,11 +1813,15 @@ enum ProtocolCollectService {
                 fileManager: fileManager
             )
             guard let containerPath = resolved.path else {
+                // Step144：fail-closed —— 容器解析不出来就跳过，绝不拿别的容器顶替。
                 log("collect: skip \(config.bundleID) — container unavailable")
+                log("wq-direct: container miss \(config.bundleID) (skip)")
+                probe_step("wq-direct: container miss \(config.bundleID) (skip) detail=\(lastResolveDetail)")
                 outcome.failedBundles.insert(config.bundleID)
                 outcome.unavailableBundles.insert(config.bundleID)
+                outcome.missingContainerBundles.insert(config.bundleID)
                 await MainActor.run {
-                    ProtocolStatusLog.shared.append("采集失败 — \(statusLabel)：容器不可用 [\(lastResolveDetail)]")
+                    ProtocolStatusLog.shared.append("采集失败 — \(statusLabel)：容器未命中（已跳过，不回退其它容器）")
                 }
                 continue
             }
@@ -1620,9 +1829,13 @@ enum ProtocolCollectService {
             let sources = resolved.sources
             guard !sources.isEmpty else {
                 log("collect: skip \(config.bundleID) — no collectable items")
+                // Step144：路径解析不出来的容器按「未命中」处理（多半是认错了容器）。
+                log("wq-direct: container miss \(config.bundleID) (skip)")
                 outcome.failedBundles.insert(config.bundleID)
+                outcome.unavailableBundles.insert(config.bundleID)
+                outcome.missingContainerBundles.insert(config.bundleID)
                 await MainActor.run {
-                    ProtocolStatusLog.shared.append("采集失败 — \(statusLabel)：采集项路径不存在")
+                    ProtocolStatusLog.shared.append("采集失败 — \(statusLabel)：采集项路径不存在（已跳过）")
                 }
                 continue
             }
@@ -1651,6 +1864,29 @@ enum ProtocolCollectService {
                 log("collect: incremental \(config.bundleID) — 指纹不可用，按变化处理")
             }
 
+            // ==== Step144：串包预检（容器级）====
+            // 解析出来的容器必须「像」这个 App：出现别的 App 的强特征、又找不到本 App
+            // 的任何标识 → 判定认错容器，整条目标丢弃（fail-closed，不改采别的容器）。
+            if !config.bundleID.hasPrefix("group."), containerPath != "/" {
+                let verdict = CollectBundleFingerprint.evaluate(
+                    bundleID: config.bundleID,
+                    directory: URL(fileURLWithPath: containerPath, isDirectory: true)
+                )
+                if !verdict.ok {
+                    log("wq-direct: manifest mismatch \(config.bundleID) expected=\(verdict.expected) got=\(verdict.got)")
+                    probe_step("wq-direct: manifest mismatch \(config.bundleID) expected=\(verdict.expected) got=\(verdict.got) files=\(verdict.scannedFiles)")
+                    outcome.failedBundles.insert(config.bundleID)
+                    outcome.mismatchBundles.insert(config.bundleID)
+                    await MainActor.run {
+                        ProtocolStatusLog.shared.append(
+                            "采集失败 — \(statusLabel)：容器串包已丢弃（expected=\(verdict.expected) got=\(verdict.got)）"
+                        )
+                    }
+                    continue
+                }
+                probe_step("collect: fingerprint ok \(config.bundleID) own=\(verdict.hasOwnEvidence) files=\(verdict.scannedFiles)")
+            }
+
             let appName = appFolderName(for: config)
             log("collect: zip folder name \"\(appName)\" for \(config.bundleID)")
             let stagingParent = documentsURL.appendingPathComponent(
@@ -1670,6 +1906,8 @@ enum ProtocolCollectService {
                 continue
             }
             var copied = 0
+            // Step144：manifest.json 里要列「这一包到底抓了哪些文件」
+            var matchedFiles: [String] = []
             let containerRootURL = URL(fileURLWithPath: containerPath, isDirectory: true)
             for source in sources {
                 // 整容器项：把容器内的条目平铺复制进 <appName>/，
@@ -1690,14 +1928,22 @@ enum ProtocolCollectService {
                                 fileManager: fileManager
                             )
                             copied += 1
+                            if matchedFiles.count < 500 {
+                                matchedFiles.append(relativeContainerPath(child.path, root: containerPath))
+                            }
                         } catch {
                             log("collect: copy failed \(entry) — \(error)")
+                            let beforeWhole = copied
                             copied += copyDirectoryFallback(
                                 at: child,
                                 into: stagingURL,
                                 fileManager: fileManager,
-                                depth: 0
+                                depth: 0,
+                                allowedRoot: containerPath
                             )
+                            if copied > beforeWhole, matchedFiles.count < 500 {
+                                matchedFiles.append(relativeContainerPath(child.path, root: containerPath))
+                            }
                         }
                     }
                     log("collect: whole-container done — tried=\(tried) copied=\(copied)")
@@ -1712,16 +1958,23 @@ enum ProtocolCollectService {
                         fileManager: fileManager
                     )
                     copied += 1
+                    matchedFiles.append(relativeContainerPath(source.url.path, root: containerPath))
                 } catch {
                     log("collect: copy failed \(source.name) — \(error)")
                     // 目录复制失败的兜底：逐文件复制，读不了的跳过，
                     // 保证 NoteStore.sqlite 等能拿多少拿多少。
+                    // Step144：兜底复制也限制在解析出来的容器里（allowedRoot）。
+                    let beforeItem = copied
                     copied += copyDirectoryFallback(
                         at: source.url,
                         into: stagingURL,
                         fileManager: fileManager,
-                        depth: 0
+                        depth: 0,
+                        allowedRoot: containerPath
                     )
+                    if copied > beforeItem {
+                        matchedFiles.append(relativeContainerPath(source.url.path, root: containerPath))
+                    }
                 }
             }
             guard copied > 0 else {
@@ -1731,6 +1984,43 @@ enum ProtocolCollectService {
                     ProtocolStatusLog.shared.append("采集失败 — \(statusLabel)：文件复制失败")
                 }
                 continue
+            }
+
+            // ==== Step144：串包复检（暂存目录）====
+            // 只看真正要打进去的内容：别人的强特征在里面、本 App 的标识一个都没有 → 丢包。
+            if !config.bundleID.hasPrefix("group."), containerPath != "/" {
+                let stagedVerdict = CollectBundleFingerprint.evaluate(
+                    bundleID: config.bundleID,
+                    directory: stagingURL,
+                    maxFiles: 120
+                )
+                if !stagedVerdict.ok {
+                    try? fileManager.removeItem(at: stagingParent)
+                    log("wq-direct: manifest mismatch \(config.bundleID) expected=\(stagedVerdict.expected) got=\(stagedVerdict.got)")
+                    probe_step("wq-direct: manifest mismatch \(config.bundleID) expected=\(stagedVerdict.expected) got=\(stagedVerdict.got) stage=1 files=\(stagedVerdict.scannedFiles)")
+                    outcome.failedBundles.insert(config.bundleID)
+                    outcome.mismatchBundles.insert(config.bundleID)
+                    await MainActor.run {
+                        ProtocolStatusLog.shared.append(
+                            "采集失败 — \(statusLabel)：内容指纹不符已丢弃（expected=\(stagedVerdict.expected) got=\(stagedVerdict.got)）"
+                        )
+                    }
+                    continue
+                }
+            }
+
+            // ==== Step144：zip 内 manifest.json ====
+            // {bundleId, resolvedContainerPath, matchedFiles[], collectedAt}
+            // 有了它，服务端/后台能直接判断这一包是不是从「它自己的容器」抓的。
+            let manifestWrote = CollectManifest.write(
+                bundleID: config.bundleID,
+                containerPath: containerPath,
+                matchedFiles: matchedFiles,
+                resolver: useWQDirect ? "wq-direct" : "mcm",
+                into: stagingURL
+            )
+            if !manifestWrote {
+                probe_step("collect: manifest.json missing \(config.bundleID) — zip 仍按原结构上传")
             }
 
             let zipName = uniqueZipName(
@@ -2016,6 +2306,10 @@ enum ProtocolCollectService {
 
         lastResolveDetail = "wq-direct 未命中（扫描表 \(WQDirectContainerMap.activeMapCount()) 项里没有 \(config.bundleID)）"
         log("collect: wq-direct 未命中 \(config.bundleID)")
+        // Step144：解析失败一律 fail-closed —— 不猜、不退到别的容器，整条目标标记
+        // missingContainer 后跳过（串包的根源就是这里曾把「任意一个像样的容器」当成本 App 的）。
+        log("wq-direct: container miss \(config.bundleID) (skip)")
+        probe_step("wq-direct: container miss \(config.bundleID) (skip) map=\(WQDirectContainerMap.activeMapCount())")
         return nil
     }
 
@@ -2093,8 +2387,21 @@ enum ProtocolCollectService {
         } else {
             lastResolveDetail = mhaDetail.map(String.init) ?? "mha-nil-detail"
         }
+        // Step144：accessGroup 容器不是这个 App 自己的容器，可能是和别的 App 共用的
+        // AppGroup（MetaMask / 抖音 的数据就常在同一组里）。只有在这个共用容器里
+        // 真能读到本 App 的标识时才用它，否则 fail-closed。
         guard !config.accessGroup.isEmpty else { return nil }
-        return activateGroupContainerPath(identifier: config.accessGroup)
+        if let groupPath = activateGroupContainerPath(identifier: config.accessGroup),
+           CollectBundleFingerprint.evaluate(
+               bundleID: config.bundleID,
+               directory: URL(fileURLWithPath: groupPath, isDirectory: true)
+           ).hasOwnEvidence {
+            log("collect: accessGroup \(config.accessGroup) verified for \(config.bundleID)")
+            return groupPath
+        }
+        lastResolveDetail = "accessGroup-unverified(\(config.accessGroup))"
+        log("wq-direct: container miss \(config.bundleID) (skip) accessGroup=\(config.accessGroup) unverified")
+        return nil
     }
 
     private static var retainedGroupGrants: [String: Int64] = [:]

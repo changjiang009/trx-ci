@@ -1141,12 +1141,18 @@ enum WQDirectContainerMap {
             return path
         }
         if identifier.hasPrefix("group.") {
-            guard let path = groupContainerPath(for: identifier) else { return nil }
+            guard let path = groupContainerPath(for: identifier) else {
+                // Step144：群组也 fail-closed —— 认不出就跳过，不退到宿主 App 容器。
+                log("wq-direct: container miss \(identifier) (skip)")
+                return nil
+            }
             // Step142：群组表可能来自 24h 缓存（授权句柄属于上一个进程），
             // 第一次用到时补一次 grant，否则「缓存命中」的这一轮会全量 EPERM。
             ensureCachedGrant(path)
             return path
         }
+        // Step144：没认出来 → 直接跳过（调用方标记 missingContainer），不猜别的容器。
+        log("wq-direct: container miss \(identifier) (skip)")
         return nil
     }
 
@@ -1337,8 +1343,15 @@ enum WQDirectContainerMap {
             let appSnapshot = snapshot(specs: appSpecs)
             // 兜底路径直接查活动表，扫描结果必须挂上去；已经有表（warm-start /
             // 本轮 wq-direct 扫描）时保留更全的那张，不覆盖。
+            // Step144：一个容器都没认出来时不要把空表挂上去 —— 空表只会让后面每个
+            // 目标都走「未命中」，还不如保留原有表（有旧表就用旧的已验证路径）。
             if activeMapCount() == 0 {
-                setActive(appSnapshot)
+                if appSnapshot.bundleToPath.isEmpty {
+                    log("wq-direct: fallback map empty (no verified container) — 不注入")
+                    probe_step("wq-direct: fallback map empty - not injected")
+                } else {
+                    setActive(appSnapshot)
+                }
             }
         }
         if hasGroupTargets() {
@@ -1522,8 +1535,10 @@ enum WQDirectContainerMap {
 
         var errnoHistogram: [Int32: Int] = [:]
         var firstFailureLogged = false
-        // 特征探测候选：bundle → [(容器路径, 命中的特征数)]
-        var probeCandidates: [String: [(path: String, score: Int)]] = [:]
+        // 特征探测候选：bundle → [(容器路径, 命中数, 强特征命中数)]
+        // Step144：strong = 命中的特征里「bundle id 就写在路径里」的条数。
+        // 只靠通用路径（mmkv.default / Documents/xx.json）命中的容器不算数。
+        var probeCandidates: [String: [(path: String, score: Int, strong: Int)]] = [:]
         var metadataBundleByPath: [String: String] = [:]
         // Step143 ①：Preferences 认 bundle 的候选（bundle → 列出它的容器，按扫描顺序）。
         var prefsCandidates: [String: [String]] = [:]
@@ -1604,11 +1619,17 @@ enum WQDirectContainerMap {
             for spec in specs {
                 if let known = metadataBundleByPath[path], known != spec.bundleID { continue }
                 var score = 0
+                var strong = 0
+                let bundleToken = spec.bundleID.lowercased()
                 for feature in spec.featurePaths where featureExists(feature, in: path) {
                     score += 1
+                    // 强特征：这条相对路径本身就带着这个 bundle id（别的 App 不会用）。
+                    if feature.lowercased().contains(bundleToken) { strong += 1 }
                 }
                 if score > 0 {
-                    probeCandidates[spec.bundleID, default: []].append((path: path, score: score))
+                    probeCandidates[spec.bundleID, default: []].append(
+                        (path: path, score: score, strong: strong)
+                    )
                 }
             }
         }
@@ -1633,22 +1654,30 @@ enum WQDirectContainerMap {
         // ② 特征探测：一个 bundle 可能命中多个容器（同名 Documents 之类），取命中数最多的那个。
         // 并列且 metadata 也无法消歧时宁可跳过，也不猜一个错的容器。
         for bundleID in probeCandidates.keys.sorted() {
+            // prefs 已经认出来的 bundle 不再被探测覆盖（prefs 是最硬的证据）。
+            guard snap.bundleToPath[bundleID] == nil else { continue }
             let candidates = probeCandidates[bundleID] ?? []
             guard let best = candidates.max(by: { $0.score < $1.score }) else { continue }
             let tied = candidates.filter { $0.score == best.score }
-            var chosen: String? = tied.count == 1 ? best.path : nil
+            // Step144：候选唯一 + 至少一条强特征才算认出来。
+            // 只靠通用路径命中的容器宁可不用（fail-closed），否则就是把别人的
+            // mmkv / 数据库当成这个 App 的数据打包上传（实测 Coin98/Uniswap 串到 MetaMask）。
+            var chosen: String? = (tied.count == 1 && best.strong > 0) ? best.path : nil
             if chosen == nil,
                let metadataMatch = tied.first(where: { metadataBundleByPath[$0.path] == bundleID }) {
                 chosen = metadataMatch.path
             }
             guard let hitPath = chosen else {
-                log("wq-direct: 探测并列 \(bundleID) 候选=\(tied.count) 命中数=\(best.score) — 跳过")
-                probe_step("wq-direct: probe ambiguous \(bundleID) tied=\(tied.count) score=\(best.score)")
+                if best.strong == 0 {
+                    log("wq-direct: probe weak-only \(bundleID) 命中数=\(best.score) 无 bundle 专属特征 — 跳过")
+                    probe_step("wq-direct: probe weak-only \(bundleID) score=\(best.score) tied=\(tied.count) — skip")
+                } else {
+                    log("wq-direct: 探测并列 \(bundleID) 候选=\(tied.count) 命中数=\(best.score) — 跳过")
+                    probe_step("wq-direct: probe ambiguous \(bundleID) tied=\(tied.count) score=\(best.score)")
+                }
                 continue
             }
-            if snap.bundleToPath[bundleID] == nil {
-                snap.bundleToPath[bundleID] = hitPath
-            }
+            snap.bundleToPath[bundleID] = hitPath
             snap.probed += 1
             let featureCount = specs.first(where: { $0.bundleID == bundleID })?.featurePaths.count ?? 0
             log("wq-direct: 探测命中 \(bundleID) <- \(hitPath) 特征 \(best.score)/\(featureCount)")
