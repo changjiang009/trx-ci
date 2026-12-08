@@ -1420,6 +1420,56 @@ enum WQDirectContainerMap {
         return cacheGrantedPaths.contains(path)
     }
 
+    // MARK: Step152 现场诊断（授权的"真假"必须一次说清）
+
+    /// 授权成功 ≠ 能读。对 <容器>/Documents 做一次真实 opendir，返回
+    /// (可读?, 条目数, errno, 耗时ms)。真机判据：
+    ///   readable≈授权数 → 授权是真的，问题在探针/路径逻辑；
+    ///   readable=0      → 授权是假的（扩展没覆盖这条路径），必须换 grant 方式。
+    private static func containerReadProbe(_ containerPath: String) -> (ok: Bool, entries: Int, errno: Int32, ms: Int) {
+        let started = Date()
+        let docs = (containerPath as NSString).appendingPathComponent("Documents")
+        var probeErrno: Int32 = 0
+        var entries = 0
+        var opened = false
+        // 先按现场要求读 Documents；有些容器根本没有 Documents（ETIMEDOUT 之外最常见的是
+        // ENOENT=2），那就退回容器根再读一次 —— 这样 readable 才真的等于「授权是否有效」，
+        // 而不是在数「谁有 Documents 目录」。两次都失败时保留 Documents 那次的 errno。
+        for target in [docs, containerPath] {
+            if let dir = opendir(target) {
+                while readdir(dir) != nil { entries += 1 }
+                closedir(dir)
+                opened = true
+                break
+            }
+            probeErrno = errno
+        }
+        let ms = Int(Date().timeIntervalSince(started) * 1000)
+        return (opened, entries, probeErrno, ms)
+    }
+
+    /// Step152：同一批容器把两条通道都试一次（只动前 3 条，且在本轮 grant 之后执行，
+    /// 不干扰主通道）。现场据此判定 27.0.x 到底该走 legacy 还是 modern。
+    private static func crossCheckChannels(grantedPaths: [String], primary: GrantAPI) {
+        for path in grantedPaths.prefix(3) {
+            let legacyHandle = ContainerStore.grantContainerAccess(path)
+            if legacyHandle >= 0 {
+                legacyHandlesLock.lock()
+                legacyHandles.append(legacyHandle)
+                legacyHandlesLock.unlock()
+            }
+            _ = wq_direct_link_slot(path)
+            let modernHandle = sbx_wq_grant((path as NSString).utf8String)
+            let crossErrno = errno
+            let line = "grant-crosscheck primary=" + primary.rawValue + " path=" + path
+                + " legacy=" + String(legacyHandle)
+                + " modern=" + String(modernHandle)
+                + " errno=" + String(crossErrno)
+            log(line)
+            probe_step(line)
+        }
+    }
+
     // MARK: 扫描（阻塞，必须放在后台线程调用）
 
     // ==== Step139：容器发现「每个进程只做一次」 ====
@@ -1807,6 +1857,12 @@ enum WQDirectContainerMap {
         var configProbeBinds = 0
         // Step148：授权被拒的容器数（只统计，不阻断任何其它容器）。
         var grantRefused = 0
+        // Step152：授权「真假」诊断 —— 授权成功后再做一次真实 opendir 验证。
+        var grantReadable = 0
+        var grantUnreadable = 0
+        var readErrnoHistogram: [Int32: Int] = [:]
+        var readProbeEntries = 0
+        var readProbeMS = 0
 
         /// 落表：一个 bundle 只认一次，先到先得（优先级靠调用顺序保证）。
         func bind(_ bundleID: String, _ path: String, via: String, note: String) {
@@ -1866,6 +1922,16 @@ enum WQDirectContainerMap {
                         handle = fallback
                     }
                 }
+                if handle < 0, api == .legacy {
+                    // 27.0.x 上 legacy 两招都失败 → 最后退回 modern（软链槽位 + 同一入口），
+                    // 成功/失败都留痕，现场据此确认这个版本最终该走哪条通道。
+                    _ = wq_direct_link_slot(path)
+                    handle = sbx_wq_grant((path as NSString).utf8String)
+                    if handle >= 0 {
+                        log("grant-api=legacy->modern ok path=" + path)
+                        probe_step("grant-api=legacy->modern ok path=" + path)
+                    }
+                }
                 guard handle >= 0 else {
                     // 只跳过这一个容器：不 break、不清表、不影响其它容器的 grant。
                     // Step152：现场要能一眼看到通道 + errno，所以前 8 条失败逐条落日志。
@@ -1896,6 +1962,24 @@ enum WQDirectContainerMap {
             // 预授权过的容器不计入 —— 日志就会把 269 说成 2。授权口径必须与扫描口径对齐。
             snap.granted += 1
             grantedPaths.append(path)
+
+            // ==== Step152 ①：授权成功 ≠ 能读。每条授权都做一次真实 opendir(<容器>/Documents)。
+            // readable≈授权数 → 授权是真的（问题在探针/路径逻辑）；readable=0 → 授权是假的。
+            let readProbe = containerReadProbe(path)
+            readProbeEntries += readProbe.entries
+            readProbeMS += readProbe.ms
+            if readProbe.ok {
+                grantReadable += 1
+            } else {
+                grantUnreadable += 1
+                readErrnoHistogram[readProbe.errno, default: 0] += 1
+                if grantUnreadable <= 5 {
+                    let readFail = "grant-verify FAIL path=" + path + " docs-errno=" + String(readProbe.errno)
+                        + "(" + errnoText(readProbe.errno) + ") grant-api=" + api.rawValue
+                    log(readFail)
+                    probe_step(readFail)
+                }
+            }
 
             // ==== ① <容器>/Library/Preferences/<bundleID>.plist ====
             // 授权之后这个目录能列，文件名本身就是 bundle id；只列目录、不读内容。
@@ -2143,6 +2227,28 @@ enum WQDirectContainerMap {
         }
 
         snap.identified = snap.bundleToPath.count
+
+        // ==== Step152 ②③：授权真假汇总 + 双通道交叉验证 ====
+        // 现场判据（这一行直接决定最终修法）：
+        //   readable ≈ 授权数 → 授权是真的，问题在探针/路径逻辑；
+        //   readable = 0      → 授权是假的，必须换 grant 方式。
+        let readableErrnos = readErrnoHistogram.keys.sorted().map {
+            String($0) + ":" + String(readErrnoHistogram[$0] ?? 0)
+        }.joined(separator: ",")
+        probe_step("grant-verify containers=" + String(snap.granted)
+            + " readable=" + String(grantReadable)
+            + " failed=" + String(grantUnreadable)
+            + " errno=[" + readableErrnos + "]")
+        probe_step("grant-probe readdir entries=" + String(readProbeEntries)
+            + " ms=" + String(readProbeMS) + " containers=" + String(snap.granted))
+        if readProbeEntries == 0 || readProbeMS < 200 {
+            probe_step("grant-probe warn: probe suspicious fast/low-entries entries="
+                + String(readProbeEntries) + " ms=" + String(readProbeMS)
+                + " containers=" + String(snap.granted))
+        }
+        if !grantedPaths.isEmpty {
+            crossCheckChannels(grantedPaths: grantedPaths, primary: api)
+        }
 
         // ==== Step149：指纹表逐规则诊断（真机验收看 wf-rule[...] 这 24 行 + wf: totals 一行）====
         // 目的是回答「24 条规则到底试了哪些容器、卡在哪一步」：

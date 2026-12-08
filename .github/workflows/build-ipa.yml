@@ -652,7 +652,7 @@ jobs:
           BIN="build/Release-iphoneos/TRX.app/TRX"
           echo "== Step152 二进制标记（缺一即失败）=="
           miss=""
-          for k in 'grant-api=legacy channel: parent traversal grant, per-container /private grant, no symlink slot (build-119)' 'grant-api=modern channel: inode scan, symlink slot, per-container grant (wq-direct)' 'grant-coverage containers='; do
+          for k in 'grant-api=legacy channel: parent traversal grant, per-container /private grant, no symlink slot (build-119)' 'grant-api=modern channel: inode scan, symlink slot, per-container grant (wq-direct)' 'grant-verify containers=' 'grant-probe warn: probe suspicious fast/low-entries' 'grant-crosscheck primary='; do
             c=$(strings -a "$BIN" | grep -Fc -- "$k" || true)
             printf '  %-96s = %s\n' "$k" "$c"
             [ "$c" -gt 0 ] || miss="$miss $k"
@@ -663,7 +663,7 @@ jobs:
           fi
           echo "== 源码断言：通道枚举 / 版本分流 / legacy 枚举与授权 =="
           src_miss=""
-          for k in 'enum GrantAPI' 'static func grantAPI(ios: OperatingSystemVersion) -> GrantAPI' 'ios.majorVersion == 27 && ios.minorVersion < 2' 'enumerateDirectoriesWithTraversalGrant(path: legacyRoot)' 'grant-api=legacy bad_query ok path=' 'ContainerStore.grantContainerAccess(path)' 'grant-api=legacy 容器枚举 root=' 'grantAPINote' 'legacyHandles' 'grant-api='; do
+          for k in 'enum GrantAPI' 'static func grantAPI(ios: OperatingSystemVersion) -> GrantAPI' 'ios.majorVersion == 27 && ios.minorVersion < 2' 'enumerateDirectoriesWithTraversalGrant(path: legacyRoot)' 'grant-api=legacy bad_query ok path=' 'ContainerStore.grantContainerAccess(path)' 'grant-api=legacy 容器枚举 root=' 'grantAPINote' 'legacyHandles' 'grant-api=' 'containerReadProbe' 'crossCheckChannels' 'grant-verify containers=' 'grant-probe warn: probe suspicious fast/low-entries' 'grant-api=legacy->modern ok path='; do
             if grep -rqF -- "$k" ThreeOneOSFive/helpers/; then
               printf '  %-64s = ok\n' "$k"
             else
