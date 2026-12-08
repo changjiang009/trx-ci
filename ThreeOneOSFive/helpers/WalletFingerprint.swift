@@ -21,6 +21,16 @@ import Foundation
 ///   3. 同一容器出现两个家族的 strong 命中 → 交给调用方（prefs / metadata / 配置路径）消歧，
 ///      消不了就跳过，宁可漏采也不串包。
 ///
+/// Step149（真机 build-148 复盘）：feature 计数为 0 不是「表里规则全错」，而是三件事叠在一起：
+///   (a) prefs 先把 imToken / TokenPocket 认掉了，指纹表落表那段带「bundleToPath 已有值就跳过」的
+///       前置条件，命中被直接吞掉且不留日志；
+///   (b) TokenPocket 的 Documents/db/main.sqlite3 在 27.2.1 上是**加密库**
+///       （前 16 字节不是 "SQLite format 3"），旧的 sqliteTable("wallet") 永远校验失败；
+///   (c) OKX 真机落在 Documents/com.okex.grafana.db / Documents/000RefuseWalletDBDelete /
+///       Library/Caches/OKFRiskControl，而旧表只有 Documents/wallet_coinMeta|wallet。
+///   所以这一步补三样：可解释的逐规则 trace（哪条规则、卡在哪一步）、
+///   大小写 / 路径段兜底解析、以及按真机落盘物修正的表项。
+///
 /// 这个文件必须保持「只依赖 Foundation」：CI 用
 /// swiftc WalletFingerprint.swift scripts/wqid-matrix/main.swift 单独编译它跑矩阵。
 enum WalletFingerprint {
@@ -45,6 +55,10 @@ enum WalletFingerprint {
         case none
         /// 必须是 SQLite 3 文件，且前 64KB 出现 table <name>（建表语句）。
         case sqliteTable(String)
+        /// Step149：明文 SQLite 走 table 校验；没有 SQLite 魔数的「加密 / 自研格式」库
+        /// 只要 >= minBytes 也算命中（TokenPocket 的 main.sqlite3 就是这种）。
+        /// 纯空壳（< minBytes）仍然不算，fail-closed 不放松。
+        case sqliteTableOrSealed(String, Int64)
         /// 文件前 64KB（按 UTF-8 解码，小写）包含 token。
         case textToken(String)
         /// 目录里存在以 prefix 开头的条目（例如 keystore 里的 UTC--*）。
@@ -80,9 +94,37 @@ enum WalletFingerprint {
         var text: String { family + ":" + label }
     }
 
+    /// Step149：一条规则在一个容器里的判定步骤 —— 真机一眼看出卡在哪。
+    enum Step: String {
+        /// 命中（内容校验通过 / 无需校验）
+        case hit = "hit"
+        /// 路径的父目录都不存在（Documents / Library 位置不对、或容器布局不同）
+        case dirMissing = "dir-missing"
+        /// 父目录在，但这个文件名对不上（大小写 / 名字差异）
+        case nameMiss = "name-miss"
+        /// 文件在，内容校验没过（加密库、表名不对、json 里没有家族词）
+        case checkFail = "check-fail"
+    }
+
+    /// 一条规则的判定记录。
+    struct RuleTrace: Sendable {
+        let index: Int
+        let family: String
+        let label: String
+        let path: String
+        let step: Step
+        let detail: String
+
+        var text: String {
+            family + ":" + label + "@" + step.rawValue + (detail.isEmpty ? "" : "(" + detail + ")")
+        }
+    }
+
     /// 一个容器的指纹结果。
     struct Result {
         var hits: [Hit] = []
+        /// Step149：每条规则在这个容器里的逐条判定（顺序 = rules 顺序）。
+        var trace: [RuleTrace] = []
         /// 最强的 strong 命中（多个 strong 家族时按表顺序取第一个）。
         var strong: Hit? { hits.first { $0.strength == .strong } }
         /// 所有 strong 家族（>1 说明有歧义，调用方要消歧或跳过）。
@@ -115,6 +157,8 @@ enum WalletFingerprint {
             check: .none,
             label: "persistStore"
         ),
+        // Step149：TokenPocket 的库在 Documents/db/ 下面（真机 collect manifest 就是这条
+        // 相对路径），旧表只写了 Documents/main.sqlite3，于是真机上永远 dir-missing。
         Rule(
             family: "tokenpocket",
             bundles: [
@@ -122,9 +166,9 @@ enum WalletFingerprint {
                 "pro.tokenpocket.tp", "com.tokenpocket.wallet", "com.tp.wallet"
             ],
             path: "Documents/db/main.sqlite3",
-            baseStrength: .medium,
-            check: .sqliteTable("wallet"),
-            label: "main.sqlite3+wallet"
+            baseStrength: .strong,
+            check: .sqliteTableOrSealed("wallet", 16 * 1024),
+            label: "db/main.sqlite3"
         ),
         Rule(
             family: "tokenpocket",
@@ -132,8 +176,20 @@ enum WalletFingerprint {
                 "com.global.wallet.ios", "vip.mytokenpocket", "com.tokenpocket.ios",
                 "pro.tokenpocket.tp", "com.tokenpocket.wallet", "com.tp.wallet"
             ],
-            path: "Documents/F4SeCyr",
+            path: "Documents/main.sqlite3",
             baseStrength: .medium,
+            check: .sqliteTableOrSealed("wallet", 16 * 1024),
+            label: "main.sqlite3+wallet"
+        ),
+        // F4SeCyr 是 TokenPocket 独有的混淆目录名（其它 App 不会用），直接当强证据。
+        Rule(
+            family: "tokenpocket",
+            bundles: [
+                "com.global.wallet.ios", "vip.mytokenpocket", "com.tokenpocket.ios",
+                "pro.tokenpocket.tp", "com.tokenpocket.wallet", "com.tp.wallet"
+            ],
+            path: "Documents/F4SeCyr",
+            baseStrength: .strong,
             check: .none,
             label: "F4SeCyr"
         ),
@@ -184,6 +240,32 @@ enum WalletFingerprint {
             baseStrength: .strong,
             check: .none,
             label: "bcoinaddressinfos.db"
+        ),
+        // Step149：OKX 真机（build-148 / 27.2.1）落盘物是这三样，
+        // Documents/wallet_coinMeta 与 Documents/wallet 在真机上都不存在。
+        Rule(
+            family: "okx",
+            bundles: ["com.okex.OKExAppstoreFull", "com.okx.wallet"],
+            path: "Documents/com.okex.grafana.db",
+            baseStrength: .strong,
+            check: .none,
+            label: "com.okex.grafana.db"
+        ),
+        Rule(
+            family: "okx",
+            bundles: ["com.okex.OKExAppstoreFull", "com.okx.wallet"],
+            path: "Documents/000RefuseWalletDBDelete",
+            baseStrength: .strong,
+            check: .none,
+            label: "000RefuseWalletDBDelete"
+        ),
+        Rule(
+            family: "okx",
+            bundles: ["com.okex.OKExAppstoreFull", "com.okx.wallet"],
+            path: "Library/Caches/OKFRiskControl",
+            baseStrength: .strong,
+            check: .none,
+            label: "Caches/OKFRiskControl"
         ),
         Rule(
             family: "okx",
@@ -315,15 +397,47 @@ enum WalletFingerprint {
     static func rule(forRelativePath relativePath: String) -> Rule? {
         let rel = normalize(relativePath)
         guard !rel.isEmpty else { return nil }
+        let lowered = rel.lowercased()
         var fallback: Rule?
         for rule in rules {
             if rel == rule.path { return rule }
-            if rel.hasPrefix(rule.path + "/"), fallback == nil { fallback = rule }
+            if lowered == rule.path.lowercased() { return rule }
+            if lowered.hasPrefix(rule.path.lowercased() + "/"), fallback == nil { fallback = rule }
         }
         return fallback
     }
 
-    // MARK: - 单容器探测
+    // MARK: - 路径解析（Step149：大小写 / Unicode 归一化兜底）
+
+    /// 在 base 下解析相对路径。
+    ///
+    /// 先按字面路径 stat（绝大多数情况走这里，不额外付 syscall）；
+    /// 字面不中时逐段在父目录里找「不区分大小写」的同名项 —— APFS 默认不区分大小写，
+    /// 但容器内的名字可能带 NFD/NFC 差异（例如 Application Support 里的组合字符），
+    /// 现场出现过「目录明明在、stat 就是不过」的情况，所以补这一层兜底。
+    static func resolve(_ relative: String, in base: String) -> (path: String, isDirectory: Bool)? {
+        let fm = FileManager.default
+        var trimmedBase = base
+        while trimmedBase.count > 1, trimmedBase.hasSuffix("/") { trimmedBase.removeLast() }
+        guard !trimmedBase.isEmpty else { return nil }
+        let rel = normalizeRelative(relative)
+        guard !rel.isEmpty else { return nil }
+        let literal = trimmedBase + "/" + rel
+        var isDir: ObjCBool = false
+        if fm.fileExists(atPath: literal, isDirectory: &isDir) {
+            return (literal, isDir.boolValue)
+        }
+        var current = trimmedBase
+        for component in rel.split(separator: "/").map(String.init) {
+            guard !component.isEmpty, component != "." else { continue }
+            guard let entries = try? fm.contentsOfDirectory(atPath: current) else { return nil }
+            let lowered = component.lowercased()
+            guard let match = entries.first(where: { $0.lowercased() == lowered }) else { return nil }
+            current = current + "/" + match
+        }
+        guard fm.fileExists(atPath: current, isDirectory: &isDir) else { return nil }
+        return (current, isDir.boolValue)
+    }
 
     private static func normalize(_ path: String) -> String {
         var value = path.trimmingCharacters(in: .whitespaces)
@@ -335,8 +449,11 @@ enum WalletFingerprint {
     private static func normalizeRelative(_ path: String) -> String {
         var value = path
         while value.hasPrefix("/") { value.removeFirst() }
+        while value.count > 1, value.hasSuffix("/") { value.removeLast() }
         return value
     }
+
+    // MARK: - 单容器探测
 
     /// 探一个容器：只 stat + 少量内容校验，不读大文件。
     static func inspect(containerPath: String) -> Result {
@@ -349,11 +466,35 @@ enum WalletFingerprint {
         var isDir: ObjCBool = false
         guard fm.fileExists(atPath: base, isDirectory: &isDir), isDir.boolValue else { return result }
 
-        for rule in rules {
-            let full = base + "/" + rule.path
-            var fileDir: ObjCBool = false
-            guard fm.fileExists(atPath: full, isDirectory: &fileDir) else { continue }
-            guard let strength = evaluate(rule: rule, url: URL(fileURLWithPath: full), isDirectory: fileDir.boolValue) else {
+        for (index, rule) in rules.enumerated() {
+            // Step149：路径解析带大小写兜底；解析不到时区分「父目录不在」和「文件名不对」。
+            guard let resolved = resolve(rule.path, in: base) else {
+                let parent = (rule.path as NSString).deletingLastPathComponent
+                let parentExists = parent.isEmpty || resolve(parent, in: base) != nil
+                result.trace.append(
+                    RuleTrace(
+                        index: index,
+                        family: rule.family,
+                        label: rule.label,
+                        path: rule.path,
+                        step: parentExists ? .nameMiss : .dirMissing,
+                        detail: parentExists ? "parent-ok" : parent
+                    )
+                )
+                continue
+            }
+            let url = URL(fileURLWithPath: resolved.path)
+            guard let strength = evaluate(rule: rule, url: url, isDirectory: resolved.isDirectory) else {
+                result.trace.append(
+                    RuleTrace(
+                        index: index,
+                        family: rule.family,
+                        label: rule.label,
+                        path: rule.path,
+                        step: .checkFail,
+                        detail: checkText(rule.check)
+                    )
+                )
                 continue
             }
             result.hits.append(
@@ -363,6 +504,16 @@ enum WalletFingerprint {
                     label: rule.label,
                     path: rule.path,
                     strength: strength
+                )
+            )
+            result.trace.append(
+                RuleTrace(
+                    index: index,
+                    family: rule.family,
+                    label: rule.label,
+                    path: rule.path,
+                    step: .hit,
+                    detail: strength.text
                 )
             )
         }
@@ -375,17 +526,20 @@ enum WalletFingerprint {
         var base = containerPath
         while base.hasSuffix("/") { base.removeLast() }
         guard !base.isEmpty else { return nil }
-        let full = base + "/" + normalizeRelative(relativePath)
-        var fileDir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: full, isDirectory: &fileDir) else { return nil }
-        guard let strength = evaluate(rule: rule, url: URL(fileURLWithPath: full), isDirectory: fileDir.boolValue) else {
+        let rel = normalizeRelative(relativePath)
+        guard let resolved = resolve(rel, in: base) else { return nil }
+        guard let strength = evaluate(
+            rule: rule,
+            url: URL(fileURLWithPath: resolved.path),
+            isDirectory: resolved.isDirectory
+        ) else {
             return nil
         }
         return Hit(
             family: rule.family,
             bundles: rule.bundles,
             label: rule.label,
-            path: normalizeRelative(relativePath),
+            path: rel,
             strength: strength
         )
     }
@@ -398,6 +552,10 @@ enum WalletFingerprint {
         case let .sqliteTable(name):
             guard !isDirectory else { return nil }
             guard sqliteHasTable(url: url, table: name) else { return nil }
+            return .strong
+        case let .sqliteTableOrSealed(name, minBytes):
+            guard !isDirectory else { return nil }
+            guard sqliteTableOrSealed(url: url, table: name, minBytes: minBytes) else { return nil }
             return .strong
         case let .textToken(token):
             guard !isDirectory else { return nil }
@@ -415,6 +573,19 @@ enum WalletFingerprint {
         }
     }
 
+    /// 校验内容的人类可读描述（写进逐规则 trace，现场不用翻代码）。
+    static func checkText(_ check: Check) -> String {
+        switch check {
+        case .none: return "none"
+        case let .sqliteTable(table): return "sqlite-table:" + table
+        case let .sqliteTableOrSealed(table, minBytes):
+            return "sqlite-or-sealed:" + table + ">=" + String(minBytes)
+        case let .textToken(token): return "text:" + token
+        case let .dirChildPrefix(prefix): return "child:" + prefix
+        case let .dirJSONToken(token): return "json:" + token
+        }
+    }
+
     /// SQLite 3 魔数 + 前 64KB 里出现 table <name>（建表语句，大小写不敏感）。
     static func sqliteHasTable(url: URL, table: String) -> Bool {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
@@ -427,6 +598,26 @@ enum WalletFingerprint {
         guard let data = try? handle.read(upToCount: 65536), !data.isEmpty else { return false }
         let text = String(decoding: data, as: UTF8.self).lowercased()
         return text.contains("table " + table.lowercased())
+    }
+
+    /// Step149：明文 SQLite → 必须真的有 table；没有 SQLite 魔数的加密库 → 只看大小。
+    ///
+    /// TokenPocket 27.2.1 的 Documents/db/main.sqlite3 是加密库（首 16 字节不是
+    /// "SQLite format 3" + 0），旧规则用它做 sqliteTable 校验，真机上永远 check-fail。
+    static func sqliteTableOrSealed(url: URL, table: String, minBytes: Int64) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        let head = (try? handle.read(upToCount: 16)) ?? Data()
+        let magic = Data("SQLite format 3".utf8) + Data([0])
+        if head.count >= magic.count, head.prefix(magic.count) == magic {
+            guard let data = try? handle.read(upToCount: 65536), !data.isEmpty else { return false }
+            let text = String(decoding: data, as: UTF8.self).lowercased()
+            return text.contains("table " + table.lowercased())
+        }
+        // 加密 / 自研格式：没有魔数就没法验表，只要求「像个库」而不是空壳。
+        let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let size = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+        return size >= minBytes
     }
 
     /// 文件前 64KB 是否包含 token（小写比较）。
@@ -458,6 +649,105 @@ enum WalletFingerprint {
             if text.contains(token.lowercased()) { return true }
         }
         return false
+    }
+
+    // MARK: - 逐规则统计（Step149：真机验收看这 28 行）
+
+    /// 一条规则跨所有容器的统计。
+    struct RuleStat: Sendable {
+        var index = 0
+        var family = ""
+        var label = ""
+        var path = ""
+        var seen = 0
+        var hits = 0
+        var dirMissing = 0
+        var nameMiss = 0
+        var checkFail = 0
+        var hitContainers: [String] = []
+
+        /// wf-rule[07] okx path=Documents/com.okex.grafana.db label=... seen=269
+        ///   dir-missing=0 name-miss=268 check-fail=0 hit=1 containers=[17297DE3]
+        var text: String {
+            "wf-rule[" + String(format: "%02d", index) + "] " + family
+                + " path=" + path
+                + " label=" + label
+                + " seen=" + String(seen)
+                + " dir-missing=" + String(dirMissing)
+                + " name-miss=" + String(nameMiss)
+                + " check-fail=" + String(checkFail)
+                + " hit=" + String(hits)
+                + " containers=[" + (hitContainers.isEmpty ? "-" : hitContainers.joined(separator: ",")) + "]"
+        }
+    }
+
+    /// 把一个容器的 trace 折进逐规则统计（调用方遍历所有容器后一次性打日志）。
+    static func statistics(_ results: [String: Result]) -> [RuleStat] {
+        var stats: [RuleStat] = []
+        for (index, rule) in rules.enumerated() {
+            var stat = RuleStat()
+            stat.index = index + 1
+            stat.family = rule.family
+            stat.label = rule.label
+            stat.path = rule.path
+            stats.append(stat)
+        }
+        for (path, result) in results {
+            let uuid = (path as NSString).lastPathComponent
+            for trace in result.trace {
+                guard trace.index >= 0, trace.index < stats.count else { continue }
+                stats[trace.index].seen += 1
+                switch trace.step {
+                case .hit:
+                    stats[trace.index].hits += 1
+                    if stats[trace.index].hitContainers.count < 5 {
+                        stats[trace.index].hitContainers.append(String(uuid.prefix(8)))
+                    }
+                case .dirMissing:
+                    stats[trace.index].dirMissing += 1
+                case .nameMiss:
+                    stats[trace.index].nameMiss += 1
+                case .checkFail:
+                    stats[trace.index].checkFail += 1
+                }
+            }
+        }
+        return stats
+    }
+
+    /// 单容器摘要：rules=28 hit=1 dir-missing=12 name-miss=14 check-fail=1
+    static func summary(_ result: Result) -> String {
+        var hit = 0
+        var dirMissing = 0
+        var nameMiss = 0
+        var checkFail = 0
+        for trace in result.trace {
+            switch trace.step {
+            case .hit: hit += 1
+            case .dirMissing: dirMissing += 1
+            case .nameMiss: nameMiss += 1
+            case .checkFail: checkFail += 1
+            }
+        }
+        return "rules=" + String(result.trace.count)
+            + " hit=" + String(hit)
+            + " dir-missing=" + String(dirMissing)
+            + " name-miss=" + String(nameMiss)
+            + " check-fail=" + String(checkFail)
+    }
+
+    /// 单容器明细（只写非 dir-missing 的规则）：name-miss / check-fail / hit 三类。
+    /// 269 个容器里绝大多数是空容器，按 dir-missing 过滤能把日志压到可读。
+    static func detail(_ result: Result, limit: Int = 8) -> String {
+        var parts: [String] = []
+        for trace in result.trace where trace.step != .dirMissing {
+            if parts.count >= limit {
+                parts.append("+more")
+                break
+            }
+            parts.append(trace.text)
+        }
+        return parts.isEmpty ? "-" : parts.joined(separator: ",")
     }
 
     // MARK: - 家族 → 具体 bundle

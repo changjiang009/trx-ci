@@ -2225,7 +2225,15 @@ enum ProtocolCollectService {
                 containerPath: containerPath,
                 matchedFiles: matchedFiles,
                 resolver: useWQDirect ? "wq-direct" : "mcm",
-                into: stagingURL
+                into: stagingURL,
+                // Step149：标注来源类型。family-* 与 collect-* 两套包都保留上传
+                // （旧路径可能采到家族规则没覆盖的文件，两者互补），
+                // 后台靠 source 字段区分，不用按文件名猜。
+                extra: [
+                    "source": "legacy",
+                    "sourceType": "legacy",
+                    "collector": "collect-config"
+                ]
             )
             if !manifestWrote {
                 probe_step("collect: manifest.json missing \(config.bundleID) — zip 仍按原结构上传")

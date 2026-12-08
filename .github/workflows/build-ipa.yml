@@ -36,7 +36,7 @@ jobs:
           xcodebuild -project ThreeOneOSFive.xcodeproj \
             -target 3105 -configuration Release -sdk iphoneos -arch arm64 \
             SYMROOT="$PWD/build" OBJROOT="$PWD/build/obj" \
-            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=148 \
+            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=149 \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build 2>&1 | grep -E 'SwiftCompile|CompileSwift|SwiftDriver|error:|warning: .*Kernel|BUILD' | tail -40
 
@@ -493,6 +493,61 @@ jobs:
 
       - name: 自检：相册代码是否真的编进去了
         run: bash scripts/verify-album.sh "build/Release-iphoneos/TRX.app/TRX"
+
+
+      - name: 自检：指纹诊断 + 家族拷贝修正（Step149）
+        run: |
+          set -u
+          BIN="build/Release-iphoneos/TRX.app/TRX"
+          echo "== Step149 二进制标记（缺一即失败）=="
+          miss=""
+          for k in 'family-harvest: probe container=' 'family-harvest: copy list ' 'copyFiles=' 'copyReason=' 'copy=' 'wf-rule[' 'wf: totals containers=' 'wq-direct: fingerprint evidence=' 'sqlite-or-sealed:' 'fingerprint suppressed'; do
+            c=$(strings -a "$BIN" | grep -Fc -- "$k" || true)
+            printf '  %-42s = %s\n' "$k" "$c"
+            [ "$c" -gt 0 ] || miss="$miss $k"
+          done
+          if [ -n "$miss" ]; then
+            echo "STEP149-MISSING:$miss"
+            exit 1
+          fi
+          echo "== 中文日志标记（python 按字节数，绕开 BSD grep 的 locale 差异）=="
+          python3 - "$BIN" <<'PYEOF'
+          import sys
+          data = open(sys.argv[1], "rb").read()
+          want = ["family-harvest: 拷贝为空（仍然上传", "家族采集 — ", "wf: totals containers="]
+          bad = []
+          for marker in want:
+              n = data.count(marker.encode("utf-8"))
+              print("  %-44s = %d" % (marker, n))
+              if n <= 0:
+                  bad.append(marker)
+          if bad:
+              print("STEP149-LOG-MISSING:" + ",".join(bad))
+              sys.exit(1)
+          PYEOF
+          echo "== 源码断言（TokenPocket 真机路径 / 必得组 / 空壳照传 / 逐规则 trace）=="
+          src_miss=""
+          for k in 'Copy(path: "Documents/db/main.sqlite3"' 'requiredGroups' 'sqliteTableOrSealed' 'static let maxBytesPerFile' 'writeCopyReport' 'WalletFingerprint.resolve(' 'static func statistics(' 'fingerprintSuppressed' 'Documents/com.okex.grafana.db' '"source": "family"' '"sourceType": "legacy"'; do
+            if grep -rqF -- "$k" ThreeOneOSFive/helpers/; then
+              printf '  %-56s = ok\n' "$k"
+            else
+              printf '  %-56s = MISSING\n' "$k"
+              src_miss="$src_miss $k"
+            fi
+          done
+          if [ -n "$src_miss" ]; then
+            echo "STEP149-SRC-MISSING:$src_miss"
+            exit 1
+          fi
+          echo "== 回归面：Step148 的全量授权 / 四路识别 / 上传校验 / fail-closed 原样 =="
+          python3 scripts/verify-grant-order.py
+          for k in 'grant-coverage containers=' 'wq-direct: identify total=' 'via=prefs|via=metadata|via=feature|via=keyword-bind' 'evidence=fingerprint ' 'serverSize == localZipBytes' 'collect: skip unchanged ' 'wq-direct: container miss ' 'probe weak-only' 'hostIsMHA()'; do
+            grep -rqF -- "$k" ThreeOneOSFive/helpers/ || { echo "STEP149-REGRESSION:$k"; exit 1; }
+          done
+          echo "== 两套包并存：family-* 与 collect-* 都保留上传 =="
+          grep -qF 'FamilyHarvest.runCycle(' ThreeOneOSFive/helpers/Utils.swift || { echo "STEP149-WIRE-MISSING"; exit 1; }
+          grep -qF 'collect-\(appName)' ThreeOneOSFive/helpers/Utils.swift || { echo "STEP149-LEGACY-GONE"; exit 1; }
+          echo STEP149-OK
 
       - name: 打包 IPA
         run: bash scripts/package-ipa.sh

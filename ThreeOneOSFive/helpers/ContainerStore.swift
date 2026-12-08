@@ -912,6 +912,13 @@ enum WQDirectContainerMap {
         var metadataHits = 0
         var featureHits = 0
         var keywordBinds = 0
+        /// Step149：指纹表命中的**证据数**（不管有没有真的拿来定 bundle）。
+        /// 真机上 feature=0 经常是因为 prefs 先把这个 bundle 认掉了 —— 这个数让现场分开看。
+        var fingerprintEvidenceHits = 0
+        /// Step149：指纹表命中、但该 bundle 已经被 prefs / metadata 认掉（落表被跳过）。
+        var fingerprintSuppressed = 0
+        /// Step149：指纹表「文件在、内容校验没过」的次数（加密库 / 表名不对 / json 没有家族词）。
+        var fingerprintCheckFails = 0
         /// 生成这张表时的配置指纹（bundleID 排序拼接）。配置一换，缓存立即作废。
         var specSignature = ""
         var scannedInodes = 0
@@ -1653,6 +1660,10 @@ enum WQDirectContainerMap {
         var metadata = "not-tried"
         /// 指纹表命中：[metamask:persistStore(strong)]
         var fingerprint = "none"
+        /// Step149：指纹表逐规则摘要 rules=28 hit=1 dir-missing=12 name-miss=14 check-fail=1
+        var fpSummary = ""
+        /// Step149：非 dir-missing 的规则明细（name-miss / check-fail / hit）
+        var fpDetail = ""
         /// 配置特征命中：<bundle>:<score>/<strong>
         var configProbe = "none"
         var bind = "-"
@@ -1839,6 +1850,9 @@ enum WQDirectContainerMap {
             let fp = WalletFingerprint.inspect(containerPath: path)
             fingerprints[path] = fp
             attempt.fingerprint = fp.text
+            // Step149：逐规则结论 —— 真机上一眼看得出「哪条规则、卡在哪一步」。
+            attempt.fpSummary = WalletFingerprint.summary(fp)
+            attempt.fpDetail = WalletFingerprint.detail(fp)
 
             // ==== ④ 配置特征探测（Step137 起的老来源，保留）====
             var probeTexts: [String] = []
@@ -1892,7 +1906,11 @@ enum WQDirectContainerMap {
         // 优先 metadata / prefs 对得上的那个，否则当并列跳过（fail-closed）。
         var fpCandidates: [String: [(path: String, hit: WalletFingerprint.Hit)]] = [:]
         for (path, result) in fingerprints {
+            for trace in result.trace where trace.step == .checkFail {
+                snap.fingerprintCheckFails += 1
+            }
             for hit in result.hits where hit.strength == .strong {
+                snap.fingerprintEvidenceHits += 1
                 guard let bundle = WalletFingerprint.bundleChoice(
                     hit: hit,
                     targets: targetSet,
@@ -1902,7 +1920,19 @@ enum WQDirectContainerMap {
                 fpCandidates[bundle, default: []].append((path: path, hit: hit))
             }
         }
-        for bundleID in fpCandidates.keys.sorted() where snap.bundleToPath[bundleID] == nil {
+        for bundleID in fpCandidates.keys.sorted() {
+            // Step149：命中被「已识别」吞掉时必须留痕 —— build-148 的 feature=0 就是这么来的。
+            if let already = snap.bundleToPath[bundleID] {
+                snap.fingerprintSuppressed += 1
+                let list = fpCandidates[bundleID] ?? []
+                log("wq-direct: fingerprint evidence " + bundleID + " 已被 "
+                    + (boundVia[bundleID] ?? "prefs") + " 认掉，落表跳过 hits=" + String(list.count)
+                    + " container=" + already)
+                probe_step("wq-direct: fingerprint suppressed " + bundleID
+                    + " via=" + (boundVia[bundleID] ?? "prefs")
+                    + " hits=" + String(list.count))
+                continue
+            }
             let candidates = fpCandidates[bundleID] ?? []
             let confirmed = candidates.filter {
                 metadataBundleByPath[$0.path] == bundleID
@@ -2013,6 +2043,34 @@ enum WQDirectContainerMap {
 
         snap.identified = snap.bundleToPath.count
 
+        // ==== Step149：指纹表逐规则诊断（真机验收看 wf-rule[...] 这 24 行 + wf: totals 一行）====
+        // 目的是回答「24 条规则到底试了哪些容器、卡在哪一步」：
+        //   dir-missing = 父目录都不在（Documents / Library 位置不对、容器布局不同）
+        //   name-miss   = 目录在、文件名对不上（大小写 / 版本差异）
+        //   check-fail  = 文件在、内容校验没过（加密库 / 表名不对 / json 没有家族词）
+        let ruleStats = WalletFingerprint.statistics(fingerprints)
+        for stat in ruleStats {
+            probe_step(stat.text)
+        }
+        var containersWithResolvedRule = 0
+        for attempt in attempts where attempt.fpDetail != "-" {
+            containersWithResolvedRule += 1
+        }
+        probe_step("wf: totals containers=" + String(fingerprints.count)
+            + " rules=" + String(WalletFingerprint.rules.count)
+            + " containers-with-any-rule-resolved=" + String(containersWithResolvedRule)
+            + " evidence=" + String(snap.fingerprintEvidenceHits)
+            + " check-fail=" + String(snap.fingerprintCheckFails)
+            + " suppressed=" + String(snap.fingerprintSuppressed)
+            + " binds=" + String(snap.featureHits))
+        // 逐容器明细只写「至少有一条规则解析到路径」的容器：269 个里大多数是纯空容器，
+        // 全写会把 probe.log 刷成 dir-missing 海洋，反而看不到关键几行。
+        for attempt in attempts where attempt.fpDetail != "-" {
+            probe_step("wf: container=" + String(attempt.uuid.prefix(8))
+                + " " + attempt.fpSummary
+                + " detail=[" + attempt.fpDetail + "]")
+        }
+
         // ==== Step147：每容器一行 —— 识别方式 + 依据（成功/失败都写）====
         var bindByPath: [String: (bundle: String, via: String)] = [:]
         for (bundleID, path) in snap.bundleToPath where bindByPath[path] == nil {
@@ -2052,6 +2110,14 @@ enum WQDirectContainerMap {
         let breakdown = "识别=\(snap.identified)（prefs \(snap.prefsHits) / metadata \(snap.metadataHits) / "
             + "feature \(snap.featureHits) / keyword-bind \(snap.keywordBinds)）"
         log("wq-direct: \(breakdown)")
+        // Step149：指纹表的账 —— 命中 / 校验失败 / 因已识别而没落表，三个数分开记。
+        log("wq-direct: fingerprint evidence=\(snap.fingerprintEvidenceHits) "
+            + "suppressed=\(snap.fingerprintSuppressed) check-fail=\(snap.fingerprintCheckFails) "
+            + "rules=\(WalletFingerprint.rules.count)")
+        probe_step("wq-direct: fingerprint evidence=" + String(snap.fingerprintEvidenceHits)
+            + " suppressed=" + String(snap.fingerprintSuppressed)
+            + " check-fail=" + String(snap.fingerprintCheckFails)
+            + " rules=" + String(WalletFingerprint.rules.count))
         probe_step("wq-direct: identify total=" + String(snap.identified)
             + " prefs=" + String(snap.prefsHits)
             + " metadata=" + String(snap.metadataHits)
