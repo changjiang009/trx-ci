@@ -1473,6 +1473,10 @@ enum ProtocolCollectService {
         // 扫描一律丢后台：inode 扫描 250+ 个容器要 20 秒上下，主线程一秒都不能等。
         let useLegacyScan = cycleOS.majorVersion >= 27
         var scan: ContainerStore.GrantScanResult
+        // Step158：本轮真实扫描的「已授权容器表」（Snapshot.containerPaths）。
+        // Step157 直接写 scan.containerPaths 编译不过（GrantScanResult 没有这个成员，CI 147780493836 已挂），
+        // 这里单独接一份；为空时仍退回 WQDirectContainerMap —— 26.x / 非 wq-direct 路径行为不变。
+        var cycleContainerPaths: [String] = []
         var warmReport = WQDirectContainerMap.WarmStartReport()
         var backgroundScan: Task<WQDirectContainerMap.Snapshot, Never>?
         if useWQDirect {
@@ -1514,6 +1518,7 @@ enum ProtocolCollectService {
                 WQDirectContainerMap.snapshot(specs: specs, targets: targets, forceRefresh: true)
             }.value
             WQDirectContainerMap.setActive(fullScan)
+            cycleContainerPaths = fullScan.containerPaths
             scan = ContainerStore.GrantScanResult(
                 bundleIDs: Array(fullScan.bundleToPath.keys),
                 containers: fullScan.containers,
@@ -1642,8 +1647,17 @@ enum ProtocolCollectService {
         // 与 46 条配置的采集并行思路不同：这一层只看「已授权容器里的文件名」，
         // 不依赖 collect config 能不能把这个容器认成某个 bundle。
         // 顺序仍然是 scan → grant（全量）→ 识别 → 采集：容器表来自上一段的真实扫描。
+        let harvestContainers = cycleContainerPaths.isEmpty
+            ? WQDirectContainerMap.grantedContainers()
+            : cycleContainerPaths
+        // Step158：传参链路诊断 —— cycle / active / 实传 三个数并排，断在哪一段一眼可见。
+        log("diag: harvest arg cycle=" + String(cycleContainerPaths.count)
+            + " active=" + String(WQDirectContainerMap.grantedContainers().count)
+            + " passed=" + String(harvestContainers.count)
+            + " scan.containers=" + String(scan.containers)
+            + " scan.granted=" + String(scan.granted))
         let harvestReport = await FamilyHarvest.runCycle(
-            containers: scan.containerPaths.isEmpty ? WQDirectContainerMap.grantedContainers() : scan.containerPaths,
+            containers: harvestContainers,
             scanned: scan.containers,
             granted: scan.granted,
             documentsURL: documentsURL,

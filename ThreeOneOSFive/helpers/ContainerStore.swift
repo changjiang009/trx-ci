@@ -1066,6 +1066,21 @@ enum WQDirectContainerMap {
         guard !base.isEmpty else { return listing }
         let prefsPath = base + "/Library/Preferences"
         listing.path = prefsPath
+        // Step158: FileManager 在 27.0.x 的"已授权容器"上列目录恒回 0 条目 (Step154 已在
+        // build-153 的 probe(59).log 里证实: 同一个 Library/Preferences, opendir 有名字,
+        // FileManager 恒空), 于是整轮 prefs=0 -- 这是"容器=298 授权=298 识别=0"最直接的一条.
+        // 先走 opendir/readdir, 目录真为空或打开失败再退回 FileManager:
+        // 26.x / 27.2+ 的取值与改动前完全一致, 不做任何语义替换.
+        let posixPrefs = FamilyHarvest.posixList(prefsPath)
+        if posixPrefs.errno == 0, !posixPrefs.names.isEmpty {
+            listing.ok = true
+            for name in posixPrefs.names where name.hasSuffix(".plist") {
+                let stem = String(name.dropLast(".plist".count))
+                guard isBundleIDShaped(stem) else { continue }
+                if !listing.ids.contains(stem) { listing.ids.append(stem) }
+            }
+            return listing
+        }
         let entries: [String]
         do {
             entries = try FileManager.default.contentsOfDirectory(atPath: prefsPath)
@@ -2433,6 +2448,22 @@ enum WQDirectContainerMap {
             + String(snap.prefsHits))
         // Step139：每次真正发生的扫描都留一条 scan once 记录，方便实测里数「这一轮到底扫了几次」。
         probe_step("wq-direct: scan once[\(cacheName)] COMPLETED ms=\(snap.elapsedMS) containers=\(snap.containers) probed=\(snap.probed) identified=\(snap.identified)")
+        // ==== Step158: diagnostic line, lands in device_log as well ====
+        // 真机上 probe.log 只能在 App 里看; 这一行走 log() 直接进后台日志,
+        // 一次采集就能看死"容器表有没有、读得到多少条目、prefs 到底列没列出来".
+        let diagPrefsIDs = Set(prefsByPath.values.joined()).sorted()
+        let diagScan = "diag: scan[" + cacheName + "] containers=" + String(snap.containers)
+            + " granted=" + String(snap.granted)
+            + " identified=" + String(snap.identified)
+            + " containerPaths=" + String(snap.containerPaths.count)
+            + " prefsListed=" + String(snap.prefsListed)
+            + " prefsIDs=" + String(diagPrefsIDs.count)
+            + " readOK=" + String(grantReadable)
+            + " readFail=" + String(grantUnreadable)
+            + " readEntries=" + String(readProbeEntries)
+        log(diagScan)
+        log("diag: prefs apps n=" + String(diagPrefsIDs.count)
+            + " ids=[" + diagPrefsIDs.prefix(80).joined(separator: ",") + "]")
         return snap
     }
 

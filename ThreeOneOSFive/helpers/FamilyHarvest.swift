@@ -111,6 +111,11 @@ enum FamilyHarvest {
         var skipReasons: [String: Int] = [:]
         /// Step149：per-container 探针日志（并发里先攒着，回到调用线程再落盘）。
         var lines: [String] = []
+        /// Step158：探针汇总（写进 device_log，后台直接可见）。
+        var totalEntries = 0
+        var nonZeroEntries = 0
+        var zeroEntries = 0
+        var sampleLines: [String] = []
     }
 
     struct HarvestReport: Sendable {
@@ -464,6 +469,9 @@ enum FamilyHarvest {
         var names: [String] = []
         // Step154: 三个探针目录的条目总数 (日志 entries=; >0 才说明 readdir 真的看见了东西).
         var entries = 0
+        // Step158: 没命中时把两个目录的原始文件名采样带出来 (不做钱包词过滤),
+        // 现场据此判断"这个容器里根本没装钱包"还是"文件名规则不对".
+        var rawSample = "-"
         var skip = "no-strong-evidence"
     }
 
@@ -518,6 +526,15 @@ enum FamilyHarvest {
         }
         out.names = samples
 
+        // Step158: 原始采样 (前 4 个名字, 不做钱包词过滤) -- 写进 device_log 的那份.
+        var rawParts: [String] = []
+        for dir in ["Documents", "Library/Preferences"] {
+            let listed = list(dir)
+            let head = listed.names.sorted().prefix(4)
+            rawParts.append(dir + "[" + (head.isEmpty ? "-" : head.joined(separator: ",")) + "]")
+        }
+        out.rawSample = rawParts.joined(separator: " ")
+
         // 按家族表顺序匹配：先命中的家族优先（表顺序 = 独占度）。
         for family in families {
             for probe in family.probes {
@@ -546,6 +563,12 @@ enum FamilyHarvest {
         private var skipReasons: [String: Int] = [:]
         private var lines: [String] = []
         private var nameLinesLeft: Int = FamilyHarvest.maxNameLines
+        // Step158：探针汇总 + 原始采样（device_log 通道）。
+        private var entriesTotal = 0
+        private var entriesNonZero = 0
+        private var entriesZero = 0
+        private var sampleLinesLeft = 12
+        private var sampleLines: [String] = []
         let deadline: Date
 
         init(deadline: Date) { self.deadline = deadline }
@@ -577,9 +600,29 @@ enum FamilyHarvest {
             return true
         }
 
+        /// Step158：每个容器的条目数汇总；容器里真的读出东西时留一行原始采样（最多 12 行）。
+        func record(entries: Int, sample: String, shortID: String, path: String) {
+            lock.lock(); defer { lock.unlock() }
+            entriesTotal += entries
+            if entries > 0 { entriesNonZero += 1 } else { entriesZero += 1 }
+            guard entries > 0, sample != "-", sampleLinesLeft > 0 else { return }
+            sampleLinesLeft -= 1
+            sampleLines.append("diag: probe sample " + shortID + " entries=" + String(entries)
+                + " path=" + path + " " + sample)
+        }
+
         func result() -> ProbeResult {
             lock.lock(); defer { lock.unlock() }
-            return ProbeResult(candidates: candidates, probed: probedCount, skipReasons: skipReasons, lines: lines)
+            return ProbeResult(
+                candidates: candidates,
+                probed: probedCount,
+                skipReasons: skipReasons,
+                lines: lines,
+                totalEntries: entriesTotal,
+                nonZeroEntries: entriesNonZero,
+                zeroEntries: entriesZero,
+                sampleLines: sampleLines
+            )
         }
     }
 
@@ -617,6 +660,7 @@ enum FamilyHarvest {
                 probeLine += " dirs=[" + dirsText + "]"
                 probeLine += " skip=" + outcome.skip
                 state.line(probeLine)
+                state.record(entries: outcome.entries, sample: outcome.rawSample, shortID: shortID, path: path)
                 if let family = outcome.family {
                     state.add(
                         Candidate(
@@ -1033,11 +1077,25 @@ enum FamilyHarvest {
             return report
         }
 
+        // Step158：入口诊断 —— 传进来的容器表到底几张，一行看死。
+        log("diag: harvest entry containers=" + String(containers.count)
+            + " scanned=" + String(scanned) + " granted=" + String(granted))
         let deadline = started.addingTimeInterval(budgetSeconds)
         let probed = probeAll(containers, deadline: deadline)
         report.probed = probed.probed
         report.skipReasons = probed.skipReasons
         report.hits = probed.candidates.count
+        // Step158：探针汇总 + 原始采样进 device_log（后台据此判断"钱包没装"还是"规则不对"）。
+        let probeDiag = "diag: harvest probe containers=" + String(containers.count)
+            + " probed=" + String(probed.probed)
+            + " entries=" + String(probed.totalEntries)
+            + " with-entries=" + String(probed.nonZeroEntries)
+            + " zero=" + String(probed.zeroEntries)
+            + " candidates=" + String(probed.candidates.count)
+        log(probeDiag)
+        for sampleLine in probed.sampleLines.prefix(12) {
+            log(sampleLine)
+        }
         for candidate in probed.candidates {
             report.families[candidate.familyKey, default: 0] += 1
         }
