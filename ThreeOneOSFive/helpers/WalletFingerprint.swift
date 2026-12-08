@@ -419,7 +419,7 @@ enum WalletFingerprint {
     /// Step165：POSIX 版类型探测。27.0.x 上 FileManager 对「已授权容器」恒回 false、
     /// 目录列举恒回 0 条目（Step154 在 build-153 的 probe(59).log 里已证实），
     /// 指纹表 28 条规则整轮 hit=0 就卡在这里。stat/opendir 走同一条内核路径，不受影响。
-    static func posixType(_ path: String) -> (isDirectory: Bool)? {
+    static func posixType(_ path: String) -> Bool? {
         var info = stat()
         guard stat(path, &info) == 0 else { return nil }
         return (info.st_mode & S_IFMT) == S_IFDIR
@@ -441,7 +441,7 @@ enum WalletFingerprint {
         guard !rel.isEmpty else { return nil }
         let literal = trimmedBase + "/" + rel
         // Step165：POSIX 优先，失败再走原来的 FileManager 语义。
-        if let posix = posixType(literal) { return (literal, posix.isDirectory) }
+        if let posix = posixType(literal) { return (literal, posix) }
         var isDir: ObjCBool = false
         if fm.fileExists(atPath: literal, isDirectory: &isDir) {
             return (literal, isDir.boolValue)
@@ -461,7 +461,7 @@ enum WalletFingerprint {
             guard let match = entries.first(where: { $0.lowercased() == lowered }) else { return nil }
             current = current + "/" + match
         }
-        if let posix = posixType(current) { return (current, posix.isDirectory) }
+        if let posix = posixType(current) { return (current, posix) }
         guard fm.fileExists(atPath: current, isDirectory: &isDir) else { return nil }
         return (current, isDir.boolValue)
     }
@@ -492,7 +492,7 @@ enum WalletFingerprint {
         let fm = FileManager.default
         var isDir: ObjCBool = false
         // Step165：同一道门，POSIX 优先（27.0.x 上 FileManager.fileExists 恒 false）。
-        let baseIsDirectory = posixType(base)?.isDirectory
+        let baseIsDirectory = posixType(base)
             ?? (fm.fileExists(atPath: base, isDirectory: &isDir) && isDir.boolValue)
         guard baseIsDirectory else { return result }
 

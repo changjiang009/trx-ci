@@ -565,8 +565,7 @@ enum MADPhotoProbe {
         defer { free(names) }
         var reported = 0
         for index in 0..<Int(count) {
-            guard let raw = names[index] else { continue }
-            let name = String(cString: raw)
+            let name = String(cString: names[index])
             guard let cls: AnyClass = NSClassFromString(name) else { continue }
             var picked: [String] = []
             var mcount: UInt32 = 0
