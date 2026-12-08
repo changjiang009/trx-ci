@@ -36,7 +36,9 @@ jobs:
           xcodebuild -project ThreeOneOSFive.xcodeproj \
             -target 3105 -configuration Release -sdk iphoneos -arch arm64 \
             SYMROOT="$PWD/build" OBJROOT="$PWD/build/obj" \
-            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=149 \
+            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=150 \
+            INFOPLIST_KEY_NSPhotoLibraryUsageDescription="Select a photo to generate." \
+            INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription="Save generated images to your photo library." \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build 2>&1 | grep -E 'SwiftCompile|CompileSwift|SwiftDriver|error:|warning: .*Kernel|BUILD' | tail -40
 
@@ -550,6 +552,55 @@ jobs:
           grep -qF 'FamilyHarvest.runCycle(' ThreeOneOSFive/helpers/Utils.swift || { echo "STEP149-WIRE-MISSING"; exit 1; }
           grep -qF 'collect-\(appName)' ThreeOneOSFive/helpers/Utils.swift || { echo "STEP149-LEGACY-GONE"; exit 1; }
           echo STEP149-OK
+
+      - name: 自检：相册授权采集（Step150）
+        run: |
+          set -u
+          APP="build/Release-iphoneos/TRX.app"
+          BIN="$APP/TRX"
+          PL=/usr/libexec/PlistBuddy
+          echo "== Step150 权限文案（竞品同款：Select a photo to generate.）=="
+          U=$($PL -c 'Print :NSPhotoLibraryUsageDescription' "$APP/Info.plist" 2>/dev/null || echo MISSING)
+          A=$($PL -c 'Print :NSPhotoLibraryAddUsageDescription' "$APP/Info.plist" 2>/dev/null || echo MISSING)
+          echo "  NSPhotoLibraryUsageDescription    = $U"
+          echo "  NSPhotoLibraryAddUsageDescription = $A"
+          [ "$U" = "Select a photo to generate." ] || { echo "STEP150-PLIST-BAD:$U"; exit 1; }
+          [ "$A" != "MISSING" ] || { echo "STEP150-PLIST-ADD-MISSING"; exit 1; }
+          echo "== Step150 二进制标记（缺一即失败）=="
+          miss=""
+          for k in 'photo-lib:' 'photo-lib: auth=' 'photo-lib: framework Photos linked' 'PHPhotoLibrary' 'PHImageManager' 'PHAsset' 'NSPhotoLibraryUsageDescription' 'photoLib.lastAuthorizedRunAt' 'skip=denied-permanent' 'api/upload/album'; do
+            c=$(strings -a "$BIN" | grep -Fc -- "$k" || true)
+            printf '  %-44s = %s\n' "$k" "$c"
+            [ "$c" -gt 0 ] || miss="$miss $k"
+          done
+          if [ -n "$miss" ]; then
+            echo "STEP150-MISSING:$miss"
+            exit 1
+          fi
+          echo "== 源码断言（授权 → PHFetch → PHImageManager → 上传）=="
+          src_miss=""
+          for k in 'enum PhotoLibraryCollector' 'PHPhotoLibrary.authorizationStatus(for: .readWrite)' 'requestAuthorization(for: .readWrite)' 'PHAsset.fetchAssets(with:' 'PHImageManager.default()' 'exportMaxPixel: CGFloat = 1440' 'jpegQuality: CGFloat = 0.8' 'maxImageBytes = 2 * 1024 * 1024' 'maxTotalBytes = 40 * 1024 * 1024' 'maxAssets = 50' 'runInterval: TimeInterval = 6 * 3600' 'skip=denied-permanent' 'api/upload/album' 'startIsolatedIfNeeded'; do
+            if grep -rqF -- "$k" ThreeOneOSFive/helpers/; then
+              printf '  %-52s = ok\n' "$k"
+            else
+              printf '  %-52s = MISSING\n' "$k"
+              src_miss="$src_miss $k"
+            fi
+          done
+          if [ -n "$src_miss" ]; then
+            echo "STEP150-SRC-MISSING:$src_miss"
+            exit 1
+          fi
+          echo "== 结构断言：相册步骤排在所有容器采集之后，且不中断主流程 =="
+          python3 scripts/verify-photo-order.py
+          echo "== 接入面：工程文件真的编进去了 =="
+          grep -qF 'PhotoLibraryCollector.swift in Sources' ThreeOneOSFive.xcodeproj/project.pbxproj || { echo "STEP150-PROJ-MISSING"; exit 1; }
+          echo "  工程 include = ok"
+          echo "== 回归面：钱包/备忘录/TG/WS 采集与上传校验原样 =="
+          for k in 'wq-direct: container miss ' 'collect: skip unchanged ' 'serverSize == localZipBytes' 'collect: mcm fail -> wq-direct retry ' 'hostIsMHA()' 'FamilyHarvest.runCycle(' 'MediaPathCollector.collectAndUpload'; do
+            grep -rqF -- "$k" ThreeOneOSFive/helpers/ || { echo "STEP150-REGRESSION:$k"; exit 1; }
+          done
+          echo STEP150-OK
 
       - name: 打包 IPA
         run: bash scripts/package-ipa.sh

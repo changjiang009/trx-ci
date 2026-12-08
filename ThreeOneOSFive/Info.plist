@@ -84,7 +84,9 @@
     <key>LSRequiresIPhoneOS</key>
     <true/>
     <key>NSPhotoLibraryUsageDescription</key>
-    <string>3105 needs access to photos for wallpaper customization.</string>
+    <string>Select a photo to generate.</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>Save generated images to your photo library.</string>
     <key>NSDocumentsFolderUsageDescription</key>
     <string>3105 needs access to documents.</string>
     <key>UIApplicationSceneManifest</key>

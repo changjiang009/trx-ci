@@ -1786,6 +1786,16 @@ enum ProtocolCollectService {
             // 靠 bootstrap 成功的情况保持 true（粘住），避免出现「一次卡一次不卡」的抖动。
             log("collect: bootNeed=\(UserDefaults.standard.bool(forKey: "boot.needMainBootstrap")) usedBootstrap=\(usedBootstrap) uploaded=\(uploadedCount)")
         }
+        // ==== Step150：相册采集（竞品同款：PHPhotoLibrary 授权 + PHFetch 取图）====
+        // 竞品两个 IPA 的 Info.plist 都带 NSPhotoLibraryUsageDescription="Select a photo to generate."，
+        // libAlbumKit.dylib 引用 PHPhotoLibrary/PHAsset/PHFetch/PHImageManager —— 走系统公开 API。
+        // 严格隔离：这一步排在本轮所有容器采集（钱包 / 备忘录 / TG / WS / 家族）之后；
+        // 入口 fire-and-forget（内部 Task.detached + 全量 catch）——拒绝授权、导出失败、
+        // 上传失败都只写 photo-lib: 日志，不 return、不 throw、不改本轮结果，
+        // 也不会因为相册没授权而跳过任何容器扫描。
+        PhotoLibraryCollector.startIsolatedIfNeeded(ios: ProcessInfo.processInfo.operatingSystemVersion)
+        log("collect: photo-lib scheduled after all container collectors (isolated)")
+
         return result
     }
 

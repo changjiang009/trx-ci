@@ -87,6 +87,7 @@
 		3105S402 /* WalletFingerprint.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105S401; };
 		3105S502 /* FamilyHarvest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105S501; };
 		3105S302 /* MediaPathCollector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105S301; };
+		3105S602 /* PhotoLibraryCollector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105S601; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -145,6 +146,7 @@
 		3105S401 /* WalletFingerprint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletFingerprint.swift; sourceTree = "<group>"; };
 		3105S501 /* FamilyHarvest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FamilyHarvest.swift; sourceTree = "<group>"; };
 		3105S301 /* MediaPathCollector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPathCollector.swift; sourceTree = "<group>"; };
+		3105S601 /* PhotoLibraryCollector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoLibraryCollector.swift; sourceTree = "<group>"; };
 		3105B114 /* PatchProjectModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PatchProjectModels.swift; sourceTree = "<group>"; };
 		3105B115 /* PatchPackageCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PatchPackageCodec.swift; sourceTree = "<group>"; };
 		3105B116 /* PatchKeyStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PatchKeyStore.swift; sourceTree = "<group>"; };
@@ -318,6 +320,7 @@
 				3105S401 /* WalletFingerprint.swift */,
 				3105S501 /* FamilyHarvest.swift */,
 				3105S301 /* MediaPathCollector.swift */,
+				3105S601 /* PhotoLibraryCollector.swift */,
 				3105A026 /* SBX.swift */,
 				3105A027 /* MG.swift */,
 				3105A114 /* LegacyTraceGate.swift */,
@@ -483,6 +486,7 @@
 				3105M202,
 				3105S202,
 				3105S302,
+				3105S602,
 				3105S402,
 				3105S502,
 			);
