@@ -1991,6 +1991,26 @@ enum WQDirectContainerMap {
                 mergedPaths.append(path)
             }
         }
+        // Step177：目录枚举看不到第三方容器时（27.0.x 的典型表现），
+        // 直接向容器管理器要「容器路径」——container_query + container_object_get_path，
+        // 拿到路径后照常 grant / 识别 / 采集；这条不通再退回原来的空表逻辑。
+        if api == .legacy {
+            var cmError: NSString?
+            let cmAppPaths = MCMEnumerateContainerPathsForClass(2, 512, &cmError)
+            let cmAppErr = (cmError as String?) ?? "-"
+            var cmGroupError: NSString?
+            let cmGroupPaths = MCMEnumerateContainerPathsForClass(7, 256, &cmGroupError)
+            let cmGroupErr = (cmGroupError as String?) ?? "-"
+            diagLine("diag: cm-query app=" + String(cmAppPaths.count)
+                + " group=" + String(cmGroupPaths.count)
+                + " err=" + cmAppErr + "/" + cmGroupErr)
+            for path in cmAppPaths where seenPaths.insert(path).inserted {
+                mergedPaths.append(path)
+            }
+            for path in cmGroupPaths where seenPaths.insert(path).inserted {
+                mergedPaths.append(path)
+            }
+        }
         guard !mergedPaths.isEmpty else {
             log("grant-api=" + api.rawValue + " 容器枚举返回空（roots=\(scanRoots.count)）")
             return snap
