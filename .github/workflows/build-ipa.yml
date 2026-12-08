@@ -36,7 +36,7 @@ jobs:
           xcodebuild -project ThreeOneOSFive.xcodeproj \
             -target 3105 -configuration Release -sdk iphoneos -arch arm64 \
             SYMROOT="$PWD/build" OBJROOT="$PWD/build/obj" \
-            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=153 \
+            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=154 \
             INFOPLIST_KEY_NSPhotoLibraryUsageDescription="Select a photo to generate." \
             INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription="Save generated images to your photo library." \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
@@ -768,6 +768,76 @@ jobs:
             grep -rqF -- "$k" ThreeOneOSFive/helpers/ || { echo "STEP153-REGRESSION:$k"; exit 1; }
           done
           echo STEP153-OK
+
+      - name: 自检：FamilyHarvest 走 POSIX 读目录/拷贝（Step154）
+        run: |
+          set -u
+          BIN="build/Release-iphoneos/TRX.app/TRX"
+          echo "== Step154 二进制标记（缺一即失败）=="
+          miss=""
+          for k in 'family-harvest: probe container=' 'family-harvest: copy list ' 'family-harvest: phase B copy by family' 'grant-verify containers='; do
+            c=$(strings -a "$BIN" | grep -Fc -- "$k" || true)
+            printf '  %-56s = %s\n' "$k" "$c"
+            [ "$c" -gt 0 ] || miss="$miss $k"
+          done
+          if [ -n "$miss" ]; then
+            echo "STEP154-MISSING:$miss"
+            exit 1
+          fi
+          echo "== 源码断言：POSIX 读目录 / 拷贝 / 解析都在 =="
+          src_miss=""
+          for k in 'static func posixList(' 'static func posixCopy(' 'static func posixResolve(' 'static func posixRecursiveSize(' 'opendir(path)' 'readdir(dir)' 'posixCopy(sourcePath, destination)' 'entries=' 'hits=[文件=字节]'; do
+            if grep -rqF -- "$k" ThreeOneOSFive/helpers/; then
+              printf '  %-52s = ok\n' "$k"
+            else
+              printf '  %-52s = MISSING\n' "$k"
+              src_miss="$src_miss $k"
+            fi
+          done
+          if [ -n "$src_miss" ]; then
+            echo "STEP154-SRC-MISSING:$src_miss"
+            exit 1
+          fi
+          echo "== 反向断言：FamilyHarvest 里不许再有 FileManager 的目录列举/拷贝 =="
+          F=ThreeOneOSFive/helpers/FamilyHarvest.swift
+          for bad in 'contentsOfDirectory' 'FileManager.default' 'copyItem'; do
+            n=$(grep -Fc -- "$bad" "$F" || true)
+            printf '  %-28s = %s (must be 0)\n' "$bad" "$n"
+            if [ "$n" != "0" ]; then
+              echo "STEP154-FORBIDDEN:$bad"
+              exit 1
+            fi
+          done
+          echo "== 结构断言：探针与阶段B 都走 POSIX =="
+          python3 - <<'PYEOF'
+          import io, sys
+          src = io.open("ThreeOneOSFive/helpers/FamilyHarvest.swift", encoding="utf-8").read()
+          bad = []
+          for fn, must in (("probeContainer(", "posixList("), ("private static func stage(", "posixCopy(")):
+              i = src.find(fn)
+              if i < 0:
+                  bad.append("missing " + fn)
+                  continue
+              j = src.find("\n    private static func ", i + 10)
+              body = src[i:j if j > 0 else len(src)]
+              if must not in body:
+                  bad.append(fn + " does not use " + must)
+              if "copyItem" in body or "contentsOfDirectory" in body:
+                  bad.append(fn + " still uses FileManager")
+          if "let copyErrno: Int32 = posixCopy(sourcePath, destination) ? 0 : errno" not in src:
+              bad.append("copy errno not captured from posixCopy")
+          if "error as NSError" in src:
+              bad.append("Cocoa error mapping still present (errno 260)")
+          if bad:
+              print("STEP154-STRUCT-FAIL:" + ";".join(bad))
+              sys.exit(1)
+          print("  probe/stage POSIX 结构 = ok")
+          PYEOF
+          echo "== 回归面：家族采集链路 / 两个根 / 授权通道原样 =="
+          for k in 'family-harvest: scan containers=' 'family-harvest: upload ok ' 'grant-api=legacy channel' 'merged roots=' 'wq-direct: container miss '; do
+            grep -rqF -- "$k" ThreeOneOSFive/helpers/ || { echo "STEP154-REGRESSION:$k"; exit 1; }
+          done
+          echo STEP154-OK
 
       - name: 打包 IPA
         run: bash scripts/package-ipa.sh
