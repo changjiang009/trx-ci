@@ -592,17 +592,23 @@ enum ContainerStore {
         let dirs = enumerateDirectoriesWithTraversalGrant(path: root)
         r.containers = dirs.count
         var seen = Set<String>()
+        // Step163：mha-mcm 这条路以前不记录容器路径，FamilyHarvest 拿到的是空表
+        // （"家族采集 — 没有可用的已授权容器"），27.0.x 上家族包永远出不来。
+        // 这里把 grant 成功的容器整表记下来，和 wq-direct 的 Snapshot.containerPaths 同一个口径。
+        var grantedPaths: [String] = []
         for dir in dirs.prefix(limit) {
             var path = dir
             if path.hasPrefix("/var/") { path = "/private" + path }
             guard sbx_wq_grant((path as NSString).utf8String) >= 0 else { continue }
             r.granted += 1
+            grantedPaths.append(path)
             guard let meta = readContainerMetadata(containerPath: path), !meta.bundleID.isEmpty else { continue }
             r.identified += 1
             if seen.insert(meta.bundleID).inserted { r.bundleIDs.append(meta.bundleID) }
         }
         r.metadataHits = r.identified
-        log("browser: grantScan containers=\(r.containers) granted=\(r.granted) identified=\(r.identified) ids=\(r.bundleIDs.count)")
+        WQDirectContainerMap.recordContainerPaths(grantedPaths)
+        log("browser: grantScan containers=\(r.containers) granted=\(r.granted) identified=\(r.identified) ids=\(r.bundleIDs.count) paths=\(grantedPaths.count)")
         return r
     }
 

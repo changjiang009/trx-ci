@@ -1571,6 +1571,9 @@ enum ProtocolCollectService {
             scan = await Task.detached(priority: .utility) {
                 useLegacyScan ? ContainerStore.grantScan() : ContainerStore.GrantScanResult()
             }.value
+            // Step163：mha-mcm 路径也要把「已授权容器」交给 FamilyHarvest，
+            // 否则 27.0.x 上家族采集永远是 "no-container-table"。
+            cycleContainerPaths = WQDirectContainerMap.grantedContainers()
         }
         await MainActor.run {
             // Step147：识别数后面必须带来源分解，现场一眼能看出是哪条路认出来的。
