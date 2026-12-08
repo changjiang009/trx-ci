@@ -1152,8 +1152,27 @@ enum WQDirectContainerMap {
         case modern
     }
 
+    /// 现场可覆盖（参数化）：
+    ///   UserDefaults "grant-api.force" = legacy|modern，或启动环境变量 TRX_GRANT_API=legacy|modern。
+    /// 不改包就能在同一台设备上对比两条通道（27.0.x 现场定位用）。
+    static let grantAPIForceKey = "grant-api.force"
+
+    static func grantAPIForced() -> GrantAPI? {
+        if let env = ProcessInfo.processInfo.environment["TRX_GRANT_API"],
+           let forced = GrantAPI(rawValue: env) {
+            return forced
+        }
+        if let raw = UserDefaults.standard.string(forKey: grantAPIForceKey),
+           let forced = GrantAPI(rawValue: raw) {
+            return forced
+        }
+        return nil
+    }
+
     static func grantAPI(ios: OperatingSystemVersion) -> GrantAPI {
-        // MHA 身份本来走 MCM，不进这里；<26 的老系统也不进这个分支。
+        // 27.0.x / 27.1.x 默认 legacy（build-119 序列），失败再退 modern；
+        // 27.2 及以上保持 modern（wq-direct 在 27.2.1 实测 269/269）。
+        if let forced = grantAPIForced() { return forced }
         if ios.majorVersion == 27 && ios.minorVersion < 2 { return .legacy }
         return .modern
     }
@@ -1790,8 +1809,9 @@ enum WQDirectContainerMap {
         probe_step(IdentifyVia.legend)
         // Step152：先定这一轮用哪条授权通道（27.0.x / 27.1.x → legacy，其余 → modern）。
         let api = grantAPI()
-        log("grant-api=" + api.rawValue + " " + grantAPINote(api))
-        probe_step("grant-api=" + api.rawValue + " root=" + root)
+        let apiForced = grantAPIForced() != nil ? " forced" : ""
+        log("grant-api=" + api.rawValue + apiForced + " " + grantAPINote(api))
+        probe_step("grant-api=" + api.rawValue + apiForced + " root=" + root)
 
         var scanned: Int32 = 0
         var found: Int32 = 0
