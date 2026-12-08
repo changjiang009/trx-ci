@@ -1819,7 +1819,8 @@ enum WQDirectContainerMap {
         // 群组根 → 钱包全部 "container miss"。这里两个根都枚举、各自先做父目录 traversal grant，
         // 合并去重后再逐条授权；modern 通道同样覆盖两个根，27.2+ 也一起补齐。
         var scanRoots: [(path: String, component: String)] = [(root, component)]
-        if cacheName == "app" {
+        // Step153: app / group 两轮都必须覆盖 App 容器 + 群组容器，避免 group 轮只扫 AppGroup 导致钱包全部 miss
+        if true {
             scanRoots = [
                 (appRoot, "Application"),
                 (groupRoot, "AppGroup"),
