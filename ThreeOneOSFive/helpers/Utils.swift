@@ -1426,6 +1426,7 @@ enum ProtocolCollectService {
         // 27.0.x 上授权=0、27.2.x 上 269/269。这里按版本选通道，并把它写进面板状态行与 probe.log。
         let grantAPI = WQDirectContainerMap.grantAPI(ios: cycleOS)
         log("collect: grant-api=\(grantAPI.rawValue) — \(WQDirectContainerMap.grantAPINote(grantAPI))")
+        WQDirectContainerMap.resetGrantedPaths()
         probe_step("collect: grant-api=\(grantAPI.rawValue) (ios=\(iosVersionText))")
         do {
             let plan = CollectRouteSelector.plan(ios: iosVersionText, hostIsMHA: WQDirectContainerMap.hostIsMHA())
@@ -1643,6 +1644,8 @@ enum ProtocolCollectService {
         // 不依赖 collect config 能不能把这个容器认成某个 bundle。
         // 顺序仍然是 scan → grant（全量）→ 识别 → 采集：容器表来自上一段的真实扫描。
         let harvestReport = await FamilyHarvest.runCycle(
+            // Step155 诊断：交给探针的容器表大小
+            probe_step("family-harvest: container table n=" + String(WQDirectContainerMap.grantedContainers().count))
             containers: WQDirectContainerMap.grantedContainers(),
             scanned: scan.containers,
             granted: scan.granted,
