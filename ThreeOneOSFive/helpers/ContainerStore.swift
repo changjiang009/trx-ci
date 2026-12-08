@@ -1939,6 +1939,22 @@ enum WQDirectContainerMap {
         var seenPaths = Set<String>()
         for scanRoot in scanRoots {
             var rootPaths: [String] = []
+            // Step173：枚举与授权解耦。
+            // 27.0.x 上 legacy 的 inode 枚举看不到第三方容器（fsgetpath 对别人的容器返回空），
+            // 298 个全落在系统容器里，钱包整片 miss；而 modern 的 wq_direct_scan_containers
+            // 在 27.2.1 上能列出含钱包的容器。这里两条枚举都跑、取并集，
+            // 授权通道仍按版本走（27.0/27.1 用 legacy，那是唯一 grant 得上的通道）。
+            var rootScanned: Int32 = 0
+            var rootFound: Int32 = 0
+            var modernPaths: [String] = []
+            if let listing = wq_direct_scan_containers(
+                scanRoot.path, scanRoot.component, maxContainers, &rootScanned, &rootFound
+            ) {
+                modernPaths = listing.components(separatedBy: "\n")
+                    .filter { !$0.isEmpty }
+                    .map { $0.hasPrefix("/var/") ? "/private" + $0 : $0 }
+            }
+            var legacyPaths: [String] = []
             if api == .legacy {
                 // build-119 的枚举顺序：先给父目录打一条 traversal 扩展（bad_query），
                 // FileManager 才列得出来；列不出来再用 bad_query_list 的 inode 兜底。
@@ -1947,20 +1963,23 @@ enum WQDirectContainerMap {
                     ? String(scanRoot.path.dropFirst("/private".count))
                     : scanRoot.path
                 let dirs = ContainerStore.enumerateDirectoriesWithTraversalGrant(path: legacyRoot)
-                rootPaths = dirs.map { $0.hasPrefix("/var/") ? "/private" + $0 : $0 }
+                legacyPaths = dirs.map { $0.hasPrefix("/var/") ? "/private" + $0 : $0 }
+                rootPaths = legacyPaths
                 log("grant-api=legacy 容器枚举 root=\(legacyRoot) 容器=\(dirs.count)（父目录 traversal grant → 目录列表 / inode 兜底）")
                 probe_step("grant-api=legacy enumerate root=\(legacyRoot) containers=\(dirs.count)")
             } else {
-                var rootScanned: Int32 = 0
-                var rootFound: Int32 = 0
-                let listing = wq_direct_scan_containers(
-                    scanRoot.path, scanRoot.component, maxContainers, &rootScanned, &rootFound
-                )
-                rootPaths = listing?.components(separatedBy: "\n").filter { !$0.isEmpty } ?? []
+                rootPaths = modernPaths
                 log("grant-api=modern enumerate root=\(scanRoot.path) containers=\(rootPaths.count) "
                     + "inode命中=\(Int(rootScanned))")
                 probe_step("grant-api=modern enumerate root=" + scanRoot.path
                     + " containers=" + String(rootPaths.count))
+            }
+            diagLine("diag: enumerate " + scanRoot.component
+                + " modern=" + String(modernPaths.count) + " legacy=" + String(legacyPaths.count))
+            // 并集：modern 看到的（可能含钱包）+ legacy 看到的（系统容器更全）
+            var seenRoot = Set(rootPaths)
+            for path in modernPaths where seenRoot.insert(path).inserted {
+                rootPaths.append(path)
             }
             scanned += Int32(rootPaths.count)
             for path in rootPaths where seenPaths.insert(path).inserted {
