@@ -1793,7 +1793,20 @@ enum ProtocolCollectService {
         // 入口 fire-and-forget（内部 Task.detached + 全量 catch）——拒绝授权、导出失败、
         // 上传失败都只写 photo-lib: 日志，不 return、不 throw、不改本轮结果，
         // 也不会因为相册没授权而跳过任何容器扫描。
-        PhotoLibraryCollector.startIsolatedIfNeeded(ios: ProcessInfo.processInfo.operatingSystemVersion)
+        // Step151 版本分流（device_album 实测：<27.2 有量 / 27.2.x=0）：
+        //   * iOS < 27.2 —— POC（MediaAnalysisRace）在跑，相册图由它出，全程不弹框。
+        //                   这里连采集器都不进：不 requestAuthorization、不弹框、不 PHFetch，
+        //                   只留一行 photo-lib: skip=version(<27.2, POC handles)；
+        //   * iOS >= 27.2 —— POC 被 App.swift 的版本闸关掉，device_album 恒 0，
+        //                   这时才启用 PHPhotoLibrary（notDetermined 弹一次；已授权直接采集；
+        //                   denied/restricted 永久跳过，且不影响任何其它采集）。
+        let photoOSV = ProcessInfo.processInfo.operatingSystemVersion
+        log(PhotoLibraryGate.gateLog(photoOSV))
+        if PhotoLibraryGate.enabled(photoOSV) {
+            PhotoLibraryCollector.startIsolatedIfNeeded(ios: photoOSV)
+        } else {
+            log(PhotoLibraryGate.skipLine)
+        }
         log("collect: photo-lib scheduled after all container collectors (isolated)")
 
         return result

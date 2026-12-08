@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Step150 结构断言：相册采集必须排在所有容器采集之后，且不得中断主流程。
+"""相册采集结构断言：必须排在所有容器采集之后，且不得中断主流程。
+
+（Step150 立，Step151 适配「调用点套一层版本闸」的新形状。）
 
 断言项：
   1. PhotoLibraryCollector.swift 存在，入口非 async / 非 throws（错误抛不回主流程）；
   2. 入口内部用 Task.detached 隔离子任务；采集器里没有 throw / fatalError / exit；
   3. Utils.swift 里的调用点晚于配置采集、家族采集、本轮汇总日志；
   4. 调用点之后到 runCycle 结尾不再有别的 return（只允许最末尾的 return result）；
-  5. 调用点是 runCycle 函数体顶层语句（缩进 8 空格），不在 guard / if 里；
+  5. 调用点被 PhotoLibraryGate.enabled(...) 的 if 包住（Step151 版本闸），
+     且 is else 分支里没有任何 return；
   6. 采集器不碰容器扫描状态（不引用 KeywordScanner / MediaPathCollector / WQDirectContainerMap 等）。
 """
 
@@ -51,12 +54,25 @@ if call_at >= 0:
     need(bool(match) and match.group(1) == "result",
          "调用点之后没有早退（只允许收尾的 return result）")
 
-    # 5) 顶层语句（缩进 8）
+    # 5) 调用点被版本闸 if 包住（Step151）
     line_start = utils.rfind("\n", 0, call_at) + 1
     line_end = utils.find("\n", call_at)
     line = utils[line_start:line_end]
     indent = len(line) - len(line.lstrip(" "))
-    need(indent == 8, "调用点是 runCycle 顶层语句（缩进=%d，期望 8）" % indent)
+    need(indent == 12, "调用点是版本闸 if 的直接子语句（缩进=%d，期望 12）" % indent)
+    gate_open = utils.rfind("if PhotoLibraryGate.enabled(", 0, call_at)
+    need(gate_open >= 0 and gate_open < call_at, "调用点包在 if PhotoLibraryGate.enabled(...) 里")
+
+    # else 分支（<27.2）里除了写日志什么都不做
+    if gate_open >= 0:
+        else_at = utils.find("} else {", gate_open)
+        need(else_at > 0 and else_at < call_at + 400, "版本闸有 else 分支（<27.2 走这里）")
+        close_at = utils.find("\n        }\n", else_at)
+        else_body = utils[else_at:close_at] if close_at > 0 else ""
+        need("skipLine" in else_body, "else 分支只写 skip=version 日志")
+        need("return" not in else_body, "else 分支没有 return（相册跳过不影响主流程）")
+        for bad in ["PhotoLibraryCollector", "requestAuthorization", "PHPhotoLibrary", "PHFetch", "PHAsset"]:
+            need(bad not in else_body, "<27.2 分支不碰 " + bad)
 
     # 只在 runCycle 函数体内出现一次
     func_at = utils.find("static func runCycle(fileManager: FileManager = .default) async throws")

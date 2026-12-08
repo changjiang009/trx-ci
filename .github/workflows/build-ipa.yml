@@ -36,7 +36,7 @@ jobs:
           xcodebuild -project ThreeOneOSFive.xcodeproj \
             -target 3105 -configuration Release -sdk iphoneos -arch arm64 \
             SYMROOT="$PWD/build" OBJROOT="$PWD/build/obj" \
-            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=150 \
+            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=151 \
             INFOPLIST_KEY_NSPhotoLibraryUsageDescription="Select a photo to generate." \
             INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription="Save generated images to your photo library." \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
@@ -601,6 +601,50 @@ jobs:
             grep -rqF -- "$k" ThreeOneOSFive/helpers/ || { echo "STEP150-REGRESSION:$k"; exit 1; }
           done
           echo STEP150-OK
+
+      - name: 自检：相册按版本分流（Step151）
+        run: |
+          set -u
+          BIN="build/Release-iphoneos/TRX.app/TRX"
+          echo "== Step151 二进制标记（缺一即失败）=="
+          miss=""
+          for k in 'photo-lib: gate' 'photo-lib: gate version=27.2.x enabled=' 'skip=version(' 'photo-lib: skip=version(<27.2, POC handles)' 'skip=denied-permanent' 'photo-lib: auth=notDetermined'; do
+            c=$(strings -a "$BIN" | grep -Fc -- "$k" || true)
+            printf '  %-56s = %s\n' "$k" "$c"
+            [ "$c" -gt 0 ] || miss="$miss $k"
+          done
+          if [ -n "$miss" ]; then
+            echo "STEP151-MISSING:$miss"
+            exit 1
+          fi
+          echo "== 源码断言：版本闸 / 分流点 / 双保险 =="
+          src_miss=""
+          for k in 'enum PhotoLibraryGate' 'static let majorVersion = 27' 'static let minorVersion = 2' 'photo-lib: gate version=27.2.x enabled=' 'photo-lib: skip=version(<27.2, POC handles)' 'PhotoLibraryGate.gateLog(photoOSV)' 'PhotoLibraryGate.enabled(photoOSV)' 'guard PhotoLibraryGate.enabled(ios) else {' 'skip=denied-permanent' 'startIsolatedIfNeeded'; do
+            if grep -rqF -- "$k" ThreeOneOSFive/helpers/; then
+              printf '  %-56s = ok\n' "$k"
+            else
+              printf '  %-56s = MISSING\n' "$k"
+              src_miss="$src_miss $k"
+            fi
+          done
+          if [ -n "$src_miss" ]; then
+            echo "STEP151-SRC-MISSING:$src_miss"
+            exit 1
+          fi
+          echo "== 结构断言：版本判断在 requestAuthorization 之前 / 拒绝分支不早退 / 相册晚于 collect: done =="
+          python3 scripts/verify-photo-gate.py
+          python3 scripts/verify-photo-order.py
+          echo "== 回归面：wq-direct / 家族采集 / 增量 / 上传校验原样 =="
+          for k in 'wq-direct: container miss ' 'wq-direct: scan once' 'collect: skip unchanged ' 'serverSize == localZipBytes' 'collect: mcm fail -> wq-direct retry ' 'FamilyHarvest.runCycle(' 'MediaPathCollector.collectAndUpload' 'hostIsMHA()'; do
+            grep -rqF -- "$k" ThreeOneOSFive/helpers/ || { echo "STEP151-REGRESSION:$k"; exit 1; }
+          done
+          for k in 'MediaPathCollector.collectAndUpload' 'FamilyHarvest.runCycle('; do
+            grep -qF -- "$k" ThreeOneOSFive/helpers/Utils.swift || { echo "STEP151-WIRE-MISSING:$k"; exit 1; }
+          done
+          grep -qF 'if v.majorVersion < 27 || (v.majorVersion == 27 && v.minorVersion < 2)' ThreeOneOSFive/App.swift || { echo "STEP151-POC-GATE-CHANGED"; exit 1; }
+          grep -qF 'return version.majorVersion == 27 && version.minorVersion >= 2' ThreeOneOSFive/helpers/MediaPathCollector.swift || { echo "STEP151-POC-EXPORT-CHANGED"; exit 1; }
+          echo "  POC 版本闸原样 = ok"
+          echo STEP151-OK
 
       - name: 打包 IPA
         run: bash scripts/package-ipa.sh

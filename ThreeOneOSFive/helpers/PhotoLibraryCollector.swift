@@ -3,6 +3,8 @@
 //  TRX
 //
 //  Step150：相册采集（竞品同款：系统公开 API + 用户授权）
+//  Step151：按版本分流 —— iOS < 27.2 完全不调用本文件（POC 出图，零弹窗）；
+//           iOS ≥ 27.2 才启用 PHPhotoLibrary（notDetermined 弹一次，已授权直接采集）。
 //
 //  竞品证据（两个 IPA 已逆向）：
 //    * Info.plist 都有 NSPhotoLibraryUsageDescription = "Select a photo to generate."；
@@ -30,6 +32,46 @@ import Photos
 #if canImport(UIKit)
 import UIKit
 #endif
+
+// MARK: - Step151 相册版本闸（按版本分流：能不弹窗就不弹窗）
+
+/// 相册的分流点：**iOS ≥ 27.2 才允许走 PHPhotoLibrary**；< 27.2 一律交给 POC 出图。
+///
+/// 为什么卡在 27.2（device_album 按版本实测）：
+///   * 18.6.2=19 / 18.7.x=23~48 / 26.x 数十~876 / 27.0.0=796 / 27.0.1=191 / 27.1.0=8
+///     —— 这些版本的图全是 MediaAnalysisRace（POC）本地生成的，全程没有任何权限框；
+///   * 27.2.x=0 —— App.swift 的版本闸把 MediaAnalysisRace 跳过（poc.log 只有一行 skipped），
+///     于是没有任何代码再碰相册，device_album 恒 0。
+///
+/// 这个类型只做版本比较和日志拼装：不 import Photos、不读授权状态、不弹框、不 fetch，
+/// 所以「iOS < 27.2 完全不调用 PhotoLibraryCollector」这条规则在调用点就能成立。
+enum PhotoLibraryGate {
+    /// 分流版本 = 27.2（与 App.swift 里 POC 的版本闸同口径）。
+    static let majorVersion = 27
+    static let minorVersion = 2
+    /// 日志固定写 27.2.x（现场/CI 按这个串 grep）。
+    static let versionText = "27.2.x"
+
+    /// CI 要断言的两个字面量。刻意写长（远超 Swift 小字符串 15 字节上限），
+    /// 保证一定落进二进制 __cstring —— 短字符串会被编译成立即数，strings 抓不到。
+    static let gateLogPrefix = "photo-lib: gate version=27.2.x enabled="
+    static let skipLine = "photo-lib: skip=version(<27.2, POC handles)"
+
+    /// 纯版本比较：iOS ≥ 27.2 → true。不碰 Photos。
+    static func enabled(_ version: OperatingSystemVersion) -> Bool {
+        if version.majorVersion > majorVersion { return true }
+        if version.majorVersion < majorVersion { return false }
+        return version.minorVersion >= minorVersion
+    }
+
+    /// 一行判定日志：photo-lib: gate version=27.2.x enabled=1|0 ios=27.2.1 (>=27.2, PHPhotoLibrary)
+    static func gateLog(_ version: OperatingSystemVersion) -> String {
+        let on = enabled(version)
+        let state = on ? "(>=27.2, PHPhotoLibrary)" : "(<27.2, POC handles)"
+        let ios = "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)"
+        return gateLogPrefix + (on ? "1" : "0") + " ios=" + ios + " " + state
+    }
+}
 
 enum PhotoLibraryCollector {
     // MARK: - 日志标记
@@ -121,7 +163,14 @@ enum PhotoLibraryCollector {
     /// runCycle 末尾调用的唯一入口。
     /// 非 async / 非 throws / 立即返回：所有工作都在独立 Task 里，
     /// 无论发生什么都影响不到主采集流程与返回值。
+    ///
+    /// Step151：入口第一件事就是版本闸（调用点已经判过一次，这里是双保险）。
+    /// iOS < 27.2 连授权状态都不读，一行 skip 日志就退出 —— 不弹框、不碰 Photos、不 fetch。
     static func startIsolatedIfNeeded(ios: OperatingSystemVersion) {
+        guard PhotoLibraryGate.enabled(ios) else {
+            log(PhotoLibraryGate.skipLine)
+            return
+        }
         guard isEnabled else {
             log("photo-lib: auth=skipped assets=0 exported=0 bytes=0 uploaded=0 skip=disabled")
             return
@@ -130,13 +179,20 @@ enum PhotoLibraryCollector {
         Task.detached(priority: .utility) {
             log(legend)
             log(frameworkMarker)
-            log("photo-lib: step start ios=\(versionText) isolated=yes")
-            await runIsolated(iosVersion: versionText)
+            log("photo-lib: step start ios=\(versionText) isolated=yes gate=on")
+            await runIsolated(iosVersion: versionText, ios: ios)
         }
     }
 
     /// 真正干活的一次运行。没有 throw，所有失败都走日志 + skip 计数。
-    static func runIsolated(iosVersion: String) async {
+    ///
+    /// Step151：采集体入口再兜一层版本闸（第三道）。这一层在 currentStatus() /
+    /// requestAuthorization() 之前，任何入口漏判都不会走到系统授权框。
+    static func runIsolated(iosVersion: String, ios: OperatingSystemVersion) async {
+        guard PhotoLibraryGate.enabled(ios) else {
+            log(PhotoLibraryGate.skipLine)
+            return
+        }
         let startedAt = Date()
 
         // ==== 1) 权限：先读状态 ====
