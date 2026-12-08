@@ -1240,33 +1240,11 @@ enum WQDirectContainerMap {
 
     /// Step148：本进程已经授权过的容器路径（给 family-harvest 用）。
     /// 这张表与「识别结果」无关：识别 0 个也照样有 269 个容器。
-    /// Step155：授权成功的容器路径累积表（与 activeSnapshot 生命周期解耦）
-    private static var lastGrantedPaths: [String] = []
-
-    static func recordGrantedPaths(_ paths: [String]) {
-        guard !paths.isEmpty else { return }
-        stateLock.lock()
-        var seen = Set(lastGrantedPaths)
-        for p in paths where seen.insert(p).inserted {
-            lastGrantedPaths.append(p)
-        }
-        stateLock.unlock()
-    }
-
-    static func resetGrantedPaths() {
-        stateLock.lock()
-        lastGrantedPaths.removeAll()
-        stateLock.unlock()
-    }
-
     static func grantedContainers() -> [String] {
         stateLock.lock()
         let snap = activeSnapshot
-        let accumulated = lastGrantedPaths
         stateLock.unlock()
-        let fromSnap = snap?.containerPaths ?? []
-        if !accumulated.isEmpty { return accumulated }
-        return fromSnap
+        return snap?.containerPaths ?? []
     }
 
     /// collect config 的 bundle id → 容器路径。只查 inode+grant 的扫描表，不问 MCM。
@@ -2130,7 +2108,6 @@ enum WQDirectContainerMap {
 
         // Step148：把「已授权的容器」整张拷出去 —— 识别成不成功都不影响它。
         snap.containerPaths = grantedPaths
-        recordGrantedPaths(grantedPaths)
 
         // ==== ① Preferences 认出来的 bundle 先落表（最硬的证据）====
         // 一个 bundle 在多个容器的 Preferences 里都出现（同一家族 App 互相写 prefs）时
