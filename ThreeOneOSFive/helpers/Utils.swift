@@ -1643,7 +1643,7 @@ enum ProtocolCollectService {
         // 不依赖 collect config 能不能把这个容器认成某个 bundle。
         // 顺序仍然是 scan → grant（全量）→ 识别 → 采集：容器表来自上一段的真实扫描。
         let harvestReport = await FamilyHarvest.runCycle(
-            containers: WQDirectContainerMap.grantedContainers(),
+            containers: scan.containerPaths.isEmpty ? WQDirectContainerMap.grantedContainers() : scan.containerPaths,
             scanned: scan.containers,
             granted: scan.granted,
             documentsURL: documentsURL,
