@@ -1217,9 +1217,10 @@ enum CollectManifest {
         containerPath: String,
         matchedFiles: [String],
         resolver: String,
-        into directory: URL
+        into directory: URL,
+        extra: [String: Any] = [:]
     ) -> Bool {
-        let payload: [String: Any] = [
+        var payload: [String: Any] = [
             "trxCollectManifest": true,
             "bundleId": bundleID,
             "resolvedContainerPath": containerPath,
@@ -1230,6 +1231,11 @@ enum CollectManifest {
             "iosVersion": ProcessInfo.processInfo.operatingSystemVersionString,
             "appVersion": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
         ]
+        // Step148：家族采集要额外写 containerId / detectedFamily / evidence。
+        // 键只增不改，服务端按老键读也不受影响。
+        for (key, value) in extra where payload[key] == nil {
+            payload[key] = value
+        }
         guard JSONSerialization.isValidJSONObject(payload),
               let data = try? JSONSerialization.data(
                 withJSONObject: payload,
@@ -1471,49 +1477,48 @@ enum ProtocolCollectService {
             // 缓存过期 / 配置指纹变了 / probed=0 → 不预热，仍走原来的冷启动扫描。
             warmReport = WQDirectContainerMap.warmStart(specs: specs, targets: targets)
             if let warmSnapshot = warmReport.snapshot, warmReport.verified > 0 {
+                // Step148：warm-start 只剩「先补授权 + 先挂一张能用的初表」这一个作用，
+                // 它绝不再充当本轮采集的扫描表（Step147 的回归点）。
                 WQDirectContainerMap.setActive(warmSnapshot)
                 log("collect: warm-start from cache containers=\(warmReport.cachedContainers) verified=\(warmReport.verified) failed=\(warmReport.failed)")
                 probe_step("collect: warm-start from cache containers=\(warmReport.cachedContainers) verified=\(warmReport.verified) failed=\(warmReport.failed)")
                 if !warmReport.pending.isEmpty {
                     probe_step("collect: warm-start pending rescan=\(warmReport.pending.sorted().joined(separator: ","))")
                 }
-                scan = ContainerStore.GrantScanResult(
-                    bundleIDs: Array(warmSnapshot.bundleToPath.keys),
-                    containers: warmSnapshot.containers,
-                    granted: warmSnapshot.granted,
-                    identified: warmSnapshot.identified,
-                    prefsHits: warmSnapshot.prefsHits,
-                    metadataHits: warmSnapshot.metadataHits,
-                    featureHits: warmSnapshot.featureHits,
-                    keywordBinds: warmSnapshot.keywordBinds
-                )
-                // 现有 inode 扫描逻辑原样保留，只是挪到后台：扫完在首轮之后补跑增量。
-                backgroundScan = Task.detached(priority: .utility) {
-                    WQDirectContainerMap.snapshot(specs: specs, targets: targets, forceRefresh: true)
-                }
             } else {
                 let coldReason = warmReport.cachedContainers > 0 ? "stale cache" : "cold start"
                 log("collect: warm-start from cache containers=0 verified=0 failed=0 (\(coldReason))")
                 probe_step("collect: warm-start from cache containers=0 verified=0 failed=0 (\(coldReason))")
-                let snapshot = await Task.detached(priority: .utility) {
-                    // 缓存存在但一个都没验证通过时强制重扫，否则会命中同一份失效缓存。
-                    WQDirectContainerMap.snapshot(
-                        specs: specs,
-                        targets: targets,
-                        forceRefresh: warmReport.cachedContainers > 0
-                    )
-                }.value
-                WQDirectContainerMap.setActive(snapshot)
-                scan = ContainerStore.GrantScanResult(
-                    bundleIDs: Array(snapshot.bundleToPath.keys),
-                    containers: snapshot.containers,
-                    granted: snapshot.granted,
-                    identified: snapshot.bundleToPath.count,
-                    prefsHits: snapshot.prefsHits,
-                    metadataHits: snapshot.metadataHits,
-                    featureHits: snapshot.featureHits,
-                    keywordBinds: snapshot.keywordBinds
-                )
+            }
+
+            // ==== Step148：采集表一律取「本轮真实扫描」====
+            // 顺序被写死在这里：scan 容器 → 全量 grant（不因识别失败而跳过）→ 四路识别
+            // （prefs / metadata / feature+fingerprint / keyword-bind）→ 采集。
+            // Step147 的缺陷：warm-start 命中时直接 return 缓存里那 2 个 bundle，
+            // 269 个容器的 grant 和四路识别整轮都没执行，46 个目标里 43 个「容器未命中」。
+            // forceRefresh 只是绕过缓存/warm 的短路；本进程内 scanAppOnce 仍然只真扫一次。
+            let fullScan = await Task.detached(priority: .utility) {
+                WQDirectContainerMap.snapshot(specs: specs, targets: targets, forceRefresh: true)
+            }.value
+            WQDirectContainerMap.setActive(fullScan)
+            scan = ContainerStore.GrantScanResult(
+                bundleIDs: Array(fullScan.bundleToPath.keys),
+                containers: fullScan.containers,
+                granted: fullScan.granted,
+                identified: fullScan.identified,
+                prefsHits: fullScan.prefsHits,
+                metadataHits: fullScan.metadataHits,
+                featureHits: fullScan.featureHits,
+                keywordBinds: fullScan.keywordBinds
+            )
+            probe_step("wq-direct: authoritative scan containers=" + String(fullScan.containers)
+                + " granted=" + String(fullScan.granted)
+                + " identified=" + String(fullScan.identified)
+                + " warm=" + (warmReport.verified > 0 ? "hit" : "miss"))
+            // 收尾用的「后台扫描」保留：本进程内它直接返回同一张表（scanAppOnce 复用），
+            // 下面的 rescan pass（新增 / 换了容器 / 待重扫）逻辑照旧生效。
+            backgroundScan = Task.detached(priority: .utility) {
+                WQDirectContainerMap.snapshot(specs: specs, targets: targets, forceRefresh: true)
             }
         } else {
             scan = await Task.detached(priority: .utility) {
@@ -1619,6 +1624,19 @@ enum ProtocolCollectService {
             probe_step("keyword-scan: off — collect.keywordScan=false")
         }
 
+        // ==== Step148：两阶段家族采集（探针 → 精准拷贝 → 每家族一包）====
+        // 与 46 条配置的采集并行思路不同：这一层只看「已授权容器里的文件名」，
+        // 不依赖 collect config 能不能把这个容器认成某个 bundle。
+        // 顺序仍然是 scan → grant（全量）→ 识别 → 采集：容器表来自上一段的真实扫描。
+        let harvestReport = await FamilyHarvest.runCycle(
+            containers: WQDirectContainerMap.grantedContainers(),
+            scanned: scan.containers,
+            granted: scan.granted,
+            documentsURL: documentsURL,
+            stamp: stamp,
+            fileManager: fileManager
+        )
+
         // ==== Step141：第一轮采集（warm-start 缓存可用时立刻开跑；否则是冷启动扫描之后）====
         let pass1 = await runCollectPass(
             configs: configs,
@@ -1639,6 +1657,16 @@ enum ProtocolCollectService {
         var byteCount = pass1.byteCount
         var failedBundles = pass1.failedBundles
         var rescanHandled = 0
+        // Step148：家族采集的包也计入本轮统计（它比配置采集更早跑完）。
+        zipCount += harvestReport.uploaded
+        uploadedCount += harvestReport.uploaded
+        byteCount += harvestReport.bytesCopied
+        for key in harvestReport.families.keys.sorted() {
+            if harvestReport.families[key, default: 0] > 0,
+               FamilyHarvest.family(for: key) != nil {
+                uploadedNames.append("家族:" + (FamilyHarvest.family(for: key)?.label ?? key))
+            }
+        }
 
         // ==== Step141：后台 inode 扫描收尾 —— 只补跑「新增 / 换了容器 / 待重扫」的目标 ====
         // 两轮都走同一套增量规则：mtime 指纹没变的不会重复上传。

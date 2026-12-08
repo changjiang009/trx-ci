@@ -918,6 +918,20 @@ enum WQDirectContainerMap {
         var elapsedMS = 0
         var cachedAt: Date?
         var fromCache = false
+        /// Step148：本表里**已经授权成功**的容器路径。
+        /// family-harvest 的阶段A 就在这些容器上 readdir（不靠 bundle 识别）。
+        /// 不进 UserDefaults 缓存：缓存只复用 bundle→路径，容器句柄随进程失效。
+        var containerPaths: [String] = []
+
+        /// Step148：授权覆盖率 = 授权容器数 / 扫描到的容器数。
+        var authorizationCoverage: Double {
+            guard containers > 0 else { return 1 }
+            return Double(granted) / Double(containers)
+        }
+        /// Step148：这张表是不是「全量授权」的。门槛 95%，与 CI 断言 / 真机验收口径一致。
+        /// 只有全量授权的表才允许进 24h 缓存、才允许被 warm-start 预热。
+        /// Step147 的回归就是让「容器=269 授权=2」的坏表活过了缓存边界。
+        var isFullyAuthorized: Bool { containers > 0 && authorizationCoverage >= 0.95 }
     }
 
     /// 采集配置推导出来的「容器特征」：bundle id + 若干条相对容器根的路径。
@@ -1164,6 +1178,15 @@ enum WQDirectContainerMap {
         return activeSnapshot?.bundleToPath.count ?? 0
     }
 
+    /// Step148：本进程已经授权过的容器路径（给 family-harvest 用）。
+    /// 这张表与「识别结果」无关：识别 0 个也照样有 269 个容器。
+    static func grantedContainers() -> [String] {
+        stateLock.lock()
+        let snap = activeSnapshot
+        stateLock.unlock()
+        return snap?.containerPaths ?? []
+    }
+
     /// collect config 的 bundle id → 容器路径。只查 inode+grant 的扫描表，不问 MCM。
     static func containerPath(for identifier: String) -> String? {
         stateLock.lock()
@@ -1238,9 +1261,14 @@ enum WQDirectContainerMap {
     static func warmStart(specs: [FeatureSpec], targets: [String] = []) -> WarmStartReport {
         let signature = configSignature(specs: specs, targets: targets)
         var report = WarmStartReport()
+        // Step148：warm-start 的准入条件是「缓存里那张表本身是全量授权的」。
+        // Step147 把它放宽成 !cached.bundleToPath.isEmpty，于是 27.2.1 上
+        // 「容器=269 授权=2 识别=2」的坏表被当成可预热表，再经 Utils 直接顶掉了
+        // 一整轮 269 容器的真实扫描（本次回归）。坏表在这里挡掉 → 回落到冷扫。
         guard let cached = loadCache(), isFresh(cached),
               !cached.bundleToPath.isEmpty,
-              cached.specSignature == signature, !cached.bundleToPath.isEmpty else {
+              cached.isFullyAuthorized,
+              cached.specSignature == signature else {
             return report
         }
         var featuresByBundle: [String: [String]] = [:]
@@ -1258,6 +1286,9 @@ enum WQDirectContainerMap {
         snap.keywordBinds = 0
         snap.identified = 0
         snap.fromCache = true
+        // Step148：warm-start 只负责「先把缓存里的容器补授权 + 给一张能用的初表」。
+        // 下面的 granted 口径 = 验证通过的 bundle 数，不是授权到的容器数；
+        // 调用方一律不得把它当成扫描表（采集表必须来自本轮真实 inode 扫描）。
         report.cachedContainers = cached.bundleToPath.count
         report.cachedAt = cached.cachedAt
 
@@ -1295,6 +1326,11 @@ enum WQDirectContainerMap {
                 merged.bundleToPath[bundleID] = path
             }
             merged.granted = max(merged.granted, current.granted)
+            // Step148：容器清单取并集（都是本进程授权过的，谁多留谁）。
+            var seen = Set(merged.containerPaths)
+            for path in current.containerPaths where seen.insert(path).inserted {
+                merged.containerPaths.append(path)
+            }
         }
         for bundleID in scanned.bundleToPath.keys { invalidatedBundles.remove(bundleID) }
         activeSnapshot = merged
@@ -1451,7 +1487,10 @@ enum WQDirectContainerMap {
         if !forceRefresh, let cached = loadCache(), isFresh(cached) {
             // 只有「真认出过东西」且「配置没变」的缓存才算数：空表缓存会把 0 钉住一整天，
             // 配置换了（新加 bundle）也要立刻重扫，不能让旧表挡住新的探测。
-            if !cached.bundleToPath.isEmpty, cached.specSignature == signature {
+            // Step148：复用条件 = 认出过东西 + 配置没变 + **上一次扫描本身是全量授权的**。
+            // Step147 只看 !bundleToPath.isEmpty：27.2.1 上「授权=2 / 识别=2」的坏表照样命中，
+            // 下一个进程直接拿这份表连扫都不扫 —— 269 个容器一次都没被授权。
+            if !cached.bundleToPath.isEmpty, cached.specSignature == signature, cached.isFullyAuthorized {
                 var hit = cached
                 hit.fromCache = true
                 log("wq-direct: 缓存复用 容器=\(hit.containers) 授权=\(hit.granted) "
@@ -1459,7 +1498,9 @@ enum WQDirectContainerMap {
                 probe_step("wq-direct: scan once[app] 24h cache hit containers=\(hit.containers) granted=\(hit.granted) identified=\(hit.bundleToPath.count) scannedAt=\(hit.cachedAt.map(isoString) ?? "-")")
                 return hit
             }
-            probe_step("wq-direct: cache ignored identified=\(cached.bundleToPath.count) sigMatch=\(cached.specSignature == signature)")
+            probe_step("wq-direct: cache ignored identified=" + String(cached.bundleToPath.count)
+                + " sigMatch=" + String(cached.specSignature == signature)
+                + " coverage=" + String(Int((cached.authorizationCoverage * 100).rounded())) + "%")
         }
 
         return scanAppOnce(specs: specs, targets: targets, signature: signature)
@@ -1500,13 +1541,19 @@ enum WQDirectContainerMap {
         onceLock.broadcast()
         onceLock.unlock()
 
-        if !snap.bundleToPath.isEmpty {
-            saveCache(snap)
-        } else {
+        // Step148：写 24h 缓存的前提是「认出了东西」且「本轮确实全量授权」。
+        // 认出来 2 个但只授权了 2 个的坏表不许进缓存 —— Step147 的坏表就是这么留下来的。
+        if snap.bundleToPath.isEmpty {
             // 一个都没认出来就别写 24h 缓存：一次失败的扫描不能把"空表"钉住一整天。
             // 注意：本进程内仍然只扫这一次（结果在 appScanResult 里），不会像 Step137 那样重扫。
             log("wq-direct: 本次识别=0，不写 24h 缓存")
             probe_step("wq-direct: scan produced no identifications - cache not saved (scan once kept in-process)")
+        } else if !snap.isFullyAuthorized {
+            log("wq-direct: 本次授权覆盖率=\(Int((snap.authorizationCoverage * 100).rounded()))% <95%，不写 24h 缓存")
+            probe_step("wq-direct: scan authorization incomplete - cache not saved containers="
+                + String(snap.containers) + " granted=" + String(snap.granted))
+        } else {
+            saveCache(snap)
         }
         return snap
     }
@@ -1679,6 +1726,8 @@ enum WQDirectContainerMap {
         var grantedPaths: [String] = []
         var linkedPaths = Set<String>()
         var configProbeBinds = 0
+        // Step148：授权被拒的容器数（只统计，不阻断任何其它容器）。
+        var grantRefused = 0
 
         /// 落表：一个 bundle 只认一次，先到先得（优先级靠调用顺序保证）。
         func bind(_ bundleID: String, _ path: String, via: String, note: String) {
@@ -1718,17 +1767,26 @@ enum WQDirectContainerMap {
             }
             // 已经 grant 过的路径（缓存补授权走过）不再重复调用；
             // 但容器本身照常参与 metadata / 特征探测。
+            //
+            // Step148 硬约束：这一段是「全量授权」，它的执行与识别结果没有任何关系。
+            // 每个扫出来的容器都会走到这里；grant 只可能因为 sbx_wq_grant 自己失败而失败，
+            // 不可能因为「这个容器认不出 bundle」而被跳过（识别在下面 ①②③④ 才发生）。
             if !isGranted(path) {
                 let handle = sbx_wq_grant((path as NSString).utf8String)
                 guard handle >= 0 else {
+                    // 只跳过这一个容器：不 break、不清表、不影响其它容器的 grant。
                     attempt.why = "grant-refused"
+                    grantRefused += 1
                     attempts.append(attempt)
                     continue
                 }
-                snap.granted += 1
                 markGranted(path)
             }
             attempt.granted = true
+            // Step148：授权数按「这张表里已经授权的容器数」记账。
+            // Step147 之前只在「本次新授权成功」时 +1，warm-start 用 ensureCachedGrant
+            // 预授权过的容器不计入 —— 日志就会把 269 说成 2。授权口径必须与扫描口径对齐。
+            snap.granted += 1
             grantedPaths.append(path)
 
             // ==== ① <容器>/Library/Preferences/<bundleID>.plist ====
@@ -1805,6 +1863,9 @@ enum WQDirectContainerMap {
 
             attempts.append(attempt)
         }
+
+        // Step148：把「已授权的容器」整张拷出去 —— 识别成不成功都不影响它。
+        snap.containerPaths = grantedPaths
 
         // ==== ① Preferences 认出来的 bundle 先落表（最硬的证据）====
         // 一个 bundle 在多个容器的 Preferences 里都出现（同一家族 App 互相写 prefs）时
@@ -2006,6 +2067,25 @@ enum WQDirectContainerMap {
         // 现场只捞 probe.log 时也能看到这几个数。errno 汇总保留：
         // 27.2.1 上 [1:270] 是常态（metadata 恒 EPERM），不再代表扫描失败。
         probe_step("wq-direct: scan done[\(cacheName)] containers=\(snap.containers) granted=\(snap.granted) probed=\(snap.probed) prefs=\(snap.prefsHits)/\(snap.prefsListed) unreadable=\(prefsFailedContainers) identified=\(snap.identified) ms=\(snap.elapsedMS) errno=[\(histogram)]")
+        // Step148：授权覆盖率单独一行 —— 真机验收只看这一行。
+        //   wq-direct: grant-coverage containers=269 granted=269 refused=0 coverage=100% ok=1
+        // 「授权=扫描」≥95%（容差只留给真的 grant 被拒的个别容器）。
+        let coveragePercent = snap.containers > 0
+            ? Int((Double(snap.granted) / Double(snap.containers) * 100).rounded())
+            : 100
+        probe_step("wq-direct: grant-coverage containers=" + String(snap.containers)
+            + " granted=" + String(snap.granted)
+            + " refused=" + String(grantRefused)
+            + " coverage=" + String(coveragePercent) + "%"
+            + " ok=" + (coveragePercent >= 95 ? "1" : "0"))
+        // 中文字面量写长（>15 字节）才会落进 __cstring：CI 用 strings 断言「授权=」这一类日志还在。
+        probe_step("wq-direct: 全量授权检查 授权=" + String(snap.granted)
+            + " 容器=" + String(snap.containers)
+            + " 覆盖率=" + String(coveragePercent) + "% 拒绝=" + String(grantRefused))
+        if coveragePercent < 95 {
+            log("wq-direct: 授权覆盖不足 — 容器=\(snap.containers) 授权=\(snap.granted) 拒绝=\(grantRefused) "
+                + "覆盖率=\(coveragePercent)%（<95%：先查软链槽位 / 沙盒扩展是否还在）")
+        }
         // 计数器行：probed= / identified= 的取值都写在这一行的前缀后面。
         // 注意 " probed=" 这种短字面量会被 Swift 编成小字符串立即数，strings 捞不到，
         // 所以键名全部塞进一条长字面量（countersPrefix），Step135 的 CI 断言依赖这一行。
