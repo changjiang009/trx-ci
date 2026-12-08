@@ -126,10 +126,12 @@ if "granted: warmSnapshot.granted" in ut:
     fail("Utils.swift 仍然把 warm snapshot 当扫描表（granted: warmSnapshot.granted）")
 if "let fullScan = await Task.detached" not in ut:
     fail("Utils.swift 没有等待本轮真实扫描（fullScan）")
-if "WQDirectContainerMap.setActive(fullScan)" not in ut:
+# Step164 起，通道择优会在 fullScan 之后再扫一次并挑胜者（chosenScan）。
+# 两者都是**本轮**真实扫描，所以这里两个名字都接受。
+if "WQDirectContainerMap.setActive(fullScan)" not in ut and "WQDirectContainerMap.setActive(chosenScan)" not in ut:
     fail("Utils.swift 没有把真实扫描表设为活动表")
-if "containers: fullScan.containers" not in ut:
-    fail("Utils.swift 的 scan 摘要不是从 fullScan 取的")
+if "containers: fullScan.containers" not in ut and "containers: chosenScan.containers" not in ut:
+    fail("Utils.swift 的 scan 摘要不是从本轮真实扫描取的")
 if "warm-start from cache" not in ut:
     fail("warm-start 日志字面量没了（Step141 的 CI 断言会挂）")
 

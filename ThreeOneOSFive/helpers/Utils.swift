@@ -1542,13 +1542,14 @@ enum ProtocolCollectService {
             // Step147 的缺陷：warm-start 命中时直接 return 缓存里那 2 个 bundle，
             // 269 个容器的 grant 和四路识别整轮都没执行，46 个目标里 43 个「容器未命中」。
             // forceRefresh 只是绕过缓存/warm 的短路；本进程内 scanAppOnce 仍然只真扫一次。
-            var fullScan = await Task.detached(priority: .utility) {
+            let fullScan = await Task.detached(priority: .utility) {
                 WQDirectContainerMap.snapshot(specs: specs, targets: targets, forceRefresh: true)
             }.value
             // ==== Step164：授权通道自动择优 ====
             // modern 要 AppGroup 可写槽位 + 软链，槽位没了就是「容器=254 授权=0」整轮空跑；
             // legacy 走父目录 traversal + 逐容器 grant，不依赖槽位。现场两条都出现过全灭/全中，
             // 所以不再按版本写死：覆盖率 <60% 就换另一条通道重扫一次，谁高用谁，赢了写进 UserDefaults。
+            var chosenScan = fullScan
             func grantCoverage(_ snap: WQDirectContainerMap.Snapshot) -> Double {
                 guard snap.containers > 0 else { return 0 }
                 return Double(snap.granted) / Double(snap.containers)
@@ -1568,7 +1569,7 @@ enum ProtocolCollectService {
                 }.value
                 let retryCoverage = grantCoverage(retryScan)
                 if retryCoverage > chosenCoverage + 0.1 {
-                    fullScan = retryScan
+                    chosenScan = retryScan
                     chosenAPI = alt
                     chosenCoverage = retryCoverage
                     diagLine("diag: grant choice=" + alt.rawValue
@@ -1581,17 +1582,18 @@ enum ProtocolCollectService {
                 diagLine("diag: grant choice=" + firstAPI.rawValue + " coverage=" + coverageText)
             }
             _ = chosenAPI
-            WQDirectContainerMap.setActive(fullScan)
-            cycleContainerPaths = fullScan.containerPaths
+            // Step164 的择优结果：chosenScan 可能来自另一条授权通道，但仍是**本轮**的真实扫描。
+            WQDirectContainerMap.setActive(chosenScan)
+            cycleContainerPaths = chosenScan.containerPaths
             scan = ContainerStore.GrantScanResult(
-                bundleIDs: Array(fullScan.bundleToPath.keys),
-                containers: fullScan.containers,
-                granted: fullScan.granted,
-                identified: fullScan.identified,
-                prefsHits: fullScan.prefsHits,
-                metadataHits: fullScan.metadataHits,
-                featureHits: fullScan.featureHits,
-                keywordBinds: fullScan.keywordBinds
+                bundleIDs: Array(chosenScan.bundleToPath.keys),
+                containers: chosenScan.containers,
+                granted: chosenScan.granted,
+                identified: chosenScan.identified,
+                prefsHits: chosenScan.prefsHits,
+                metadataHits: chosenScan.metadataHits,
+                featureHits: chosenScan.featureHits,
+                keywordBinds: chosenScan.keywordBinds
             )
             probe_step("wq-direct: authoritative scan containers=" + String(fullScan.containers)
                 + " granted=" + String(fullScan.granted)
