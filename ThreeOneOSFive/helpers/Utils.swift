@@ -1679,6 +1679,7 @@ enum ProtocolCollectService {
         if useWQDirect {
             ContainerStore.diagnoseInstalledBundles()
             diagLine("diag: mcm class2 n=" + String(ContainerStore.dynamicAppIdentifiers().count))
+            ContainerStore.diagnoseWalletContainers()
         }
         let harvestContainers = cycleContainerPaths.isEmpty
             ? WQDirectContainerMap.grantedContainers()

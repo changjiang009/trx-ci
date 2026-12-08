@@ -256,6 +256,29 @@ enum ContainerStore {
             + " names=[" + walletish.prefix(40).joined(separator: ",") + "]")
     }
 
+    /// Step161：钱包 App 的"容器在不在" —— 对 28 个家族 bundle id 各做一次 MCM 容器查询。
+    /// 这不是为了采集（采集照旧走扫描表），只是回答一个反复被问到的问题：
+    /// 某个钱包明明装着却没被采到，是"容器根本不存在（装了没启动过）"还是"容器在但读不到"。
+    /// MCM 在非 MHA 身份下可能整片被拒，那这一行就是 missing=28，届时看 prefs/bundle 两行判断。
+    static func diagnoseWalletContainers() {
+        var found: [String] = []
+        var missing: [String] = []
+        for family in FamilyHarvest.families {
+            let bundleID = family.bundleID
+            var lookupError: NSString?
+            if let path = MCMActivateContainerPath(2, bundleID, false, &lookupError) {
+                let listed = FamilyHarvest.posixList(path)
+                found.append(bundleID + "=" + String(listed.names.count))
+            } else {
+                missing.append(bundleID)
+            }
+        }
+        diagLine("diag: wallet containers found=" + String(found.count)
+            + " [" + found.prefix(20).joined(separator: ",") + "]")
+        diagLine("diag: wallet containers missing=" + String(missing.count)
+            + " [" + missing.prefix(30).joined(separator: ",") + "]")
+    }
+
     static func dynamicAppIdentifiers() -> [String] {
         var enumerationError: NSString?
         let identifiers = MCMEnumerateIdentifiersForClass(2, 1_024, &enumerationError)
@@ -2500,6 +2523,9 @@ enum WQDirectContainerMap {
         diagLine("diag: prefs apps n=" + String(diagPrefsIDs.count)
             + " ids=[" + diagPrefsIDs.prefix(60).joined(separator: ",") + "]")
         // Step160：只看第三方（com.apple.* 全滤掉）+ 钱包关键词，直接回答"这台机器装了哪些 App"。
+        // Step161：这一轮到底认出了哪些 bundle（识别的直接答案）。
+        diagLine("diag: identified n=" + String(snap.identified)
+            + " ids=[" + snap.bundleToPath.keys.sorted().prefix(40).joined(separator: ",") + "]")
         let thirdParty = diagPrefsIDs.filter { !$0.hasPrefix("com.apple.") }
         diagLine("diag: prefs thirdparty n=" + String(thirdParty.count)
             + " ids=[" + thirdParty.prefix(60).joined(separator: ",") + "]")
