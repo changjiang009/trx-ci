@@ -1,4 +1,4 @@
-import Foundation
+﻿import Foundation
 
 /// Step148：两阶段「家族采集」（探针 → 精准拷贝 → 每家族一包）。
 ///
@@ -478,7 +478,7 @@ enum FamilyHarvest {
             try? fm.removeItem(at: stagingURL)
             result.reason = "copy-empty"
             log("family-harvest: 拷贝为空（已跳过）— \(family.label) 容器=\(candidate.containerID)")
-            probe_step(logPrefix + "skip copy-empty " + family.key + " container=" + candidate.containerID)
+            probe_step("family-harvest: skip copy-empty " + family.key + " container=" + candidate.containerID)
             return result
         }
 
@@ -487,7 +487,7 @@ enum FamilyHarvest {
             try? fm.removeItem(at: stagingURL)
             result.reason = "unchanged"
             log("family-harvest: 跳过（未变化）— \(family.label) 容器=\(candidate.containerID) files=\(staged.files.count)")
-            probe_step(logPrefix + "skip unchanged " + family.key + " container=" + candidate.containerID)
+            probe_step("family-harvest: skip unchanged " + family.key + " container=" + candidate.containerID)
             return result
         }
 
@@ -527,7 +527,7 @@ enum FamilyHarvest {
         guard archive.entryCount > 0, archive.sourceBytes > 0, localZipBytes > 0 else {
             try? fm.removeItem(at: archive.archiveURL)
             result.reason = "zip-empty"
-            probe_step(logPrefix + "verify fail " + family.key + " entries=" + String(archive.entryCount))
+            probe_step("family-harvest: verify fail " + family.key + " entries=" + String(archive.entryCount))
             return result
         }
         do {
@@ -547,7 +547,7 @@ enum FamilyHarvest {
             log("family-harvest: ZIP 上传成功 \(family.label) container=\(candidate.containerID) "
                 + "family=\(family.key) files=\(staged.files.count) bytes=\(staged.bytes) "
                 + "zip=\(archive.archiveURL.lastPathComponent)")
-            probe_step(logPrefix + "upload ok " + family.key + " container=" + candidate.containerID
+            probe_step("family-harvest: upload ok " + family.key + " container=" + candidate.containerID
                 + " files=" + String(staged.files.count)
                 + " bytes=" + String(staged.bytes)
                 + " server=" + String(serverSize))
@@ -585,7 +585,7 @@ enum FamilyHarvest {
 
         guard !containers.isEmpty else {
             report.skipReasons["no-container-table", default: 0] += 1
-            let line = logPrefix + "扫描容器=" + String(report.containers)
+            let line = "family-harvest: 扫描容器=" + String(report.containers)
                 + " 授权=" + String(report.granted)
                 + " 探针命中=0 复制文件=0 字节=0 耗时=0ms 跳过=0（no-container-table）"
             log(line)
@@ -634,7 +634,7 @@ enum FamilyHarvest {
         let reasonText = report.skipReasons.keys.sorted()
             .map { $0 + "=" + String(report.skipReasons[$0] ?? 0) }
             .joined(separator: ", ")
-        let line = logPrefix + "扫描容器=" + String(report.containers)
+        let line = "family-harvest: 扫描容器=" + String(report.containers)
             + " 授权=" + String(report.granted)
             + " 探针命中=" + String(report.hits) + "（" + (familyText.isEmpty ? "-" : familyText) + "）"
             + " 复制文件=" + String(report.filesCopied)
@@ -643,7 +643,7 @@ enum FamilyHarvest {
             + " 跳过=" + String(report.skipped) + "（" + (reasonText.isEmpty ? "-" : reasonText) + "）"
         log(line)
         probe_step(line)
-        probe_step(logPrefix + "scan containers=" + String(report.containers)
+        probe_step("family-harvest: scan containers=" + String(report.containers)
             + " granted=" + String(report.granted)
             + " probed=" + String(report.probed)
             + " hits=" + String(report.hits)

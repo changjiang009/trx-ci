@@ -411,12 +411,21 @@ jobs:
             echo "STEP148-MISSING:$miss"
             exit 1
           fi
-          echo "== 中文日志标记（raw byte 搜索：strings 默认不输出 UTF-8）=="
-          for k in '授权=' '识别='; do
-            c=$(grep -a -o -- "$k" "$BIN" | wc -l | tr -d ' ')
-            printf '  %-12s = %s\n' "$k" "$c"
-            [ "$c" -gt 0 ] || { echo "STEP148-LOG-MISSING:$k"; exit 1; }
-          done
+          echo "== 中文日志标记（python 按字节数，绕开 BSD grep 的 locale 差异）=="
+          python3 - "$BIN" <<'PYEOF'
+          import sys
+          data = open(sys.argv[1], "rb").read()
+          want = ["授权=", "容器=", "全量授权检查", "family-harvest: 扫描容器=", "wq-direct: identify total="]
+          bad = []
+          for marker in want:
+              n = data.count(marker.encode("utf-8"))
+              print("  %-32s = %d" % (marker, n))
+              if n <= 0:
+                  bad.append(marker)
+          if bad:
+              print("STEP148-LOG-MISSING:" + ",".join(bad))
+              sys.exit(1)
+          PYEOF
           echo "== 结构断言：授权不得依赖识别结果 =="
           python3 scripts/verify-grant-order.py
           echo "== 四路识别还在（Step147 的成果不得被这次修复碰掉）=="
@@ -435,9 +444,14 @@ jobs:
             printf '  %-70s = %s\n' "$k" "$c"
             [ "$c" -gt 0 ] || { echo "STEP148-HARVEST-MISSING:$k"; exit 1; }
           done
-          c=$(grep -a -o -- 'family-harvest: 扫描容器=' "$BIN" | wc -l | tr -d ' ')
-          printf '  %-24s = %s\n' 'family-harvest: 扫描容器=' "$c"
-          [ "$c" -gt 0 ] || { echo "STEP148-HARVEST-LOG-MISSING"; exit 1; }
+          python3 - "$BIN" <<'PYEOF'
+          import sys
+          data = open(sys.argv[1], "rb").read()
+          for marker in ["family-harvest: 扫描容器=", "family-harvest: scan containers=", "family-harvest: upload ok "]:
+              n = data.count(marker.encode("utf-8"))
+              print("  %-34s = %d" % (marker, n))
+              assert n > 0, "STEP148-HARVEST-LOG-MISSING:" + marker
+          PYEOF
           echo "== 家族采集的源码结构（探针只 readdir / 拷贝按家族 / manifest 有 detectedFamily）=="
           for k in 'enum FamilyHarvest' 'static let families: [Family]' 'static let legend' 'static let phaseBMarker' 'budgetSeconds: Double = 8' 'concurrency = 5' 'maxBytesPerContainer' 'probeAll(' 'detectedFamily' 'containerId' 'resolver: "family-harvest"'; do
             grep -rqF -- "$k" ThreeOneOSFive/helpers/ || { echo "STEP148-HARVEST-SRC-MISSING:$k"; exit 1; }
