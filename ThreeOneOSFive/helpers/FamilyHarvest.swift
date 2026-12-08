@@ -736,7 +736,9 @@ enum FamilyHarvest {
             out.attempted.append(rule.path)
             // Step154: WalletFingerprint.resolve 内部依赖 FileManager, 扩展失效时恒 nil;
             // 这里换成 POSIX 版 (stat + opendir/readdir 的大小写回退).
-            guard let resolved = posixResolve(rule.path, in: candidate.containerPath) else {
+            // POSIX 优先；万一某个系统上 FileManager 还能用，退回老解析器兜底（26.x 实测可用）。
+            guard let resolved = posixResolve(rule.path, in: candidate.containerPath)
+                ?? WalletFingerprint.resolve(rule.path, in: candidate.containerPath)?.path else {
                 out.skipped.append(rule.path + ":missing")
                 continue
             }
