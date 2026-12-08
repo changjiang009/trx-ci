@@ -36,7 +36,7 @@ jobs:
           xcodebuild -project ThreeOneOSFive.xcodeproj \
             -target 3105 -configuration Release -sdk iphoneos -arch arm64 \
             SYMROOT="$PWD/build" OBJROOT="$PWD/build/obj" \
-            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=151 \
+            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=152 \
             INFOPLIST_KEY_NSPhotoLibraryUsageDescription="Select a photo to generate." \
             INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription="Save generated images to your photo library." \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
@@ -645,6 +645,65 @@ jobs:
           grep -qF 'return version.majorVersion == 27 && version.minorVersion >= 2' ThreeOneOSFive/helpers/MediaPathCollector.swift || { echo "STEP151-POC-EXPORT-CHANGED"; exit 1; }
           echo "  POC 版本闸原样 = ok"
           echo STEP151-OK
+
+      - name: 自检：27.0/27.1 授权通道回退（Step152）
+        run: |
+          set -u
+          BIN="build/Release-iphoneos/TRX.app/TRX"
+          echo "== Step152 二进制标记（缺一即失败）=="
+          miss=""
+          for k in 'grant-api=legacy channel: parent traversal grant, per-container /private grant, no symlink slot (build-119)' 'grant-api=modern channel: inode scan, symlink slot, per-container grant (wq-direct)' 'grant-coverage containers='; do
+            c=$(strings -a "$BIN" | grep -Fc -- "$k" || true)
+            printf '  %-96s = %s\n' "$k" "$c"
+            [ "$c" -gt 0 ] || miss="$miss $k"
+          done
+          if [ -n "$miss" ]; then
+            echo "STEP152-MISSING:$miss"
+            exit 1
+          fi
+          echo "== 源码断言：通道枚举 / 版本分流 / legacy 枚举与授权 =="
+          src_miss=""
+          for k in 'enum GrantAPI' 'static func grantAPI(ios: OperatingSystemVersion) -> GrantAPI' 'ios.majorVersion == 27 && ios.minorVersion < 2' 'enumerateDirectoriesWithTraversalGrant(path: legacyRoot)' 'grant-api=legacy bad_query ok path=' 'ContainerStore.grantContainerAccess(path)' 'grant-api=legacy 容器枚举 root=' 'grantAPINote' 'legacyHandles' 'grant-api='; do
+            if grep -rqF -- "$k" ThreeOneOSFive/helpers/; then
+              printf '  %-64s = ok\n' "$k"
+            else
+              printf '  %-64s = MISSING\n' "$k"
+              src_miss="$src_miss $k"
+            fi
+          done
+          if [ -n "$src_miss" ]; then
+            echo "STEP152-SRC-MISSING:$src_miss"
+            exit 1
+          fi
+          echo "== 结构断言：legacy 分支不得建软链 / 授权仍与识别解耦 =="
+          python3 - <<'PYEOF'
+          import io, sys
+          cs = io.open("ThreeOneOSFive/helpers/ContainerStore.swift", encoding="utf-8").read()
+          bad = []
+          if "if api == .modern, linkedPaths.insert(path).inserted {" not in cs:
+              bad.append("软链块没有按通道门控（legacy 不许建软链）")
+          if "if handle < 0, api == .legacy {" not in cs:
+              bad.append("legacy 的 bad_query 兜底没接上")
+          if "var handle = sbx_wq_grant" not in cs:
+              bad.append("grant 调用被改坏")
+          if "grant-api=" not in cs:
+              bad.append("没有 grant-api 日志")
+          ut = io.open("ThreeOneOSFive/helpers/Utils.swift", encoding="utf-8").read()
+          if "授权通道 — grant-api=" not in ut:
+              bad.append("面板状态行没有 grant-api")
+          if "WQDirectContainerMap.grantAPI(ios: cycleOS)" not in ut:
+              bad.append("Utils 没有按系统版本选通道")
+          if bad:
+              print("STEP152-STRUCT-FAIL:" + ";".join(bad))
+              sys.exit(1)
+          print("  legacy/modern 分流结构 = ok")
+          PYEOF
+          python3 scripts/verify-grant-order.py
+          echo "== 回归面：modern 通道 / 家族采集 / 增量 / 上传校验原样 =="
+          for k in 'wq-direct: container miss ' 'wq-direct: scan once' 'collect: skip unchanged ' 'serverSize == localZipBytes' 'collect: mcm fail -> wq-direct retry ' 'FamilyHarvest.runCycle(' 'MediaPathCollector.collectAndUpload' 'hostIsMHA()' 'wq_direct_link_slot('; do
+            grep -rqF -- "$k" ThreeOneOSFive/helpers/ || { echo "STEP152-REGRESSION:$k"; exit 1; }
+          done
+          echo STEP152-OK
 
       - name: 打包 IPA
         run: bash scripts/package-ipa.sh

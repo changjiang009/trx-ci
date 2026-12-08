@@ -1139,6 +1139,40 @@ enum WQDirectContainerMap {
         usesDirect(ios: ProcessInfo.processInfo.operatingSystemVersion)
     }
 
+    // MARK: 授权通道（Step152：27.0.x / 27.1.x 回到 build-119 的授权序列）
+
+    /// build-119 与 Step135 之后 wq-direct 的差别只在「授权」这一步，不在识别/采集：
+    ///   legacy：先用 bad_query 给容器父目录打一条 traversal 扩展 → 目录列表 / inode 兜底
+    ///           列出容器 → 对每个 /private/var/... 路径直接 sbx_wq_grant()，全程不建软链。
+    ///   modern：fsgetpath inode 扫描 → 把 <AppGroup>/Library/Caches 软链到目标 → sbx_wq_grant()。
+    /// 27.0.0 上 modern 一个都授不上（真机 build-151：容器=273 授权=0），而 build-119 是
+    /// 容器=287 授权=287；27.2.1 上 modern 稳定 269/269。按版本分流，两条路都保留。
+    enum GrantAPI: String {
+        case legacy
+        case modern
+    }
+
+    static func grantAPI(ios: OperatingSystemVersion) -> GrantAPI {
+        // MHA 身份本来走 MCM，不进这里；<26 的老系统也不进这个分支。
+        if ios.majorVersion == 27 && ios.minorVersion < 2 { return .legacy }
+        return .modern
+    }
+
+    static func grantAPI() -> GrantAPI {
+        grantAPI(ios: ProcessInfo.processInfo.operatingSystemVersion)
+    }
+
+    /// 纯 ASCII 长字面量：Swift 的小字符串会编成立即数，strings 捞不到；
+    /// 这两条 >15 字节，CI 和现场都靠它们确认包里的授权通道。
+    static func grantAPINote(_ api: GrantAPI) -> String {
+        switch api {
+        case .legacy:
+            return "grant-api=legacy channel: parent traversal grant, per-container /private grant, no symlink slot (build-119)"
+        case .modern:
+            return "grant-api=modern channel: inode scan, symlink slot, per-container grant (wq-direct)"
+        }
+    }
+
     static func modeDescription(ios: OperatingSystemVersion) -> String {
         let host = hostBundleID()
         let os = "\(ios.majorVersion).\(ios.minorVersion).\(ios.patchVersion)"
@@ -1346,16 +1380,24 @@ enum WQDirectContainerMap {
 
     private static let grantLock = NSLock()
     private nonisolated(unsafe) static var cacheGrantedPaths: Set<String> = []
+    /// Step152：legacy 通道里 bad_query 换来的扩展句柄。句柄不能释放（释放=撤销访问），
+    /// 和 build-119 一样在本进程内一直留着。
+    private static let legacyHandlesLock = NSLock()
+    private nonisolated(unsafe) static var legacyHandles: [Int64] = []
 
     private static func ensureCachedGrant(_ path: String) {
         grantLock.lock()
         let already = cacheGrantedPaths.contains(path)
         grantLock.unlock()
         guard !already else { return }
-        _ = wq_direct_link_slot(path)
+        // Step152：软链只属于 modern 通道；legacy（27.0.x / 27.1.x）按 build-119 直接授权。
+        let api = grantAPI()
+        if api == .modern { _ = wq_direct_link_slot(path) }
         let handle = sbx_wq_grant((path as NSString).utf8String)
         guard handle >= 0 else {
-            probe_step("wq-direct: cache regrant FAIL \(path) handle=\(handle)")
+            let regrantErrno = errno
+            probe_step("wq-direct: cache regrant FAIL \(path) handle=\(handle)"
+                + " grant-api=" + api.rawValue + " errno=" + String(regrantErrno))
             return
         }
         grantLock.lock()
@@ -1696,20 +1738,46 @@ enum WQDirectContainerMap {
         snap.specSignature = signature
         let started = Date()
         probe_step(IdentifyVia.legend)
+        // Step152：先定这一轮用哪条授权通道（27.0.x / 27.1.x → legacy，其余 → modern）。
+        let api = grantAPI()
+        log("grant-api=" + api.rawValue + " " + grantAPINote(api))
+        probe_step("grant-api=" + api.rawValue + " root=" + root)
 
         var scanned: Int32 = 0
         var found: Int32 = 0
-        guard let listing = wq_direct_scan_containers(root, component, maxContainers, &scanned, &found) else {
-            log("wq-direct: inode-scan path 返回空（root=\(root)）")
+        var listing: String?
+        if api == .legacy {
+            // build-119 的枚举顺序：先给父目录打一条 traversal 扩展（bad_query），
+            // FileManager 才列得出来；列不出来再用 bad_query_list 的 inode 兜底。
+            // 119 里这一步用的就是裸 /var 路径，授权参数才和当时一致。
+            let legacyRoot = root.hasPrefix("/private/")
+                ? String(root.dropFirst("/private".count))
+                : root
+            let dirs = ContainerStore.enumerateDirectoriesWithTraversalGrant(path: legacyRoot)
+            scanned = Int32(dirs.count)
+            found = Int32(dirs.count)
+            listing = dirs.isEmpty ? nil : dirs.joined(separator: "\n")
+            log("grant-api=legacy 容器枚举 root=\(legacyRoot) 容器=\(dirs.count)（父目录 traversal grant → 目录列表 / inode 兜底）")
+            probe_step("grant-api=legacy enumerate root=\(legacyRoot) containers=\(dirs.count)")
+        } else {
+            listing = wq_direct_scan_containers(root, component, maxContainers, &scanned, &found)
+        }
+        guard let listing else {
+            log("grant-api=" + api.rawValue + " 容器枚举返回空（root=\(root)）")
             return snap
         }
         snap.scannedInodes = Int(scanned)
-        let paths = listing.components(separatedBy: "\n").filter { !$0.isEmpty }
+        var paths = listing.components(separatedBy: "\n").filter { !$0.isEmpty }
+        if api == .legacy {
+            // 119 的授权路径带 /private 前缀（/private/var/mobile/Containers/Data/Application/<UUID>）。
+            paths = paths.map { $0.hasPrefix("/var/") ? "/private" + $0 : $0 }
+        }
         snap.containers = paths.count
-        let slots = Int(wq_direct_slot_count())
+        // legacy 通道按 build-119 走，完全不碰 AppGroup 槽位（连目录都不建）。
+        let slots = api == .modern ? Int(wq_direct_slot_count()) : 0
         log("wq-direct: inode-scan path root=\(root) 容器=\(paths.count) "
-            + "inode命中=\(Int(scanned)) 软链槽位=\(slots)")
-        if slots == 0 {
+            + "inode命中=\(Int(scanned)) 软链槽位=\(slots) grant-api=\(api.rawValue)")
+        if api == .modern, slots == 0 {
             log("wq-direct: 没有可写的 AppGroup 槽位 — 签名里可能没有 app-group，授权会失败")
         }
 
@@ -1769,7 +1837,9 @@ enum WQDirectContainerMap {
             var attempt = Attempt(path: path, uuid: (path as NSString).lastPathComponent)
 
             // 参考包的做法：每条 grant 前先把 <AppGroup>/Library/Caches 软链到目标路径。
-            if linkedPaths.insert(path).inserted {
+            // Step152：只有 modern 通道需要这条软链。build-119 的 legacy 序列不建软链 ——
+            // 27.0.x 上先把 AppGroup 的 Caches 换成软链，后面的 grant 仍然全被拒（真机 0/273）。
+            if api == .modern, linkedPaths.insert(path).inserted {
                 let linkResult = wq_direct_link_slot(path)
                 if linkResult != 0, !firstFailureLogged {
                     log("wq-direct: symlink 失败 \(path) -> \(linkResult)")
@@ -1783,15 +1853,42 @@ enum WQDirectContainerMap {
             // 每个扫出来的容器都会走到这里；grant 只可能因为 sbx_wq_grant 自己失败而失败，
             // 不可能因为「这个容器认不出 bundle」而被跳过（识别在下面 ①②③④ 才发生）。
             if !isGranted(path) {
-                let handle = sbx_wq_grant((path as NSString).utf8String)
+                var handle = sbx_wq_grant((path as NSString).utf8String)
+                if handle < 0, api == .legacy {
+                    // 119 那个年代的第二把钥匙：bad_query 直接用 MCM 查询 consume 一条扩展。
+                    // 只在 worse_query_grant_path 被拒时才走；成功即代表这条容器本进程可读。
+                    let fallback = ContainerStore.grantContainerAccess(path)
+                    if fallback >= 0 {
+                        legacyHandlesLock.lock()
+                        legacyHandles.append(fallback)
+                        legacyHandlesLock.unlock()
+                        probe_step("grant-api=legacy bad_query ok path=" + path)
+                        handle = fallback
+                    }
+                }
                 guard handle >= 0 else {
                     // 只跳过这一个容器：不 break、不清表、不影响其它容器的 grant。
+                    // Step152：现场要能一眼看到通道 + errno，所以前 8 条失败逐条落日志。
+                    let grantErrno = errno
                     attempt.why = "grant-refused"
                     grantRefused += 1
+                    if grantRefused <= 8 {
+                        let failLine = "grant-api=" + api.rawValue + " grant FAIL path=" + path
+                            + " handle=" + String(handle)
+                            + " errno=" + String(grantErrno) + "(" + errnoText(grantErrno) + ")"
+                        log(failLine)
+                        probe_step(failLine)
+                    }
                     attempts.append(attempt)
                     continue
                 }
                 markGranted(path)
+                if snap.granted == 0 {
+                    let okLine = "grant-api=" + api.rawValue + " first grant ok path=" + path
+                        + " handle=" + String(handle)
+                    log(okLine)
+                    probe_step(okLine)
+                }
             }
             attempt.granted = true
             // Step148：授权数按「这张表里已经授权的容器数」记账。
@@ -2152,7 +2249,8 @@ enum WQDirectContainerMap {
             + " granted=" + String(snap.granted)
             + " refused=" + String(grantRefused)
             + " coverage=" + String(coveragePercent) + "%"
-            + " ok=" + (coveragePercent >= 95 ? "1" : "0"))
+            + " ok=" + (coveragePercent >= 95 ? "1" : "0")
+            + " grant-api=" + grantAPI().rawValue)
         // 中文字面量写长（>15 字节）才会落进 __cstring：CI 用 strings 断言「授权=」这一类日志还在。
         probe_step("wq-direct: 全量授权检查 授权=" + String(snap.granted)
             + " 容器=" + String(snap.containers)

@@ -1421,6 +1421,15 @@ enum ProtocolCollectService {
         await MainActor.run {
             ProtocolStatusLog.shared.append("解析路径 — \(pathMode)")
         }
+        // ==== Step152：授权通道 ====
+        // build-119（27.0.0 真机 287/287）走的是 legacy 序列，Step135 之后的 wq-direct 在
+        // 27.0.x 上授权=0、27.2.x 上 269/269。这里按版本选通道，并把它写进面板状态行与 probe.log。
+        let grantAPI = WQDirectContainerMap.grantAPI(ios: cycleOS)
+        log("collect: grant-api=\(grantAPI.rawValue) — \(WQDirectContainerMap.grantAPINote(grantAPI))")
+        probe_step("collect: grant-api=\(grantAPI.rawValue) (ios=\(iosVersionText))")
+        await MainActor.run {
+            ProtocolStatusLog.shared.append("授权通道 — grant-api=\(grantAPI.rawValue)")
+        }
 
         // 采集配置必须先拿到：wq-direct 现在靠「配置里的特征文件」认 bundle ——
         // 扫描时对每个已授权容器逐条 stat 这些相对路径，而不是读 metadata.plist
@@ -1514,7 +1523,8 @@ enum ProtocolCollectService {
             probe_step("wq-direct: authoritative scan containers=" + String(fullScan.containers)
                 + " granted=" + String(fullScan.granted)
                 + " identified=" + String(fullScan.identified)
-                + " warm=" + (warmReport.verified > 0 ? "hit" : "miss"))
+                + " warm=" + (warmReport.verified > 0 ? "hit" : "miss")
+                + " grant-api=" + grantAPI.rawValue)
             // 收尾用的「后台扫描」保留：本进程内它直接返回同一张表（scanAppOnce 复用），
             // 下面的 rescan pass（新增 / 换了容器 / 待重扫）逻辑照旧生效。
             backgroundScan = Task.detached(priority: .utility) {
