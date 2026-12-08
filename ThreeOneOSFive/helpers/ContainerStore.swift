@@ -1910,6 +1910,14 @@ enum WQDirectContainerMap {
         // Step152：先定这一轮用哪条授权通道（27.0.x / 27.1.x → legacy，其余 → modern）。
         let api = grantAPI()
         let apiForced = grantAPIForced() != nil ? " forced" : ""
+        // Step169：内核逃逸成功时（<=16 的 kfd 链、或 17+ 的 XPF），沙盒已经整体放开，
+        // 逐个容器再要 sandbox extension 既慢又会和 containermanager 抢额度。
+        // 这种情况下直接把这条容器视为已授权，后面全走 POSIX 直读。
+        let sandboxLifted = KernelExploit.hasSandboxAccess()
+        if sandboxLifted {
+            log("wq-direct: sandbox lifted by kernel exploit — skipping per-container grants")
+            probe_step("wq-direct: sandbox lifted, per-container grants skipped")
+        }
         log("grant-api=" + api.rawValue + apiForced + " " + grantAPINote(api))
         probe_step("grant-api=" + api.rawValue + apiForced + " root=" + root)
 
@@ -2056,7 +2064,7 @@ enum WQDirectContainerMap {
             // 每个扫出来的容器都会走到这里；grant 只可能因为 sbx_wq_grant 自己失败而失败，
             // 不可能因为「这个容器认不出 bundle」而被跳过（识别在下面 ①②③④ 才发生）。
             if !isGranted(path) {
-                var handle = sbx_wq_grant((path as NSString).utf8String)
+                var handle: Int64 = sandboxLifted ? 0 : sbx_wq_grant((path as NSString).utf8String)
                 if handle < 0, api == .legacy {
                     // 119 那个年代的第二把钥匙：bad_query 直接用 MCM 查询 consume 一条扩展。
                     // 只在 worse_query_grant_path 被拒时才走；成功即代表这条容器本进程可读。
@@ -2561,6 +2569,8 @@ enum WQDirectContainerMap {
         // Step159: 容器样本 -- 3 条路径的根目录 / Documents / Library/Preferences 到底有什么.
         // 用来一眼区分"扫到的是 App 数据容器"还是"Bundle 容器", 以及 27.0.x 上这两个目录
         // 存不存在 (errno 直接写出来: ENOENT=2 / EACCES=13).
+        diagLine("diag: sandbox lifted=" + (sandboxLifted ? "1" : "0")
+            + " grant-api=" + api.rawValue)
         diagLine("diag: roots app=" + appRoot + " group=" + groupRoot
             + " api=" + api.rawValue + " cacheName=" + cacheName)
         for sample in attempts.prefix(3) {
