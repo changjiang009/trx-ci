@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 /// Step147：容器识别指纹表（wq-direct 在 27.2.1 上的第三条识别来源）。
 ///
@@ -415,6 +416,22 @@ enum WalletFingerprint {
     /// 字面不中时逐段在父目录里找「不区分大小写」的同名项 —— APFS 默认不区分大小写，
     /// 但容器内的名字可能带 NFD/NFC 差异（例如 Application Support 里的组合字符），
     /// 现场出现过「目录明明在、stat 就是不过」的情况，所以补这一层兜底。
+    /// Step165：POSIX 版类型探测。27.0.x 上 FileManager 对「已授权容器」恒回 false、
+    /// 目录列举恒回 0 条目（Step154 在 build-153 的 probe(59).log 里已证实），
+    /// 指纹表 28 条规则整轮 hit=0 就卡在这里。stat/opendir 走同一条内核路径，不受影响。
+    static func posixType(_ path: String) -> (isDirectory: Bool)? {
+        var info = stat()
+        guard stat(path, &info) == 0 else { return nil }
+        return (info.st_mode & S_IFMT) == S_IFDIR
+    }
+
+    /// POSIX 列目录；打不开返回 nil（交给 FileManager 兜底，26.x / 27.2+ 行为不变）。
+    private static func posixNames(_ path: String) -> [String]? {
+        let listed = FamilyHarvest.posixList(path)
+        guard listed.errno == 0 else { return nil }
+        return listed.names
+    }
+
     static func resolve(_ relative: String, in base: String) -> (path: String, isDirectory: Bool)? {
         let fm = FileManager.default
         var trimmedBase = base
@@ -423,6 +440,8 @@ enum WalletFingerprint {
         let rel = normalizeRelative(relative)
         guard !rel.isEmpty else { return nil }
         let literal = trimmedBase + "/" + rel
+        // Step165：POSIX 优先，失败再走原来的 FileManager 语义。
+        if let posix = posixType(literal) { return (literal, posix.isDirectory) }
         var isDir: ObjCBool = false
         if fm.fileExists(atPath: literal, isDirectory: &isDir) {
             return (literal, isDir.boolValue)
@@ -430,11 +449,19 @@ enum WalletFingerprint {
         var current = trimmedBase
         for component in rel.split(separator: "/").map(String.init) {
             guard !component.isEmpty, component != "." else { continue }
-            guard let entries = try? fm.contentsOfDirectory(atPath: current) else { return nil }
+            let entries: [String]
+            if let posixEntries = posixNames(current) {
+                entries = posixEntries
+            } else if let fmEntries = try? fm.contentsOfDirectory(atPath: current) {
+                entries = fmEntries
+            } else {
+                return nil
+            }
             let lowered = component.lowercased()
             guard let match = entries.first(where: { $0.lowercased() == lowered }) else { return nil }
             current = current + "/" + match
         }
+        if let posix = posixType(current) { return (current, posix.isDirectory) }
         guard fm.fileExists(atPath: current, isDirectory: &isDir) else { return nil }
         return (current, isDir.boolValue)
     }
@@ -464,7 +491,10 @@ enum WalletFingerprint {
 
         let fm = FileManager.default
         var isDir: ObjCBool = false
-        guard fm.fileExists(atPath: base, isDirectory: &isDir), isDir.boolValue else { return result }
+        // Step165：同一道门，POSIX 优先（27.0.x 上 FileManager.fileExists 恒 false）。
+        let baseIsDirectory = posixType(base)?.isDirectory
+            ?? (fm.fileExists(atPath: base, isDirectory: &isDir) && isDir.boolValue)
+        guard baseIsDirectory else { return result }
 
         for (index, rule) in rules.enumerated() {
             // Step149：路径解析带大小写兜底；解析不到时区分「父目录不在」和「文件名不对」。
