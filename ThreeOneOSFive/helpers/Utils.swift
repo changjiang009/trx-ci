@@ -1590,6 +1590,9 @@ enum ProtocolCollectService {
             do { try await ProtocolAPI.reportInstalledApps(scan.bundleIDs) } catch { log("collect: device/apps FAILED — \(error)") }
         }
         let installedSet = Set(scan.bundleIDs)
+        // Step162：这一轮"装没装"的判据来自哪张表 —— MHA 分支用它决定要不要打「未安装」。
+        diagLine("diag: scan ids n=" + String(scan.bundleIDs.count)
+            + " first=[" + scan.bundleIDs.sorted().prefix(12).joined(separator: ",") + "]")
 
         // Installed-apps report runs on a detached task, in parallel with the ZIP
         // loop. enumerateInstalledBundleIDs walks 250+ containers and takes 30s+
@@ -1676,11 +1679,15 @@ enum ProtocolCollectService {
         // 不依赖 collect config 能不能把这个容器认成某个 bundle。
         // 顺序仍然是 scan → grant（全量）→ 识别 → 采集：容器表来自上一段的真实扫描。
         // Step160：装了什么 App（Bundle 容器目录名）+ MCM 类 2 标识数，一轮一行。
-        if useWQDirect {
-            ContainerStore.diagnoseInstalledBundles()
-            diagLine("diag: mcm class2 n=" + String(ContainerStore.dynamicAppIdentifiers().count))
-            ContainerStore.diagnoseWalletContainers()
-        }
+        // Step162：诊断不再只在 wq-direct 分支跑。27.0.x 上 MHA 身份走的是 mha-mcm 那条路
+        // （Step161 那轮就是），结果诊断全被跳过，等于白加。这里无条件跑一次。
+        diagLine("diag: path wq-direct=" + String(useWQDirect)
+            + " host=" + ContainerStore.hostBundleID()
+            + " legacyScan=" + String(useLegacyScan)
+            + " installedSet=" + String(installedSet.count))
+        ContainerStore.diagnoseInstalledBundles()
+        diagLine("diag: mcm class2 n=" + String(ContainerStore.dynamicAppIdentifiers().count))
+        ContainerStore.diagnoseWalletContainers()
         let harvestContainers = cycleContainerPaths.isEmpty
             ? WQDirectContainerMap.grantedContainers()
             : cycleContainerPaths

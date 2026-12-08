@@ -268,7 +268,9 @@ enum ContainerStore {
             var lookupError: NSString?
             if let path = MCMActivateContainerPath(2, bundleID, false, &lookupError) {
                 let listed = FamilyHarvest.posixList(path)
-                found.append(bundleID + "=" + String(listed.names.count))
+                // Step162：这个容器在不在 wq-direct 的 legacy 扫描表里 —— 决定 LZ 包能不能采到它。
+                let inLegacy = grantedContainers().contains(path) ? "Y" : "N"
+                found.append(bundleID + "=" + String(listed.names.count) + "/legacy" + inLegacy)
             } else {
                 missing.append(bundleID)
             }
