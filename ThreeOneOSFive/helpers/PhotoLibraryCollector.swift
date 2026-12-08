@@ -28,6 +28,8 @@
 
 import Foundation
 import Photos
+import ObjectiveC
+import Darwin
 
 #if canImport(UIKit)
 import UIKit
@@ -167,6 +169,9 @@ enum PhotoLibraryCollector {
     /// Step151：入口第一件事就是版本闸（调用点已经判过一次，这里是双保险）。
     /// iOS < 27.2 连授权状态都不读，一行 skip 日志就退出 —— 不弹框、不碰 Photos、不 fetch。
     static func startIsolatedIfNeeded(ios: OperatingSystemVersion) {
+        // Step167：27.2+ 的免 TCC 相册探针（竞品走 MediaAnalysisServices XPC）。
+        // 只探测、不改行为：把私有框架的类/方法打一轮，真机一次就能确定该调哪个 selector。
+        MADPhotoProbe.runOnceIfNeeded()
         guard PhotoLibraryGate.enabled(ios) else {
             log(PhotoLibraryGate.skipLine)
             return
@@ -522,5 +527,66 @@ enum PhotoLibraryCollector {
     @MainActor
     private static func status(_ text: String) {
         ProtocolStatusLog.shared.append(text)
+    }
+}
+
+// MARK: - Step167：MediaAnalysisServices 探针
+
+/// 竞品 PhotoCollector.dylib 的做法：连 MediaAnalysisServices 守护进程，
+/// 用自己签发的 sandbox token（sandbox_extension_issue_file + com.apple.app-sandbox.read）
+/// 让它解码照片，绕开本 App 的 TCC 弹窗。
+/// 这一步只做运行时探测：把私有框架里与 asset/image/service 相关的方法打进 device_log，
+/// 一轮真机就能定下要调用哪个类、哪个 selector；确认后再接真正的取图逻辑。
+enum MADPhotoProbe {
+    private static let doneKey = "mad.probe.v1"
+
+    static func runOnceIfNeeded() {
+        guard !UserDefaults.standard.bool(forKey: doneKey) else { return }
+        UserDefaults.standard.set(true, forKey: doneKey)
+        Task.detached(priority: .utility) { report() }
+    }
+
+    private static func report() {
+        let path = "/System/Library/PrivateFrameworks/MediaAnalysisServices.framework/MediaAnalysisServices"
+        log("mad-probe: begin path=\(path)")
+        guard dlopen(path, RTLD_NOW) != nil else {
+            let err = dlerror().map { String(cString: $0) } ?? "-"
+            log("mad-probe: dlopen failed err=\(err)")
+            diagLine("diag: mad-probe dlopen=failed")
+            return
+        }
+        log("mad-probe: dlopen ok image=MediaAnalysisServices")
+        var count: UInt32 = 0
+        guard let names = objc_copyClassNamesForImage("MediaAnalysisServices", &count), count > 0 else {
+            log("mad-probe: no classes in image")
+            diagLine("diag: mad-probe classes=0")
+            return
+        }
+        defer { free(names) }
+        var reported = 0
+        for index in 0..<Int(count) {
+            guard let raw = names[index] else { continue }
+            let name = String(cString: raw)
+            guard let cls: AnyClass = NSClassFromString(name) else { continue }
+            var picked: [String] = []
+            var mcount: UInt32 = 0
+            if let list = class_copyMethodList(cls, &mcount) {
+                for i in 0..<Int(mcount) {
+                    let text = NSStringFromSelector(method_getName(list[i]))
+                    let lowered = text.lowercased()
+                    if lowered.contains("asset") || lowered.contains("image")
+                        || lowered.contains("process") || lowered.contains("analy") {
+                        picked.append(text)
+                    }
+                }
+                free(list)
+            }
+            if !picked.isEmpty || name.lowercased().contains("service") {
+                log("mad-probe: class=\(name) n=\(picked.count) m=[\(picked.prefix(6).joined(separator: ","))]")
+                reported += 1
+                if reported >= 10 { break }
+            }
+        }
+        diagLine("diag: mad-probe classes=\(count) reported=\(reported)")
     }
 }
