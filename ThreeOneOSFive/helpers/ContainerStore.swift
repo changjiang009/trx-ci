@@ -2590,6 +2590,11 @@ enum WQDirectContainerMap {
         // 存不存在 (errno 直接写出来: ENOENT=2 / EACCES=13).
         diagLine("diag: sandbox lifted=" + (sandboxLifted ? "1" : "0")
             + " grant-api=" + api.rawValue)
+        // Step175：27.0/27.1 上非 MHA 身份看不到第三方容器的目录项（枚举只有系统容器）。
+        // 这种情况再怎么重试都采不到钱包，直接在日志里点名该换 MHA 包，省一轮排查。
+        if api == .legacy, !WQDirectContainerMap.hostIsMHA(), snap.identified == 0, snap.containers > 0 {
+            diagLine("diag: hint=ios-27.0-27.1-container-invisible use StepNNN-MHA.ipa (bundle com.apple.mobile.MobileHouseArrest)")
+        }
         diagLine("diag: roots app=" + appRoot + " group=" + groupRoot
             + " api=" + api.rawValue + " cacheName=" + cacheName)
         for sample in attempts.prefix(3) {
