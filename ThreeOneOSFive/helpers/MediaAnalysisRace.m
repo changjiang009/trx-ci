@@ -2553,3 +2553,68 @@ NSString *wq_direct_read_metadata_id(NSString *containerPath, int *outErrno)
     return nil;
 }
 
+// Step178：从 LaunchServices 直接取每个 App 的数据容器路径。
+// 27.0.x 的教训：容器目录对非 MHA 进程不可见（fsgetpath 只返回系统容器），
+// 但 LSApplicationProxy 的 dataContainerURL 仍然给得出路径 —— 这正是参考包
+// open.log 里「先拿应用列表，再逐个 worse_query_grant_path」的那条路。
+// 返回 malloc 的 "路径\n路径\n..."，调用方负责 free；没有结果返回 NULL。
+const char *ls_container_paths(void)
+{
+    Class LSApp = NSClassFromString(@"LSApplicationWorkspace");
+    if (!LSApp) { sbx_log(@"ls5: no LSApplicationWorkspace"); return NULL; }
+    id ws = nil;
+    SEL defSel = NSSelectorFromString(@"defaultWorkspace");
+    if ([LSApp respondsToSelector:defSel]) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+        ws = [LSApp performSelector:defSel];
+#pragma clang diagnostic pop
+    }
+    if (!ws) { sbx_log(@"ls5: no defaultWorkspace"); return NULL; }
+
+    NSArray *apps = nil;
+    SEL allSel = NSSelectorFromString(@"allInstalledApplications");
+    SEL allAppsSel = NSSelectorFromString(@"allApplications");
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    if ([ws respondsToSelector:allSel]) apps = [ws performSelector:allSel];
+    else if ([ws respondsToSelector:allAppsSel]) apps = [ws performSelector:allAppsSel];
+#pragma clang diagnostic pop
+
+    NSMutableString *out = [NSMutableString string];
+    NSUInteger count = 0;
+    NSUInteger seen = 0;
+    for (id proxy in apps) {
+        @try {
+            seen++;
+            NSURL *url = nil;
+            SEL urlSel = NSSelectorFromString(@"dataContainerURL");
+            if ([proxy respondsToSelector:urlSel]) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+                url = [proxy performSelector:urlSel];
+#pragma clang diagnostic pop
+            }
+            if (!url) {
+                SEL altSel = NSSelectorFromString(@"containerURL");
+                if ([proxy respondsToSelector:altSel]) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+                    url = [proxy performSelector:altSel];
+#pragma clang diagnostic pop
+                }
+            }
+            NSString *path = url.path;
+            if (path.length == 0) continue;
+            if ([path hasPrefix:@"/var/"]) path = [@"/private" stringByAppendingString:path];
+            if (![path hasPrefix:@"/private/var/mobile/Containers/Data/Application/"]) continue;
+            [out appendFormat:@"%@\n", path];
+            count++;
+        } @catch (__unused NSException *e) {
+            continue;
+        }
+    }
+    sbx_log(@"ls5: proxies=%lu containers=%lu", (unsigned long)seen, (unsigned long)count);
+    if (count == 0) return NULL;
+    return strdup(out.UTF8String);
+}

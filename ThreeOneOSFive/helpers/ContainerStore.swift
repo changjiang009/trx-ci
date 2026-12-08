@@ -2011,6 +2011,21 @@ enum WQDirectContainerMap {
                 mergedPaths.append(path)
             }
         }
+        // Step178：LaunchServices 里每个 App 都带 dataContainerURL —— 这是 27.0.x 上
+        // 唯一还能问出「别人家容器路径」的地方（参考包 open.log 就是先列应用、再逐个 grant）。
+        if api == .legacy, let rawLS = ls_container_paths() {
+            let lsText = String(cString: rawLS)
+            free(UnsafeMutableRawPointer(mutating: rawLS))
+            var lsAdded = 0
+            for line in lsText.split(separator: "\n") where !line.isEmpty {
+                let path = String(line)
+                if seenPaths.insert(path).inserted {
+                    mergedPaths.append(path)
+                    lsAdded += 1
+                }
+            }
+            diagLine("diag: ls-containers added=" + String(lsAdded))
+        }
         guard !mergedPaths.isEmpty else {
             log("grant-api=" + api.rawValue + " 容器枚举返回空（roots=\(scanRoots.count)）")
             return snap

@@ -18,6 +18,8 @@ int sandbox_bridge_run(void);
 // 0 base ok, 1 symlink errno, 2 grant errno, 3 apps, 4 listing ok, 5 docs ok
 extern int g_sbxDiag[6];
 const char *ls_all_bundles(void);
+/// Step178：从 LaunchServices 取每个 App 的数据容器路径（malloc 串，调用方 free）。
+const char *ls_container_paths(void);
 int sbx_bootstrap_main(void);
 int sbx_ds_main(void);
 int sbx_kfd_sweep(void);
