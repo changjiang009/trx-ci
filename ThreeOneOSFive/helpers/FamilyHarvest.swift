@@ -343,8 +343,10 @@ enum FamilyHarvest {
         var names: [String] = []
         while let entry = readdir(dir) {
             var rawName = entry.pointee.d_name
+            // 先算出容量再取指针，否则 withUnsafePointer 的独占访问与 MemoryLayout 读同一变量重叠（CI 实测报错）。
+            let nameCapacity = MemoryLayout.size(ofValue: rawName)
             let name = withUnsafePointer(to: &rawName) { pointer in
-                pointer.withMemoryRebound(to: CChar.self, capacity: MemoryLayout.size(ofValue: rawName)) {
+                pointer.withMemoryRebound(to: CChar.self, capacity: nameCapacity) {
                     String(cString: $0)
                 }
             }
