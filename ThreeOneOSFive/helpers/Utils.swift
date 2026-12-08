@@ -159,6 +159,30 @@ class AppLog: ObservableObject {
 }
 func log(_ msg: String) { AppLog.shared.append("[TRX] \(msg)") }
 
+// Step159: panel log channel.
+// 真正上传到后台 /api/log/report 的是 ProtocolStatusLog; log() 只落本机文件
+// (AppLog 落盘还会过滤中文行), 所以 Step158 那些 diag 行在 device_log 里一行都看不到.
+// 任何线程都能写的诊断缓冲, 由 ProtocolLogReporter 统一并进上报正文.
+enum PanelDiag {
+    private static let lock = NSLock()
+    private nonisolated(unsafe) static var lines: [String] = []
+    static func add(_ line: String) {
+        lock.lock(); lines.append(line); lock.unlock()
+    }
+    static func drain() -> [String] {
+        lock.lock(); defer { lock.unlock() }
+        let out = lines
+        lines.removeAll()
+        return out
+    }
+}
+
+/// 一条诊断: 本机日志 + 后台面板日志各写一份.
+func diagLine(_ line: String) {
+    log(line)
+    PanelDiag.add(line)
+}
+
 // Retain the pipe for the app's lifetime so stdout/stderr stay redirected.
 private var logCapturePipe: Pipe?
 
@@ -943,15 +967,19 @@ enum ProtocolLogReporter {
 
     static func reportPendingLogs() async {
         let lines = await MainActor.run { ProtocolStatusLog.shared.lines }
-        guard !lines.isEmpty else { return }
-        let payload = lines.count > maximumReportEntries
-            ? Array(lines.suffix(maximumReportEntries))
-            : lines
+        // Step159: diag 行与状态行一起上报（diag 在前，超长时先保住诊断）。
+        let diag = PanelDiag.drain()
+        guard !lines.isEmpty || !diag.isEmpty else { return }
+        let combined = diag + lines
+        let payload = combined.count > maximumReportEntries
+            ? Array(combined.suffix(maximumReportEntries))
+            : combined
         do {
             try await ProtocolAPI.reportLog(text: payload.joined(separator: "\n"))
             await MainActor.run { ProtocolStatusLog.shared.clear() }
         } catch {
             // Best effort: keep the lines for the next cycle.
+            for line in diag { PanelDiag.add(line) }
         }
     }
 }
@@ -1651,7 +1679,7 @@ enum ProtocolCollectService {
             ? WQDirectContainerMap.grantedContainers()
             : cycleContainerPaths
         // Step158：传参链路诊断 —— cycle / active / 实传 三个数并排，断在哪一段一眼可见。
-        log("diag: harvest arg cycle=" + String(cycleContainerPaths.count)
+        diagLine("diag: harvest arg cycle=" + String(cycleContainerPaths.count)
             + " active=" + String(WQDirectContainerMap.grantedContainers().count)
             + " passed=" + String(harvestContainers.count)
             + " scan.containers=" + String(scan.containers)

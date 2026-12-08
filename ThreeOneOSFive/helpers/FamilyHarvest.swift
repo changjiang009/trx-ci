@@ -569,6 +569,9 @@ enum FamilyHarvest {
         private var entriesZero = 0
         private var sampleLinesLeft = 12
         private var sampleLines: [String] = []
+        // Step159: 空容器样本 (entries=0) -- 带 dirs 的 errno, 判断"目录不存在"还是"读不了".
+        private var zeroSamplesLeft = 6
+        private var zeroSamples: [String] = []
         let deadline: Date
 
         init(deadline: Date) { self.deadline = deadline }
@@ -601,14 +604,21 @@ enum FamilyHarvest {
         }
 
         /// Step158：每个容器的条目数汇总；容器里真的读出东西时留一行原始采样（最多 12 行）。
-        func record(entries: Int, sample: String, shortID: String, path: String) {
+        func record(entries: Int, sample: String, dirs: String, shortID: String, path: String) {
             lock.lock(); defer { lock.unlock() }
             entriesTotal += entries
-            if entries > 0 { entriesNonZero += 1 } else { entriesZero += 1 }
-            guard entries > 0, sample != "-", sampleLinesLeft > 0 else { return }
-            sampleLinesLeft -= 1
-            sampleLines.append("diag: probe sample " + shortID + " entries=" + String(entries)
-                + " path=" + path + " " + sample)
+            if entries > 0 {
+                entriesNonZero += 1
+                guard sample != "-", sampleLinesLeft > 0 else { return }
+                sampleLinesLeft -= 1
+                sampleLines.append("diag: probe sample " + shortID + " entries=" + String(entries)
+                    + " path=" + path + " " + sample)
+                return
+            }
+            entriesZero += 1
+            guard zeroSamplesLeft > 0 else { return }
+            zeroSamplesLeft -= 1
+            zeroSamples.append("diag: probe zero " + shortID + " path=" + path + " dirs=[" + dirs + "]")
         }
 
         func result() -> ProbeResult {
@@ -621,7 +631,7 @@ enum FamilyHarvest {
                 totalEntries: entriesTotal,
                 nonZeroEntries: entriesNonZero,
                 zeroEntries: entriesZero,
-                sampleLines: sampleLines
+                sampleLines: sampleLines + zeroSamples
             )
         }
     }
@@ -660,7 +670,13 @@ enum FamilyHarvest {
                 probeLine += " dirs=[" + dirsText + "]"
                 probeLine += " skip=" + outcome.skip
                 state.line(probeLine)
-                state.record(entries: outcome.entries, sample: outcome.rawSample, shortID: shortID, path: path)
+                state.record(
+                    entries: outcome.entries,
+                    sample: outcome.rawSample,
+                    dirs: dirsText,
+                    shortID: shortID,
+                    path: path
+                )
                 if let family = outcome.family {
                     state.add(
                         Candidate(
@@ -1078,7 +1094,7 @@ enum FamilyHarvest {
         }
 
         // Step158：入口诊断 —— 传进来的容器表到底几张，一行看死。
-        log("diag: harvest entry containers=" + String(containers.count)
+        diagLine("diag: harvest entry containers=" + String(containers.count)
             + " scanned=" + String(scanned) + " granted=" + String(granted))
         let deadline = started.addingTimeInterval(budgetSeconds)
         let probed = probeAll(containers, deadline: deadline)
@@ -1092,9 +1108,9 @@ enum FamilyHarvest {
             + " with-entries=" + String(probed.nonZeroEntries)
             + " zero=" + String(probed.zeroEntries)
             + " candidates=" + String(probed.candidates.count)
-        log(probeDiag)
-        for sampleLine in probed.sampleLines.prefix(12) {
-            log(sampleLine)
+        diagLine(probeDiag)
+        for sampleLine in probed.sampleLines.prefix(18) {
+            diagLine(sampleLine)
         }
         for candidate in probed.candidates {
             report.families[candidate.familyKey, default: 0] += 1

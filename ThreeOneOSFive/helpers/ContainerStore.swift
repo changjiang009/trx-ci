@@ -2461,9 +2461,25 @@ enum WQDirectContainerMap {
             + " readOK=" + String(grantReadable)
             + " readFail=" + String(grantUnreadable)
             + " readEntries=" + String(readProbeEntries)
-        log(diagScan)
-        log("diag: prefs apps n=" + String(diagPrefsIDs.count)
-            + " ids=[" + diagPrefsIDs.prefix(80).joined(separator: ",") + "]")
+        diagLine(diagScan)
+        diagLine("diag: prefs apps n=" + String(diagPrefsIDs.count)
+            + " ids=[" + diagPrefsIDs.prefix(60).joined(separator: ",") + "]")
+        // Step159: 容器样本 -- 3 条路径的根目录 / Documents / Library/Preferences 到底有什么.
+        // 用来一眼区分"扫到的是 App 数据容器"还是"Bundle 容器", 以及 27.0.x 上这两个目录
+        // 存不存在 (errno 直接写出来: ENOENT=2 / EACCES=13).
+        diagLine("diag: roots app=" + appRoot + " group=" + groupRoot
+            + " api=" + api.rawValue + " cacheName=" + cacheName)
+        for sample in attempts.prefix(3) {
+            let rootList = FamilyHarvest.posixList(sample.path)
+            let docsList = FamilyHarvest.posixList(sample.path + "/Documents")
+            let prefsList = FamilyHarvest.posixList(sample.path + "/Library/Preferences")
+            diagLine("diag: container " + String(sample.uuid.prefix(8))
+                + " root=" + String(rootList.names.count) + "/e" + String(rootList.errno)
+                + " docs=" + String(docsList.names.count) + "/e" + String(docsList.errno)
+                + " prefs=" + String(prefsList.names.count) + "/e" + String(prefsList.errno)
+                + " rootNames=[" + rootList.names.sorted().prefix(3).joined(separator: ",") + "]"
+                + " prefNames=[" + prefsList.names.sorted().prefix(3).joined(separator: ",") + "]")
+        }
         return snap
     }
 
