@@ -1428,7 +1428,7 @@ enum ProtocolCollectService {
         log("collect: grant-api=\(grantAPI.rawValue) — \(WQDirectContainerMap.grantAPINote(grantAPI))")
         probe_step("collect: grant-api=\(grantAPI.rawValue) (ios=\(iosVersionText))")
         do {
-            let plan = CollectRouteSelector.plan(ios: iosVersionText, hostIsMHA: hostIsMHA())
+            let plan = CollectRouteSelector.plan(ios: iosVersionText, hostIsMHA: WQDirectContainerMap.hostIsMHA())
             probe_step(CollectRouteSelector.summary(plan))
         }
         await MainActor.run {
