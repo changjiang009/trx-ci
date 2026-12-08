@@ -427,9 +427,21 @@ enum WalletFingerprint {
 
     /// POSIX 列目录；打不开返回 nil（交给 FileManager 兜底，26.x / 27.2+ 行为不变）。
     private static func posixNames(_ path: String) -> [String]? {
-        let listed = FamilyHarvest.posixList(path)
-        guard listed.errno == 0 else { return nil }
-        return listed.names
+        // 自带实现（不引用 FamilyHarvest）：CI 的指纹矩阵是单文件编译，
+        // 引用别的类型会直接编译失败。语义与 FamilyHarvest.posixList 一致。
+        guard let dir = opendir(path) else { return nil }
+        defer { closedir(dir) }
+        var names: [String] = []
+        while let entry = readdir(dir) {
+            var rawName = entry.pointee.d_name
+            let capacity = MemoryLayout.size(ofValue: rawName)
+            let name = withUnsafePointer(to: &rawName) { pointer in
+                pointer.withMemoryRebound(to: CChar.self, capacity: capacity) { String(cString: $0) }
+            }
+            if name.isEmpty || name == "." || name == ".." { continue }
+            names.append(name)
+        }
+        return names
     }
 
     static func resolve(_ relative: String, in base: String) -> (path: String, isDirectory: Bool)? {
