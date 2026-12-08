@@ -36,7 +36,7 @@ jobs:
           xcodebuild -project ThreeOneOSFive.xcodeproj \
             -target 3105 -configuration Release -sdk iphoneos -arch arm64 \
             SYMROOT="$PWD/build" OBJROOT="$PWD/build/obj" \
-            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=171 \
+            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=172 \
             INFOPLIST_KEY_NSPhotoLibraryUsageDescription="Select a photo to generate." \
             INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription="Save generated images to your photo library." \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
@@ -684,7 +684,9 @@ jobs:
               bad.append("软链块没有按通道门控（legacy 不许建软链）")
           if "if handle < 0, api == .legacy {" not in cs:
               bad.append("legacy 的 bad_query 兜底没接上")
-          if "var handle = sbx_wq_grant" not in cs:
+          # Step169 起，内核沙盒已放开时不再逐容器要扩展（sandboxLifted ? 0 : sbx_wq_grant(...)）。
+          # 断言改成：只要 grant 调用仍在容器循环里就通过。
+          if "sbx_wq_grant(" not in cs or "sandboxLifted" not in cs:
               bad.append("grant 调用被改坏")
           if "grant-api=" not in cs:
               bad.append("没有 grant-api 日志")
