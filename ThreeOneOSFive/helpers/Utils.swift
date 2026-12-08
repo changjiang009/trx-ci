@@ -1542,9 +1542,45 @@ enum ProtocolCollectService {
             // Step147 的缺陷：warm-start 命中时直接 return 缓存里那 2 个 bundle，
             // 269 个容器的 grant 和四路识别整轮都没执行，46 个目标里 43 个「容器未命中」。
             // forceRefresh 只是绕过缓存/warm 的短路；本进程内 scanAppOnce 仍然只真扫一次。
-            let fullScan = await Task.detached(priority: .utility) {
+            var fullScan = await Task.detached(priority: .utility) {
                 WQDirectContainerMap.snapshot(specs: specs, targets: targets, forceRefresh: true)
             }.value
+            // ==== Step164：授权通道自动择优 ====
+            // modern 要 AppGroup 可写槽位 + 软链，槽位没了就是「容器=254 授权=0」整轮空跑；
+            // legacy 走父目录 traversal + 逐容器 grant，不依赖槽位。现场两条都出现过全灭/全中，
+            // 所以不再按版本写死：覆盖率 <60% 就换另一条通道重扫一次，谁高用谁，赢了写进 UserDefaults。
+            func grantCoverage(_ snap: WQDirectContainerMap.Snapshot) -> Double {
+                guard snap.containers > 0 else { return 0 }
+                return Double(snap.granted) / Double(snap.containers)
+            }
+            let firstAPI = ContainerStore.grantAPI()
+            var chosenAPI = firstAPI
+            var chosenCoverage = grantCoverage(fullScan)
+            let coverageText = String(Int((chosenCoverage * 100).rounded())) + "%"
+            if chosenCoverage < 0.6, ContainerStore.grantAPIForced() == nil {
+                let alt: ContainerStore.GrantAPI = (firstAPI == .legacy) ? .modern : .legacy
+                diagLine("diag: grant retry first=" + firstAPI.rawValue + " coverage=" + coverageText
+                    + " alt=" + alt.rawValue)
+                UserDefaults.standard.set(alt.rawValue, forKey: ContainerStore.grantAPIForceKey)
+                ContainerStore.invalidateAppScan()
+                let retryScan = await Task.detached(priority: .utility) {
+                    WQDirectContainerMap.snapshot(specs: specs, targets: targets, forceRefresh: true)
+                }.value
+                let retryCoverage = grantCoverage(retryScan)
+                if retryCoverage > chosenCoverage + 0.1 {
+                    fullScan = retryScan
+                    chosenAPI = alt
+                    chosenCoverage = retryCoverage
+                    diagLine("diag: grant choice=" + alt.rawValue
+                        + " coverage=" + String(Int((retryCoverage * 100).rounded())) + "% kept")
+                } else {
+                    UserDefaults.standard.removeObject(forKey: ContainerStore.grantAPIForceKey)
+                    diagLine("diag: grant choice=" + firstAPI.rawValue + " coverage=" + coverageText + " reverted")
+                }
+            } else {
+                diagLine("diag: grant choice=" + firstAPI.rawValue + " coverage=" + coverageText)
+            }
+            _ = chosenAPI
             WQDirectContainerMap.setActive(fullScan)
             cycleContainerPaths = fullScan.containerPaths
             scan = ContainerStore.GrantScanResult(

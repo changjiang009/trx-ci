@@ -1716,6 +1716,14 @@ enum WQDirectContainerMap {
         return scanAppOnce(specs: specs, targets: targets, signature: signature)
     }
 
+    /// Step164：清掉本进程的扫描单例，允许「换授权通道重扫一次」。
+    /// 只在 scan 覆盖率不达标时调用；平时不碰。
+    static func invalidateAppScan() {
+        onceLock.lock()
+        appScanResult = nil
+        onceLock.unlock()
+    }
+
     private static func currentAppScan() -> Snapshot? {
         onceLock.lock()
         defer { onceLock.unlock() }
