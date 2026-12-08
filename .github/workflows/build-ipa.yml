@@ -722,7 +722,7 @@ jobs:
           fi
           echo "== 源码断言：两个根 / 合并去重 / 每个根各自 traversal grant =="
           src_miss=""
-          for k in 'var scanRoots: [(path: String, component: String)] = [(root, component)]' '(appRoot, "Application")' '(groupRoot, "AppGroup")' 'if cacheName == "app" {' 'for scanRoot in scanRoots' 'ContainerStore.enumerateDirectoriesWithTraversalGrant(path: legacyRoot)' 'seenPaths.insert(path).inserted' 'merged roots=' 'wq-direct: scan start cacheName='; do
+          for k in '(appRoot, "Application")' '(groupRoot, "AppGroup")' 'let scanRoots: [(path: String, component: String)] = [' 'for scanRoot in scanRoots' 'ContainerStore.enumerateDirectoriesWithTraversalGrant(path: legacyRoot)' 'seenPaths.insert(path).inserted' 'merged roots=' 'wq-direct: scan start cacheName='; do
             if grep -rqF -- "$k" ThreeOneOSFive/helpers/; then
               printf '  %-72s = ok\n' "$k"
             else

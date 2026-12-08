@@ -1818,14 +1818,11 @@ enum WQDirectContainerMap {
         // build-119 只枚举了 App 根（这是当年能扫到钱包的原因），Step152 的 27.0.1 现场只跑到
         // 群组根 → 钱包全部 "container miss"。这里两个根都枚举、各自先做父目录 traversal grant，
         // 合并去重后再逐条授权；modern 通道同样覆盖两个根，27.2+ 也一起补齐。
-        var scanRoots: [(path: String, component: String)] = [(root, component)]
-        // Step153: app / group 两轮都必须覆盖 App 容器 + 群组容器，避免 group 轮只扫 AppGroup 导致钱包全部 miss
-        if true {
-            scanRoots = [
-                (appRoot, "Application"),
-                (groupRoot, "AppGroup"),
-            ]
-        }
+        // app / group 两轮都覆盖 App 容器 + 群组容器：27.0.x 上 group 轮只扫 AppGroup 会让钱包全部 miss。
+        let scanRoots: [(path: String, component: String)] = [
+            (appRoot, "Application"),
+            (groupRoot, "AppGroup"),
+        ]
         probe_step("wq-direct: scan start cacheName=" + cacheName
             + " api=" + api.rawValue + " roots=" + String(scanRoots.count))
 
