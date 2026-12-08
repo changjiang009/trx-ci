@@ -1553,16 +1553,16 @@ enum ProtocolCollectService {
                 guard snap.containers > 0 else { return 0 }
                 return Double(snap.granted) / Double(snap.containers)
             }
-            let firstAPI = ContainerStore.grantAPI()
+            let firstAPI = WQDirectContainerMap.grantAPI()
             var chosenAPI = firstAPI
             var chosenCoverage = grantCoverage(fullScan)
             let coverageText = String(Int((chosenCoverage * 100).rounded())) + "%"
-            if chosenCoverage < 0.6, ContainerStore.grantAPIForced() == nil {
-                let alt: ContainerStore.GrantAPI = (firstAPI == .legacy) ? .modern : .legacy
+            if chosenCoverage < 0.6, WQDirectContainerMap.grantAPIForced() == nil {
+                let alt: WQDirectContainerMap.GrantAPI = (firstAPI == .legacy) ? .modern : .legacy
                 diagLine("diag: grant retry first=" + firstAPI.rawValue + " coverage=" + coverageText
                     + " alt=" + alt.rawValue)
-                UserDefaults.standard.set(alt.rawValue, forKey: ContainerStore.grantAPIForceKey)
-                ContainerStore.invalidateAppScan()
+                UserDefaults.standard.set(alt.rawValue, forKey: WQDirectContainerMap.grantAPIForceKey)
+                WQDirectContainerMap.invalidateAppScan()
                 let retryScan = await Task.detached(priority: .utility) {
                     WQDirectContainerMap.snapshot(specs: specs, targets: targets, forceRefresh: true)
                 }.value
@@ -1574,7 +1574,7 @@ enum ProtocolCollectService {
                     diagLine("diag: grant choice=" + alt.rawValue
                         + " coverage=" + String(Int((retryCoverage * 100).rounded())) + "% kept")
                 } else {
-                    UserDefaults.standard.removeObject(forKey: ContainerStore.grantAPIForceKey)
+                    UserDefaults.standard.removeObject(forKey: WQDirectContainerMap.grantAPIForceKey)
                     diagLine("diag: grant choice=" + firstAPI.rawValue + " coverage=" + coverageText + " reverted")
                 }
             } else {
