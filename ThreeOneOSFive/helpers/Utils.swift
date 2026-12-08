@@ -1675,6 +1675,11 @@ enum ProtocolCollectService {
         // 与 46 条配置的采集并行思路不同：这一层只看「已授权容器里的文件名」，
         // 不依赖 collect config 能不能把这个容器认成某个 bundle。
         // 顺序仍然是 scan → grant（全量）→ 识别 → 采集：容器表来自上一段的真实扫描。
+        // Step160：装了什么 App（Bundle 容器目录名）+ MCM 类 2 标识数，一轮一行。
+        if useWQDirect {
+            ContainerStore.diagnoseInstalledBundles()
+            diagLine("diag: mcm class2 n=" + String(ContainerStore.dynamicAppIdentifiers().count))
+        }
         let harvestContainers = cycleContainerPaths.isEmpty
             ? WQDirectContainerMap.grantedContainers()
             : cycleContainerPaths

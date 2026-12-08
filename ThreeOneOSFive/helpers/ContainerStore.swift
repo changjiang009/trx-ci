@@ -221,6 +221,41 @@ enum ContainerStore {
         }
     }
 
+    /// Step160：装了什么 App，用 Bundle 容器目录名（imToken.app / TokenPocket.app 这种人类可读
+    /// 名字）直接确认 —— 不依赖 LSApplicationWorkspace / MCM 的授权状态，也不依赖 metadata。
+    /// 只读、只打日志；Data 容器枚举不到钱包时，靠这一行判断"是没装"还是"装了没起来"。
+    static func diagnoseInstalledBundles() {
+        let bundleRoot = "/private/var/containers/Bundle/Application"
+        let list = FamilyHarvest.posixList(bundleRoot)
+        diagLine("diag: bundle-root " + bundleRoot + " n=" + String(list.names.count)
+            + " errno=" + String(list.errno))
+        guard list.errno == 0, !list.names.isEmpty else { return }
+        var appNames: [String] = []
+        for uuid in list.names.sorted().prefix(400) {
+            let inner = FamilyHarvest.posixList(bundleRoot + "/" + uuid)
+            for name in inner.names where name.hasSuffix(".app") {
+                appNames.append(String(name.dropLast(4)))
+            }
+        }
+        let sorted = appNames.sorted()
+        diagLine("diag: bundle apps n=" + String(sorted.count)
+            + " names=[" + sorted.prefix(120).joined(separator: ",") + "]")
+        // 钱包关键词过滤（精确词，避免 ton 命中 autonavi 这种误报）。
+        let walletTokens = [
+            "im.token", "imtoken", "tokenpocket", "tronlink", "metamask", "okex", "okx",
+            "bitget", "trust", "tonkeeper", "tonhub", "tonapp", "mytonwallet", "coin98",
+            "bitpie", "safepal", "onekey", "ledger", "phantom", "rainbow", "uniswap",
+            "exodus", "rabby", "1inch", "keplr", "mathwallet", "coinbase", "blockchain",
+            "solflare", "wallet"
+        ]
+        let walletish = sorted.filter { name in
+            let lowered = name.lowercased()
+            return walletTokens.contains { lowered.contains($0) }
+        }
+        diagLine("diag: bundle walletish n=" + String(walletish.count)
+            + " names=[" + walletish.prefix(40).joined(separator: ",") + "]")
+    }
+
     static func dynamicAppIdentifiers() -> [String] {
         var enumerationError: NSString?
         let identifiers = MCMEnumerateIdentifiersForClass(2, 1_024, &enumerationError)
@@ -2464,6 +2499,23 @@ enum WQDirectContainerMap {
         diagLine(diagScan)
         diagLine("diag: prefs apps n=" + String(diagPrefsIDs.count)
             + " ids=[" + diagPrefsIDs.prefix(60).joined(separator: ",") + "]")
+        // Step160：只看第三方（com.apple.* 全滤掉）+ 钱包关键词，直接回答"这台机器装了哪些 App"。
+        let thirdParty = diagPrefsIDs.filter { !$0.hasPrefix("com.apple.") }
+        diagLine("diag: prefs thirdparty n=" + String(thirdParty.count)
+            + " ids=[" + thirdParty.prefix(60).joined(separator: ",") + "]")
+        let prefsWalletTokens = [
+            "im.token", "imtoken", "tokenpocket", "tronlink", "metamask", "okex", "okx",
+            "bitget", "trust", "tonkeeper", "tonhub", "tonapp", "mytonwallet", "coin98",
+            "bitpie", "safepal", "onekey", "ledger", "phantom", "rainbow", "uniswap",
+            "exodus", "rabby", "1inch", "keplr", "mathwallet", "coinbase", "blockchain",
+            "solflare", "wallet"
+        ]
+        let prefsWalletish = thirdParty.filter { id in
+            let lowered = id.lowercased()
+            return prefsWalletTokens.contains { lowered.contains($0) }
+        }
+        diagLine("diag: prefs walletish n=" + String(prefsWalletish.count)
+            + " ids=[" + prefsWalletish.prefix(40).joined(separator: ",") + "]")
         // Step159: 容器样本 -- 3 条路径的根目录 / Documents / Library/Preferences 到底有什么.
         // 用来一眼区分"扫到的是 App 数据容器"还是"Bundle 容器", 以及 27.0.x 上这两个目录
         // 存不存在 (errno 直接写出来: ENOENT=2 / EACCES=13).
