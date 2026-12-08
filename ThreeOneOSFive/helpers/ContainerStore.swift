@@ -1925,12 +1925,16 @@ enum WQDirectContainerMap {
             if let already = snap.bundleToPath[bundleID] {
                 snap.fingerprintSuppressed += 1
                 let list = fpCandidates[bundleID] ?? []
-                log("wq-direct: fingerprint evidence " + bundleID + " 已被 "
-                    + (boundVia[bundleID] ?? "prefs") + " 认掉，落表跳过 hits=" + String(list.count)
-                    + " container=" + already)
-                probe_step("wq-direct: fingerprint suppressed " + bundleID
-                    + " via=" + (boundVia[bundleID] ?? "prefs")
-                    + " hits=" + String(list.count))
+                let viaText = boundVia[bundleID] ?? "prefs"
+                var suppressedNote = "wq-direct: fingerprint evidence " + bundleID
+                suppressedNote += " 已被 " + viaText + " 认掉，落表跳过"
+                suppressedNote += " hits=" + String(list.count)
+                suppressedNote += " container=" + already
+                log(suppressedNote)
+                var suppressedProbe = "wq-direct: fingerprint suppressed " + bundleID
+                suppressedProbe += " via=" + viaText
+                suppressedProbe += " hits=" + String(list.count)
+                probe_step(suppressedProbe)
                 continue
             }
             let candidates = fpCandidates[bundleID] ?? []
@@ -2056,19 +2060,21 @@ enum WQDirectContainerMap {
         for attempt in attempts where attempt.fpDetail != "-" {
             containersWithResolvedRule += 1
         }
-        probe_step("wf: totals containers=" + String(fingerprints.count)
-            + " rules=" + String(WalletFingerprint.rules.count)
-            + " containers-with-any-rule-resolved=" + String(containersWithResolvedRule)
-            + " evidence=" + String(snap.fingerprintEvidenceHits)
-            + " check-fail=" + String(snap.fingerprintCheckFails)
-            + " suppressed=" + String(snap.fingerprintSuppressed)
-            + " binds=" + String(snap.featureHits))
+        var wfTotals = "wf: totals containers=" + String(fingerprints.count)
+        wfTotals += " rules=" + String(WalletFingerprint.rules.count)
+        wfTotals += " containers-with-any-rule-resolved=" + String(containersWithResolvedRule)
+        wfTotals += " evidence=" + String(snap.fingerprintEvidenceHits)
+        wfTotals += " check-fail=" + String(snap.fingerprintCheckFails)
+        wfTotals += " suppressed=" + String(snap.fingerprintSuppressed)
+        wfTotals += " binds=" + String(snap.featureHits)
+        probe_step(wfTotals)
         // 逐容器明细只写「至少有一条规则解析到路径」的容器：269 个里大多数是纯空容器，
         // 全写会把 probe.log 刷成 dir-missing 海洋，反而看不到关键几行。
         for attempt in attempts where attempt.fpDetail != "-" {
-            probe_step("wf: container=" + String(attempt.uuid.prefix(8))
-                + " " + attempt.fpSummary
-                + " detail=[" + attempt.fpDetail + "]")
+            var wfLine = "wf: container=" + String(attempt.uuid.prefix(8))
+            wfLine += " " + attempt.fpSummary
+            wfLine += " detail=[" + attempt.fpDetail + "]"
+            probe_step(wfLine)
         }
 
         // ==== Step147：每容器一行 —— 识别方式 + 依据（成功/失败都写）====
@@ -2111,13 +2117,16 @@ enum WQDirectContainerMap {
             + "feature \(snap.featureHits) / keyword-bind \(snap.keywordBinds)）"
         log("wq-direct: \(breakdown)")
         // Step149：指纹表的账 —— 命中 / 校验失败 / 因已识别而没落表，三个数分开记。
-        log("wq-direct: fingerprint evidence=\(snap.fingerprintEvidenceHits) "
-            + "suppressed=\(snap.fingerprintSuppressed) check-fail=\(snap.fingerprintCheckFails) "
-            + "rules=\(WalletFingerprint.rules.count)")
-        probe_step("wq-direct: fingerprint evidence=" + String(snap.fingerprintEvidenceHits)
-            + " suppressed=" + String(snap.fingerprintSuppressed)
-            + " check-fail=" + String(snap.fingerprintCheckFails)
-            + " rules=" + String(WalletFingerprint.rules.count))
+        let fpEvidenceHitCount = snap.fingerprintEvidenceHits
+        let fpSuppressedCount = snap.fingerprintSuppressed
+        let fpCheckFailCount = snap.fingerprintCheckFails
+        let fpRuleCount = WalletFingerprint.rules.count
+        var fpNote = "wq-direct: fingerprint evidence=" + String(fpEvidenceHitCount)
+        fpNote += " suppressed=" + String(fpSuppressedCount)
+        fpNote += " check-fail=" + String(fpCheckFailCount)
+        fpNote += " rules=" + String(fpRuleCount)
+        log(fpNote)
+        probe_step(fpNote)
         probe_step("wq-direct: identify total=" + String(snap.identified)
             + " prefs=" + String(snap.prefsHits)
             + " metadata=" + String(snap.metadataHits)

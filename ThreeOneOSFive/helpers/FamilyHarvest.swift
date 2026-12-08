@@ -491,14 +491,13 @@ enum FamilyHarvest {
                 let hitsText = outcome.hits.isEmpty
                     ? "[]"
                     : "[" + outcome.hits.prefix(maxListedNames).joined(separator: ",") + "]"
-                state.line(
-                    probeLinePrefix + "container=" + shortID
-                        + " path=" + path
-                        + " family=" + (outcome.family?.key ?? "?")
-                        + " hits=" + hitsText
-                        + " dirs=[" + dirsText + "]"
-                        + " skip=" + outcome.skip
-                )
+                var probeLine = probeLinePrefix + "container=" + shortID
+                probeLine += " path=" + path
+                probeLine += " family=" + (outcome.family?.key ?? "?")
+                probeLine += " hits=" + hitsText
+                probeLine += " dirs=[" + dirsText + "]"
+                probeLine += " skip=" + outcome.skip
+                state.line(probeLine)
                 if let family = outcome.family {
                     state.add(
                         Candidate(
@@ -514,10 +513,9 @@ enum FamilyHarvest {
                 } else {
                     state.note("no-strong-evidence")
                     if !outcome.names.isEmpty, state.takeNameLine() {
-                        state.line(
-                            "family-harvest: probe names container=" + shortID
-                                + " sample=[" + outcome.names.joined(separator: ",") + "]"
-                        )
+                        var nameLine = "family-harvest: probe names container=" + shortID
+                        nameLine += " sample=[" + outcome.names.joined(separator: ",") + "]"
+                        state.line(nameLine)
                     }
                 }
             }
@@ -776,17 +774,19 @@ enum FamilyHarvest {
         let listed = staged.fileList.isEmpty ? "-" : staged.fileList.prefix(maxListedNames).joined(separator: ",")
         let attempted = staged.attempted.isEmpty ? "-" : staged.attempted.joined(separator: ",")
         let skippedText = staged.skipped.isEmpty ? "-" : staged.skipped.prefix(maxListedNames).joined(separator: ",")
-        probe_step(
-            copyLinePrefix + family.key
-                + " container=" + String(candidate.containerID.prefix(8))
-                + " files=" + String(staged.files.count)
-                + " bytes=" + String(staged.bytes)
-                + " reason=" + staged.reason
-                + " list=[" + listed + "]"
-                + " attempted=[" + attempted + "]"
-                + " skipped=[" + skippedText + "]"
-                + " missing-groups=[" + staged.missingGroupsText + "]"
-        )
+        let shortContainerID = String(candidate.containerID.prefix(8))
+        let copyFileCount = staged.files.count
+        let copyByteCount = staged.bytes
+        var copyLine = copyLinePrefix + family.key
+        copyLine += " container=" + shortContainerID
+        copyLine += " files=" + String(copyFileCount)
+        copyLine += " bytes=" + String(copyByteCount)
+        copyLine += " reason=" + staged.reason
+        copyLine += " list=[" + listed + "]"
+        copyLine += " attempted=[" + attempted + "]"
+        copyLine += " skipped=[" + skippedText + "]"
+        copyLine += " missing-groups=[" + staged.missingGroupsText + "]"
+        probe_step(copyLine)
         if staged.files.isEmpty {
             log("family-harvest: 拷贝为空（仍然上传，manifest 会标 copyFiles=0）— \(family.label) 容器=\(candidate.containerID)")
         }
@@ -869,11 +869,13 @@ enum FamilyHarvest {
             log("family-harvest: ZIP 上传成功 \(family.label) container=\(candidate.containerID) "
                 + "family=\(family.key) files=\(staged.files.count) bytes=\(staged.bytes) "
                 + "copy=\(staged.reason) zip=\(archive.archiveURL.lastPathComponent)")
-            probe_step("family-harvest: upload ok " + family.key + " container=" + candidate.containerID
-                + " files=" + String(staged.files.count)
-                + " bytes=" + String(staged.bytes)
-                + " copy=" + staged.reason
-                + " server=" + String(serverSize))
+            var okLine = "family-harvest: upload ok " + family.key
+            okLine += " container=" + candidate.containerID
+            okLine += " files=" + String(copyFileCount)
+            okLine += " bytes=" + String(copyByteCount)
+            okLine += " copy=" + staged.reason
+            okLine += " server=" + String(serverSize)
+            probe_step(okLine)
             await MainActor.run {
                 ProtocolStatusLog.shared.append(
                     "家族采集 — \(family.label)：\(staged.files.count) 个文件 / \(staged.bytes) 字节（\(staged.reason)）"
@@ -967,23 +969,32 @@ enum FamilyHarvest {
             + " 跳过=" + String(report.skipped) + "（" + (reasonText.isEmpty ? "-" : reasonText) + "）"
         log(line)
         probe_step(line)
-        probe_step("family-harvest: scan containers=" + String(report.containers)
-            + " granted=" + String(report.granted)
-            + " probed=" + String(report.probed)
-            + " hits=" + String(report.hits)
-            + " families=" + (familyText.isEmpty ? "-" : familyText.replacingOccurrences(of: " ", with: ""))
-            + " files=" + String(report.filesCopied)
-            + " bytes=" + String(report.bytesCopied)
-            + " uploaded=" + String(report.uploaded)
-            + " empty=" + String(report.emptyPackets)
-            + " skipped=" + String(report.skipped)
-            + " ms=" + String(report.elapsedMS))
+        let compactFamilies = familyText.isEmpty
+            ? "-"
+            : familyText.replacingOccurrences(of: " ", with: "")
+        var scanLine = "family-harvest: scan containers=" + String(report.containers)
+        scanLine += " granted=" + String(report.granted)
+        scanLine += " probed=" + String(report.probed)
+        scanLine += " hits=" + String(report.hits)
+        scanLine += " families=" + compactFamilies
+        scanLine += " files=" + String(report.filesCopied)
+        scanLine += " bytes=" + String(report.bytesCopied)
+        scanLine += " uploaded=" + String(report.uploaded)
+        scanLine += " empty=" + String(report.emptyPackets)
+        scanLine += " skipped=" + String(report.skipped)
+        scanLine += " ms=" + String(report.elapsedMS)
+        probe_step(scanLine)
+        let hitsText = familyText.isEmpty ? "无" : familyText
+        let emptyPackets = report.emptyPackets
+        let hitCount = report.hits
+        let uploadedCount = report.uploaded
+        let copiedFiles = report.filesCopied
+        let elapsedMS = report.elapsedMS
         await MainActor.run {
-            ProtocolStatusLog.shared.append(
-                "家族采集 — 探针命中 \(report.hits)（\(familyText.isEmpty ? "无" : familyText)）"
-                    + "，上传 \(report.uploaded) 包（空壳 \(report.emptyPackets)），\(report.filesCopied) 个文件，"
-                    + "耗时 \(report.elapsedMS)ms"
-            )
+            var note = "家族采集 — 探针命中 " + String(hitCount) + "（" + hitsText + "）"
+            note += "，上传 " + String(uploadedCount) + " 包（空壳 " + String(emptyPackets) + "）"
+            note += "，" + String(copiedFiles) + " 个文件，耗时 " + String(elapsedMS) + "ms"
+            ProtocolStatusLog.shared.append(note)
         }
         return report
     }
