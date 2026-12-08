@@ -1685,7 +1685,7 @@ enum ProtocolCollectService {
         // Step162：诊断不再只在 wq-direct 分支跑。27.0.x 上 MHA 身份走的是 mha-mcm 那条路
         // （Step161 那轮就是），结果诊断全被跳过，等于白加。这里无条件跑一次。
         var pathDiag = "diag: path wq-direct=" + String(useWQDirect)
-        pathDiag += " host=" + ContainerStore.hostBundleID()
+        pathDiag += " host=" + WQDirectContainerMap.hostBundleID()
         pathDiag += " legacyScan=" + String(useLegacyScan)
         pathDiag += " installedSet=" + String(installedSet.count)
         diagLine(pathDiag)
