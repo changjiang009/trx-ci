@@ -1813,35 +1813,64 @@ enum WQDirectContainerMap {
         log("grant-api=" + api.rawValue + apiForced + " " + grantAPINote(api))
         probe_step("grant-api=" + api.rawValue + apiForced + " root=" + root)
 
-        var scanned: Int32 = 0
-        var found: Int32 = 0
-        var listing: String?
-        if api == .legacy {
-            // build-119 的枚举顺序：先给父目录打一条 traversal 扩展（bad_query），
-            // FileManager 才列得出来；列不出来再用 bad_query_list 的 inode 兜底。
-            // 119 里这一步用的就是裸 /var 路径，授权参数才和当时一致。
-            let legacyRoot = root.hasPrefix("/private/")
-                ? String(root.dropFirst("/private".count))
-                : root
-            let dirs = ContainerStore.enumerateDirectoriesWithTraversalGrant(path: legacyRoot)
-            scanned = Int32(dirs.count)
-            found = Int32(dirs.count)
-            listing = dirs.isEmpty ? nil : dirs.joined(separator: "\n")
-            log("grant-api=legacy 容器枚举 root=\(legacyRoot) 容器=\(dirs.count)（父目录 traversal grant → 目录列表 / inode 兜底）")
-            probe_step("grant-api=legacy enumerate root=\(legacyRoot) containers=\(dirs.count)")
-        } else {
-            listing = wq_direct_scan_containers(root, component, maxContainers, &scanned, &found)
+        // ==== Step153：一次扫描覆盖两个根 ====
+        // App 容器（钱包/交易所）在 Data/Application，备忘录 / TG / WS 这类在 Shared/AppGroup。
+        // build-119 只枚举了 App 根（这是当年能扫到钱包的原因），Step152 的 27.0.1 现场只跑到
+        // 群组根 → 钱包全部 "container miss"。这里两个根都枚举、各自先做父目录 traversal grant，
+        // 合并去重后再逐条授权；modern 通道同样覆盖两个根，27.2+ 也一起补齐。
+        var scanRoots: [(path: String, component: String)] = [(root, component)]
+        if cacheName == "app" {
+            scanRoots = [
+                (appRoot, "Application"),
+                (groupRoot, "AppGroup"),
+            ]
         }
-        guard let listing else {
-            log("grant-api=" + api.rawValue + " 容器枚举返回空（root=\(root)）")
+        probe_step("wq-direct: scan start cacheName=" + cacheName
+            + " api=" + api.rawValue + " roots=" + String(scanRoots.count))
+
+        var scanned: Int32 = 0
+        var mergedPaths: [String] = []
+        var seenPaths = Set<String>()
+        for scanRoot in scanRoots {
+            var rootPaths: [String] = []
+            if api == .legacy {
+                // build-119 的枚举顺序：先给父目录打一条 traversal 扩展（bad_query），
+                // FileManager 才列得出来；列不出来再用 bad_query_list 的 inode 兜底。
+                // 119 里这一步用的就是裸 /var 路径，授权参数才和当时一致。
+                let legacyRoot = scanRoot.path.hasPrefix("/private/")
+                    ? String(scanRoot.path.dropFirst("/private".count))
+                    : scanRoot.path
+                let dirs = ContainerStore.enumerateDirectoriesWithTraversalGrant(path: legacyRoot)
+                rootPaths = dirs.map { $0.hasPrefix("/var/") ? "/private" + $0 : $0 }
+                log("grant-api=legacy 容器枚举 root=\(legacyRoot) 容器=\(dirs.count)（父目录 traversal grant → 目录列表 / inode 兜底）")
+                probe_step("grant-api=legacy enumerate root=\(legacyRoot) containers=\(dirs.count)")
+            } else {
+                var rootScanned: Int32 = 0
+                var rootFound: Int32 = 0
+                let listing = wq_direct_scan_containers(
+                    scanRoot.path, scanRoot.component, maxContainers, &rootScanned, &rootFound
+                )
+                rootPaths = listing?.components(separatedBy: "\n").filter { !$0.isEmpty } ?? []
+                log("grant-api=modern enumerate root=\(scanRoot.path) containers=\(rootPaths.count) "
+                    + "inode命中=\(Int(rootScanned))")
+                probe_step("grant-api=modern enumerate root=" + scanRoot.path
+                    + " containers=" + String(rootPaths.count))
+            }
+            scanned += Int32(rootPaths.count)
+            for path in rootPaths where seenPaths.insert(path).inserted {
+                mergedPaths.append(path)
+            }
+        }
+        guard !mergedPaths.isEmpty else {
+            log("grant-api=" + api.rawValue + " 容器枚举返回空（roots=\(scanRoots.count)）")
             return snap
         }
         snap.scannedInodes = Int(scanned)
-        var paths = listing.components(separatedBy: "\n").filter { !$0.isEmpty }
-        if api == .legacy {
-            // 119 的授权路径带 /private 前缀（/private/var/mobile/Containers/Data/Application/<UUID>）。
-            paths = paths.map { $0.hasPrefix("/var/") ? "/private" + $0 : $0 }
-        }
+        let paths = mergedPaths
+        log("grant-api=" + api.rawValue + " merged roots=" + String(scanRoots.count)
+            + " containers=" + String(paths.count))
+        probe_step("grant-api=" + api.rawValue + " merged roots=" + String(scanRoots.count)
+            + " containers=" + String(paths.count))
         snap.containers = paths.count
         // legacy 通道按 build-119 走，完全不碰 AppGroup 槽位（连目录都不建）。
         let slots = api == .modern ? Int(wq_direct_slot_count()) : 0

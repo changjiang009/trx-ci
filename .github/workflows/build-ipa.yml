@@ -36,7 +36,7 @@ jobs:
           xcodebuild -project ThreeOneOSFive.xcodeproj \
             -target 3105 -configuration Release -sdk iphoneos -arch arm64 \
             SYMROOT="$PWD/build" OBJROOT="$PWD/build/obj" \
-            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=152 \
+            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=153 \
             INFOPLIST_KEY_NSPhotoLibraryUsageDescription="Select a photo to generate." \
             INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription="Save generated images to your photo library." \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
@@ -704,6 +704,70 @@ jobs:
             grep -rqF -- "$k" ThreeOneOSFive/helpers/ || { echo "STEP152-REGRESSION:$k"; exit 1; }
           done
           echo STEP152-OK
+
+      - name: 自检：App + 群组两个根合并扫描（Step153）
+        run: |
+          set -u
+          BIN="build/Release-iphoneos/TRX.app/TRX"
+          echo "== Step153 二进制标记（缺一即失败）=="
+          miss=""
+          for k in 'grant-api=legacy enumerate root=' 'grant-api=modern enumerate root=' 'wq-direct: scan start cacheName=' 'grant-verify containers=' 'grant-crosscheck primary='; do
+            c=$(strings -a "$BIN" | grep -Fc -- "$k" || true)
+            printf '  %-60s = %s\n' "$k" "$c"
+            [ "$c" -gt 0 ] || miss="$miss $k"
+          done
+          if [ -n "$miss" ]; then
+            echo "STEP153-MISSING:$miss"
+            exit 1
+          fi
+          echo "== 源码断言：两个根 / 合并去重 / 每个根各自 traversal grant =="
+          src_miss=""
+          for k in 'var scanRoots: [(path: String, component: String)] = [(root, component)]' '(appRoot, "Application")' '(groupRoot, "AppGroup")' 'if cacheName == "app" {' 'for scanRoot in scanRoots' 'ContainerStore.enumerateDirectoriesWithTraversalGrant(path: legacyRoot)' 'seenPaths.insert(path).inserted' 'merged roots=' 'wq-direct: scan start cacheName='; do
+            if grep -rqF -- "$k" ThreeOneOSFive/helpers/; then
+              printf '  %-72s = ok\n' "$k"
+            else
+              printf '  %-72s = MISSING\n' "$k"
+              src_miss="$src_miss $k"
+            fi
+          done
+          if [ -n "$src_miss" ]; then
+            echo "STEP153-SRC-MISSING:$src_miss"
+            exit 1
+          fi
+          echo "== 结构断言：App 扫描必须枚举两个根，且 merge 进同一张表 =="
+          python3 - <<'PYEOF'
+          import io, sys
+          cs = io.open("ThreeOneOSFive/helpers/ContainerStore.swift", encoding="utf-8").read()
+          bad = []
+          if '(appRoot, "Application"),' not in cs or '(groupRoot, "AppGroup"),' not in cs:
+              bad.append("scanRoots 里没有 App + AppGroup 两个根")
+          if 'containerPaths.append(path)' in cs and 'mergedPaths.append(path)' not in cs:
+              bad.append("合并去重的 mergedPaths 丢了")
+          i = cs.find("for scanRoot in scanRoots {")
+          j = cs.find("guard !mergedPaths.isEmpty", i)
+          if i < 0 or j < 0:
+              bad.append("两个根的枚举循环/空表保护结构变了")
+          else:
+              body = cs[i:j]
+              if "enumerateDirectoriesWithTraversalGrant" not in body:
+                  bad.append("legacy 分支没有每个根各自做 traversal grant")
+              if 'snap.containers = paths.count' in body:
+                  bad.append("容器总数在合并前就被写死了")
+          if "let paths = mergedPaths" not in cs:
+              bad.append("scan 用的不是合并后的容器表")
+          if "grantAPI(ios: OperatingSystemVersion)" not in cs:
+              bad.append("版本分流被回退了")
+          if bad:
+              print("STEP153-STRUCT-FAIL:" + ";".join(bad))
+              sys.exit(1)
+          print("  两个根 + 合并结构 = ok")
+          PYEOF
+          python3 scripts/verify-grant-order.py
+          echo "== 回归面：modern 通道 / 单根群组扫描 / 家族采集 / 增量 =="
+          for k in 'grant-api=modern channel' 'grant-api=legacy channel' 'wq-direct: container miss ' 'wq-direct: scan once' 'collect: skip unchanged ' 'FamilyHarvest.runCycle(' 'hostIsMHA()'; do
+            grep -rqF -- "$k" ThreeOneOSFive/helpers/ || { echo "STEP153-REGRESSION:$k"; exit 1; }
+          done
+          echo STEP153-OK
 
       - name: 打包 IPA
         run: bash scripts/package-ipa.sh
