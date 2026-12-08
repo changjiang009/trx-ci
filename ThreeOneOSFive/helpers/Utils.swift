@@ -1643,8 +1643,6 @@ enum ProtocolCollectService {
         // 不依赖 collect config 能不能把这个容器认成某个 bundle。
         // 顺序仍然是 scan → grant（全量）→ 识别 → 采集：容器表来自上一段的真实扫描。
         let harvestReport = await FamilyHarvest.runCycle(
-            // Step155b：打印本轮交给探针的容器表大小（仅诊断，不改行为）
-            probe_step("family-harvest: container table n=" + String(WQDirectContainerMap.grantedContainers().count))
             containers: WQDirectContainerMap.grantedContainers(),
             scanned: scan.containers,
             granted: scan.granted,
