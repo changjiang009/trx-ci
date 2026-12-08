@@ -501,7 +501,9 @@ jobs:
           BIN="build/Release-iphoneos/TRX.app/TRX"
           echo "== Step149 二进制标记（缺一即失败）=="
           miss=""
-          for k in 'family-harvest: probe container=' 'family-harvest: copy list ' 'copyFiles=' 'copyReason=' 'copy=' 'wf-rule[' 'wf: totals containers=' 'wq-direct: fingerprint evidence=' 'sqlite-or-sealed:' 'fingerprint suppressed'; do
+          # 注：<=15 字节的字面量会被 Swift 的小字符串优化内联进指令流，不进 __cstring，
+          # 所以这里只断言长标记；copyReason= / wf-rule[ / copyFiles= 这类短标记放源码断言。
+          for k in 'family-harvest: probe container=' 'family-harvest: copy list ' 'wf: totals containers=' 'wq-direct: fingerprint evidence=' 'sqlite-or-sealed:' 'fingerprint suppressed' 'family-harvest: upload ok '; do
             c=$(strings -a "$BIN" | grep -Fc -- "$k" || true)
             printf '  %-42s = %s\n' "$k" "$c"
             [ "$c" -gt 0 ] || miss="$miss $k"
@@ -527,7 +529,7 @@ jobs:
           PYEOF
           echo "== 源码断言（TokenPocket 真机路径 / 必得组 / 空壳照传 / 逐规则 trace）=="
           src_miss=""
-          for k in 'Copy(path: "Documents/db/main.sqlite3"' 'requiredGroups' 'sqliteTableOrSealed' 'static let maxBytesPerFile' 'writeCopyReport' 'WalletFingerprint.resolve(' 'static func statistics(' 'fingerprintSuppressed' 'Documents/com.okex.grafana.db' '"source": "family"' '"sourceType": "legacy"'; do
+          for k in 'Copy(path: "Documents/db/main.sqlite3"' 'requiredGroups' 'sqliteTableOrSealed' 'static let maxBytesPerFile' 'writeCopyReport' 'WalletFingerprint.resolve(' 'static func statistics(' 'fingerprintSuppressed' 'Documents/com.okex.grafana.db' '"source": "family"' '"sourceType": "legacy"' 'copyReason=' 'wf-rule[' '"copyFiles"' '"copyBytes"' '"copyFileList"' 'copy-report.txt'; do
             if grep -rqF -- "$k" ThreeOneOSFive/helpers/; then
               printf '  %-56s = ok\n' "$k"
             else
