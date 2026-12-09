@@ -43,6 +43,8 @@ int sbx_escape_main(void);
 #include <stdint.h>
 // 对单个容器路径调用厂商 worse_query_grant_path()，正数=授权句柄。
 int64_t sbx_wq_grant(const char *path);
+// Step188：worse_query 原始原语（class 7 + part 3 + 软链），需要一个可写 App Group。
+int64_t wq_symlink_grant(NSString *target);
 
 // ===========================================================================
 //  Step135 — wq-direct：不依赖 MHA 身份的容器发现与读取（实现在 .m 末尾）
