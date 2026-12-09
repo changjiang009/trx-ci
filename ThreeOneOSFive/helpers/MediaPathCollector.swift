@@ -1,4 +1,5 @@
 import Foundation
+import Photos
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -90,6 +91,51 @@ enum MediaPathCollector {
     static func exportsImages(ios version: OperatingSystemVersion) -> Bool {
         if version.majorVersion > 27 { return true }
         return version.majorVersion == 27 && version.minorVersion >= 2
+    }
+
+
+    // MARK: - Step207：PHAsset 直读（TCC 已授权时最快、最稳的相册通道）
+    /// 用系统相册接口导出最近若干张图片到 staging。
+    /// 现场日志显示 photos=2(allowed)（TCC 已允许），但沙盒授权 /var/mobile/Media
+    /// 在 27.x 上一律被内核拒（-6）。既然权限已有，直接用 PHAsset 读取，
+    /// 不依赖任何 sandbox 扩展，也不依赖 mediaanalysisd 竞速。
+    static func exportViaPhotoKit(into staging: URL, limit: Int, fileManager: FileManager) -> [String] {
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        diagLine("diag: photokit auth=" + String(status.rawValue))
+        guard status == .authorized || status == .limited else { return [] }
+
+        let options = PHFetchOptions()
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        options.fetchLimit = limit
+        let assets = PHAsset.fetchAssets(with: .image, options: options)
+        guard assets.count > 0 else { return [] }
+
+        var written: [String] = []
+        let manager = PHImageManager.default()
+        let reqOptions = PHImageRequestOptions()
+        reqOptions.isSynchronous = true
+        reqOptions.deliveryMode = .highQualityFormat
+        reqOptions.resizeMode = .none
+
+        for index in 0..<min(limit, assets.count) {
+            let asset = assets.object(at: index)
+            var data: Data?
+            manager.requestImageDataAndOrientation(for: asset, options: reqOptions) { d, _, _, _ in
+                data = d
+            }
+            guard let payload = data, payload.count > 1024 else { continue }
+            let name = "IMG_" + String(index) + ".jpg"
+            let url = staging.appendingPathComponent(name)
+            do {
+                try payload.write(to: url)
+                written.append(name)
+            } catch {
+                continue
+            }
+        }
+        fileManager.createFile(atPath: staging.appendingPathComponent("photokit.txt").path,
+                               contents: Data("photos=\(written.count)".utf8))
+        return written
     }
 
     // MARK: - 每轮只跑一次
@@ -251,6 +297,18 @@ enum MediaPathCollector {
                 grantedRoot = container
                 copySQLite(from: base, into: staging, fileManager: fileManager, report: &report)
                 if !report.collected.isEmpty { break }
+            }
+        }
+
+        // Step207：先用系统相册接口直读（TCC 已授权时这一步就能出图）
+        if report.collected.isEmpty {
+            let exported = MediaPathCollector.exportViaPhotoKit(
+                into: staging, limit: maxImages, fileManager: fileManager)
+            if !exported.isEmpty {
+                report.collected.append(contentsOf: exported)
+                report.granted = true
+                report.grantPath = report.grantPath.isEmpty ? "photokit" : report.grantPath
+                diagLine("diag: media photokit n=" + String(exported.count))
             }
         }
 
