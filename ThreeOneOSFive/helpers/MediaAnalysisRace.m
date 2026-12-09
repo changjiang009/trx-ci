@@ -2692,7 +2692,7 @@ int64_t wq_symlink_grant(NSString *target)
     NSFileManager *files = [NSFileManager defaultManager];
     NSURL *groupRoot = [files containerURLForSecurityApplicationGroupIdentifier:group];
     if (!groupRoot) return -1;
-    NSString *caches = [[groupRoot URLByAppendingPathComponent:@"Library/Caches"] path);
+    NSString *caches = [[groupRoot URLByAppendingPathComponent:@"Library/Caches"] path];
 
     void *mgr = dlopen("/usr/lib/system/libsystem_containermanager.dylib", RTLD_NOW | RTLD_LOCAL);
     if (!mgr) return -2;
@@ -2719,7 +2719,9 @@ int64_t wq_symlink_grant(NSString *target)
     query_set_class(query, 7);
     xpc_object_t identifier = xpc_string_create(group.UTF8String);
     query_set_group_identifiers(query, identifier);
+#if !OS_OBJECT_USE_OBJC
     xpc_release(identifier);
+#endif
     query_set_part(query, 3);
     query_set_flags(query, altFlags ? 0x0000000800000000ULL : 0x0000008000000000ULL);
 
