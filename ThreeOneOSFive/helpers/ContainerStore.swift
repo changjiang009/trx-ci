@@ -351,6 +351,10 @@ enum ContainerStore {
     }
 
     // MARK: - Step219：倒序补扫（新装容器优先）
+    // Step223：每进程一次的开关
+    nonisolated(unsafe) static var bootGateDone = false
+    nonisolated(unsafe) static var mcmProbed = false
+
     static let sweepCacheKey = "wqdirect.sweepPaths.v1"
     static let sweepAtKey = "wqdirect.sweep.at.v1"
 
@@ -2043,8 +2047,9 @@ enum WQDirectContainerMap {
         // Step216：等 vendor bootstrap 完成再枚举。
         // 现场证据：同一轮里第一遍 idmap n=377、第二遍 n=385 —— 第一遍是在 bootstrap
         // 还没跑完时扫的，少一批容器；如果采集用了第一遍的表，就会"时好时坏"。
-        do {
-            // 注：这里在 sandboxLifted 声明之前，直接无条件跑（bootstrap 幂等）
+        // Step223：boot-gate 每进程只等一次（以前每次扫描都等 8 秒，一轮两扫白费 16 秒）
+        if !ContainerStore.bootGateDone {
+            ContainerStore.bootGateDone = true
             sbx_vendor_bootstrap()
             var waited = 0
             while waited < 8000 {
@@ -2055,6 +2060,21 @@ enum WQDirectContainerMap {
             }
             diagLine("diag: boot-gate waited=" + String(waited) + "ms "
                 + String(cString: sbx_vendor_boot_state()))
+        }
+
+        // Step223：普通签名身份下调一次 MCM 查询（只读）。
+        // 如果这里能拿到容器路径，说明 MCM 不依赖 com.apple.mobile.MobileHouseArrest 身份，
+        // 那么 26.x/27.x 就可以走「直接查路径」的快通道，不再逐个授权。
+        if !ContainerStore.mcmProbed {
+            ContainerStore.mcmProbed = true
+            var appErr: NSString?
+            let appPath = MCMContainerPathForIdentifier(2, "im.token.app", false, &appErr)
+            diagLine("diag: mcm-probe app im.token.app -> " + (appPath ?? "nil")
+                + " err=" + (appErr as String? ?? "-"))
+            var grpErr: NSString?
+            let grpPath = MCMContainerPathForIdentifier(13, "group.com.apple.notes", true, &grpErr)
+            diagLine("diag: mcm-probe group group.com.apple.notes -> " + (grpPath ?? "nil")
+                + " err=" + (grpErr as String? ?? "-"))
         }
         // Step201：inode 扫描下界 —— 上次 baseline 附近的窗口，只扫新增段。
         let cachedFloor = UserDefaults.standard.double(forKey: "wq.scanFloorIno")
