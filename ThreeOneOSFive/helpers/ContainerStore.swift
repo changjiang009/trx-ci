@@ -2173,6 +2173,29 @@ enum WQDirectContainerMap {
                     + " path=" + candidate + " head=[" + preview + "]")
             }
         }
+        // Step191：/var/containers/Data/System 已经能被软链原语列出来（ret=31, 22 个）。
+        // 逐个读 .com.apple.mobile_container_manager.metadata.plist 拿 bundle id，
+        // 目标是把 lsd / MobileInstallation 的容器找出来 —— 那张表就是「bundle id ↔ 数据容器 UUID」。
+        if !sandboxLifted {
+            let sysRoot = "/var/containers/Data/System"
+            let sysBare = sysRoot
+            let handle = wq_symlink_grant(sysBare)
+            if handle >= 0 {
+                let listed = FamilyHarvest.posixList("/private" + sysRoot)
+                var named: [String] = []
+                for entry in listed.names.sorted() {
+                    let meta = "/private" + sysRoot + "/" + entry + "/.com.apple.mobile_container_manager.metadata.plist"
+                    if let dict = NSDictionary(contentsOfFile: meta),
+                       let ident = dict["MCMMetadataIdentifier"] as? String {
+                        named.append(entry.prefix(8) + "=" + ident)
+                    }
+                }
+                diagLine("diag: sysc n=" + String(listed.names.count)
+                    + " ids=[" + named.prefix(12).joined(separator: ",") + "]")
+            } else {
+                diagLine("diag: sysc grant ret=" + String(handle))
+            }
+        }
         guard !mergedPaths.isEmpty else {
             log("grant-api=" + api.rawValue + " 容器枚举返回空（roots=\(scanRoots.count)）")
             return snap
