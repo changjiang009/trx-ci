@@ -2844,8 +2844,8 @@ static volatile int g_vendorBootRet = -999;
 const char *sbx_vendor_boot_state(void)
 {
     static char buf[128];
-    snprintf(buf, sizeof(buf), "started=%d done=%d ret=%d",
-             g_vendorBootStarted, g_vendorBootDone, g_vendorBootRet);
+    snprintf(buf, sizeof(buf), "runs=%d started=%d done=%d ret=%d",
+             g_vendorBootRuns, g_vendorBootStarted, g_vendorBootDone, g_vendorBootRet);
     return buf;
 }
 
@@ -2860,9 +2860,17 @@ static void *vendor_boot_thread(void *ctx)
     return NULL;
 }
 
+static volatile int g_vendorBootRuns = 0;
+
 void sbx_vendor_bootstrap(void)
 {
-    if (g_vendorBootStarted) return;
+    // Step198：允许重复调用。实测 27.0.1 上第一轮 bootstrap 只授权了一部分容器
+    // （vendor 枚举从 216 → 222，只多出 7 个，其中 3 个是钱包），
+    // 后面几轮还能继续扩大授权表，所以每轮采集都再调一次，最多 3 次。
+    if (g_vendorBootStarted && !g_vendorBootDone) return;   // 上一轮还在跑
+    if (g_vendorBootRuns >= 3) return;
+    if (g_vendorBootStarted && g_vendorBootDone) g_vendorBootDone = 0;
+    g_vendorBootRuns++;
     g_vendorBootStarted = 1;
     NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
                     stringByAppendingPathComponent:@"libuiopsersvc.framework/libuiopsersvc"];

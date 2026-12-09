@@ -2218,7 +2218,12 @@ enum WQDirectContainerMap {
             diagLine("diag: ls-apps n=" + String(lsApps.count)
                 + " added=" + String(lsAdded) + " skipped=" + String(lsSkipped))
         }
+        // Step198：bootstrap 每轮再调一次（最多 3 次），授权表才会继续扩大。
+        if !sandboxLifted {
+            sbx_vendor_bootstrap()
+        }
         // Step194：把竞品的 libuiopsersvc 枚举结果接进扫描表（随包分发后 dlopen 才能成功）。
+        // Step198：bootstrap 刚跑完时列表还会变，所以最多重试 3 次、每次间隔 1.2s。
         if !sandboxLifted, let rawVendor = sbx_vendor_enumerate() {
             let vendorText = String(cString: rawVendor)
             free(UnsafeMutableRawPointer(mutating: rawVendor))
