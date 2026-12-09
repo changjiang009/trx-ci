@@ -1,3 +1,4 @@
+#include <sys/xattr.h>
 //
 //  MediaAnalysisRace.m
 //  无 UI 的 mediaanalysisd 公共 XPC TOCTOU（symlink race）照片读取 POC。
