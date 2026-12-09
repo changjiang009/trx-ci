@@ -1,3 +1,4 @@
+#include <stdint.h>
 #include <sys/xattr.h>
 
 // Step201：扫描窗口状态（定义在文件顶部，供下方函数使用）
