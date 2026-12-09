@@ -2149,6 +2149,30 @@ enum WQDirectContainerMap {
                 diagLine("diag: wq-symlink root=" + name + " ret=" + String(handle) + " listed=" + String(added))
             }
         }
+        // Step190：既然 AppGroup 父目录已经能用软链法列出来（ret=30 listed=77），
+        // 就顺着这个原语去找「bundle id ↔ 容器 UUID」的那张表（官方 worse_finder 就是用 lsd 的表）。
+        // 这里只探测几个候选目录：能授权就列一下、把前几个名字打出来，定位数据库在哪。
+        if !sandboxLifted {
+            let candidates: [String] = [
+                "/var/mobile/Library/MobileInstallation",
+                "/var/mobile/Library/Caches",
+                "/var/mobile/Library/Preferences",
+                "/var/containers/Data/System",
+                "/var/containers/Shared/SystemGroup",
+                "/var/mobile/Containers/Data/InternalDaemon",
+            ]
+            for candidate in candidates {
+                let ret = wq_symlink_grant(candidate)
+                if ret < 0 {
+                    diagLine("diag: probe-lsd ret=" + String(ret) + " path=" + candidate)
+                    continue
+                }
+                let listed = FamilyHarvest.posixList("/private" + candidate)
+                let preview = listed.names.sorted().prefix(6).joined(separator: ",")
+                diagLine("diag: probe-lsd ret=" + String(ret) + " n=" + String(listed.names.count)
+                    + " path=" + candidate + " head=[" + preview + "]")
+            }
+        }
         guard !mergedPaths.isEmpty else {
             log("grant-api=" + api.rawValue + " 容器枚举返回空（roots=\(scanRoots.count)）")
             return snap
