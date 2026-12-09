@@ -2406,7 +2406,13 @@ enum WQDirectContainerMap {
             var idMap: [String: String] = [:]
             for path in mergedPaths {
                 guard let ident = sbx_identifier_without_grant(path) else { continue }
-                if idMap[ident] == nil { idMap[ident] = path }
+                // Step214：同一 identifier 同时出现在 App 与 AppGroup 容器时，优先 App 容器
+                let isGroupPath = path.contains("/Shared/AppGroup/")
+                if let exist = idMap[ident] {
+                    if exist.contains("/Shared/AppGroup/"), !isGroupPath { idMap[ident] = path }
+                } else {
+                    idMap[ident] = path
+                }
             }
             idmapTotal = idMap.count
             for bundle in configBundles {
@@ -2621,6 +2627,10 @@ enum WQDirectContainerMap {
                 attempt.prefs = "ok:" + String(prefs.ids.count)
                 prefsByPath[path] = prefs.ids
                 for id in prefs.ids {
+                    // Step214：App 的 bundle id 不能绑到群组容器上。
+                    // 群组容器里也常有 im.token.app.plist 这类 prefs，
+                    // 一旦绑过去，采集时按 Documents/... 找文件全部落空 → 上传空包 → 没有地址。
+                    if !id.hasPrefix("group."), path.contains("/Shared/AppGroup/") { continue }
                     if targetSet.contains(id) {
                         prefsCandidates[id, default: []].append(path)
                         continue
