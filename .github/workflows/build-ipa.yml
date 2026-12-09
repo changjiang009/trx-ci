@@ -641,7 +641,9 @@ jobs:
           for k in 'MediaPathCollector.collectAndUpload' 'FamilyHarvest.runCycle('; do
             grep -qF -- "$k" ThreeOneOSFive/helpers/Utils.swift || { echo "STEP151-WIRE-MISSING:$k"; exit 1; }
           done
-          grep -qF 'if v.majorVersion < 27 || (v.majorVersion == 27 && v.minorVersion < 2)' ThreeOneOSFive/App.swift || { echo "STEP151-POC-GATE-CHANGED"; exit 1; }
+          # Step221：POC 只在 26+ 跑（15/16/17/18 走老管线，dlopen 私有库会崩进程）
+          grep -qF 'if v.majorVersion >= 26 && (v.majorVersion < 27 || v.minorVersion < 2)' ThreeOneOSFive/App.swift || { echo "STEP221-POC-GATE-CHANGED"; exit 1; }
+          grep -qF 'MediaAnalysisRaceRun()' ThreeOneOSFive/App.swift || { echo "STEP221-POC-MISSING"; exit 1; }
           grep -qF 'return version.majorVersion == 27 && version.minorVersion >= 2' ThreeOneOSFive/helpers/MediaPathCollector.swift || { echo "STEP151-POC-EXPORT-CHANGED"; exit 1; }
           echo "  POC 版本闸原样 = ok"
           echo STEP151-OK
