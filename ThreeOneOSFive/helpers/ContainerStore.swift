@@ -2124,7 +2124,9 @@ enum WQDirectContainerMap {
         // 目录枚举（fsgetpath/FileManager）在 27.0.x 上看不到用户 App 容器，
         // 但官方 PoC 证明：持有任意 App Group 时，daemon 会为软链接解析出的目标签发 token。
         // 这里对 Data/Application 与 Shared/AppGroup 两个父目录各做一次，成功就能列全。
-        if api == .legacy {
+        // 注意：Step185 起 27.x 默认走 modern，这里不能再按 api == .legacy 门控 ——
+        // 软链授权（worse_query）与授权通道无关，只要没被内核逃逸覆盖就应该跑。
+        if !sandboxLifted {
             let parents: [(String, String)] = [(appRoot, "Application"), (groupRoot, "AppGroup")]
             for item in parents {
                 let rootPath = item.0
