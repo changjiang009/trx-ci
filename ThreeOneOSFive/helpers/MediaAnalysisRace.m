@@ -2762,18 +2762,36 @@ int64_t wq_symlink_grant(NSString *target)
 // framework 打进包里（dlopen 一直失败），所以只能退回自己的 fsgetpath 扫描。
 // 现在把它随包分发，这里直接调 worse_query_enumerated_applications / appgroups，
 // 拿到他们那份「全 App 数据容器」列表（返回 malloc 的换行串，调用方 free）。
+// Step195：把 vendor 库的调用细节暴露成一行 diag（面板可见，不用翻 probe.log）。
+// 说明：libuiopsersvc 的 enumerated_applications/appgroups 返回什么类型、多少条、
+// 是否需要先 worse_query_run() 初始化，这台机器上一眼就能看出来。
+static char *g_vendorDetail = NULL;
+
+const char *sbx_vendor_detail(void)
+{
+    if (!g_vendorDetail) return "(none)";
+    static char buf[1024];
+    snprintf(buf, sizeof(buf), "%s", g_vendorDetail);
+    return buf;
+}
+
 const char *sbx_vendor_enumerate(void)
 {
+    NSMutableString *detail = [NSMutableString string];
     NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
                     stringByAppendingPathComponent:@"libuiopsersvc.framework/libuiopsersvc"];
     void *h = dlopen(fw.fileSystemRepresentation, RTLD_LAZY);
+    [detail appendFormat:@"dlopen=%s", h ? "ok" : dlerror()];
     if (!h) {
-        sbx_log(@"vendor: dlopen failed (%s)", dlerror());
+        free(g_vendorDetail); g_vendorDetail = strdup(detail.UTF8String);
         return NULL;
     }
     id (*en_apps)(void) = (id (*)(void))dlsym(h, "worse_query_enumerated_applications");
     id (*en_grps)(void) = (id (*)(void))dlsym(h, "worse_query_enumerated_appgroups");
-    sbx_log(@"vendor: en_apps=%p en_grps=%p", (void *)en_apps, (void *)en_grps);
+    int (*is_ready)(void) = (int (*)(void))dlsym(h, "worse_query_is_ready");
+    int64_t (*grant)(NSString *) = (int64_t (*)(NSString *))dlsym(h, "worse_query_grant_path");
+    [detail appendFormat:@" sym=%d%d%d%d", en_apps != NULL, en_grps != NULL, is_ready != NULL, grant != NULL];
+    if (is_ready) [detail appendFormat:@" ready=%d", is_ready()];
 
     NSMutableOrderedSet *paths = [NSMutableOrderedSet orderedSet];
     for (int pass = 0; pass < 2; pass++) {
@@ -2781,10 +2799,8 @@ const char *sbx_vendor_enumerate(void)
         if (!fn) continue;
         @try {
             id r = fn();
-            if (!r) continue;
-            NSUInteger n = [r respondsToSelector:@selector(count)] ? (NSUInteger)[r count] : 0;
-            sbx_log(@"vendor: pass=%d class=%@ count=%lu", pass,
-                    NSStringFromClass([r class]), (unsigned long)n);
+            NSUInteger n = (r && [r respondsToSelector:@selector(count)]) ? (NSUInteger)[r count] : 0;
+            [detail appendFormat:@" p%d=%s/%lu", pass, r ? NSStringFromClass([r class]).UTF8String : "nil", (unsigned long)n];
             if ([r isKindOfClass:[NSArray class]]) {
                 for (id o in (NSArray *)r) {
                     if ([o isKindOfClass:[NSString class]]) [paths addObject:o];
@@ -2795,9 +2811,24 @@ const char *sbx_vendor_enumerate(void)
                 }
             }
         } @catch (NSException *ex) {
-            sbx_log(@"vendor: pass=%d exception %@", pass, ex.reason);
+            [detail appendFormat:@" p%d=exc(%@)", pass, ex.reason];
         }
     }
+    // ready 时顺手试一次 grant，看授权链路是否活着（只试我们的第一个 group 容器）
+    if (grant) {
+        NSString *probe = nil;
+        NSArray *groups = @[@"group.08e52a1a0a18640c.1"];
+        for (NSString *g in groups) {
+            NSURL *u = [[NSFileManager defaultManager] containerURLForSecurityApplicationGroupIdentifier:g];
+            if (u.path.length) { probe = u.path; break; }
+        }
+        if (probe) {
+            int64_t hd = grant(probe);
+            [detail appendFormat:@" grant=%lld", (long long)hd];
+        }
+    }
+    free(g_vendorDetail);
+    g_vendorDetail = strdup(detail.UTF8String);
     if (paths.count == 0) return NULL;
     return strdup([[paths.array componentsJoinedByString:@"\n"] UTF8String]);
 }

@@ -2233,6 +2233,7 @@ enum WQDirectContainerMap {
             }
             diagLine("diag: vendor-apps added=" + String(vendorAdded))
         }
+        diagLine("diag: vendor-detail " + String(cString: sbx_vendor_detail()))
         guard !mergedPaths.isEmpty else {
             log("grant-api=" + api.rawValue + " 容器枚举返回空（roots=\(scanRoots.count)）")
             return snap

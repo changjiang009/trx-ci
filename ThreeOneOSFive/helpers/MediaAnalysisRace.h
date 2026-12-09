@@ -22,6 +22,8 @@ const char *ls_all_bundles(void);
 const char *ls_container_paths(void);
 // Step194：调用竞品 libuiopsersvc 的容器枚举（malloc 串，调用方 free）。
 const char *sbx_vendor_enumerate(void);
+// Step195：vendor 调用细节（面板日志用）。
+const char *sbx_vendor_detail(void);
 int sbx_bootstrap_main(void);
 int sbx_ds_main(void);
 int sbx_kfd_sweep(void);
