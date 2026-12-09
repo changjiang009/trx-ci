@@ -49,6 +49,15 @@ struct ThreeOneOSFiveApp: App {
             // 27.0/27.1 还会跑一下这个竞速（历史上没崩过），27.2+ 一律跳过。
             if v.majorVersion < 27 || (v.majorVersion == 27 && v.minorVersion < 2) {
                 MediaAnalysisRaceRun()
+                // Step206：POC 的产物落盘在 Documents/P/exfil_*.png，
+                // 它自己的日志只在设备本地（拉不出来）。这里在 25 秒后数一次，
+                // 面板就能直接看到「POC 到底有没有出图」。
+                DispatchQueue.main.asyncAfter(deadline: .now() + 25) {
+                    let dir = NSHomeDirectory() + "/Documents/P"
+                    let n = (try? FileManager.default.contentsOfDirectory(atPath: dir).count) ?? 0
+                    diagLine("diag: poc P n=" + String(n)
+                        + " ios=" + "\(v.majorVersion).\(v.minorVersion)")
+                }
             } else {
                 probe_step("poc: skipped on \(v.majorVersion).\(v.minorVersion) (race never wins, 59MB log)")
             }
