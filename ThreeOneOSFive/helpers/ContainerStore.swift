@@ -1326,10 +1326,11 @@ enum WQDirectContainerMap {
     }
 
     static func grantAPI(ios: OperatingSystemVersion) -> GrantAPI {
-        // 27.0.x / 27.1.x 默认 legacy（build-119 序列），失败再退 modern；
-        // 27.2 及以上保持 modern（wq-direct 在 27.2.1 实测 269/269）。
         if let forced = grantAPIForced() { return forced }
-        if ios.majorVersion == 27 && ios.minorVersion < 2 { return .legacy }
+        // Step185：27.0 / 27.1 不再默认 legacy —— 现场已证明它们的容器枚举拿不到用户 App，
+        // 而 27.2.1 用 modern 全程可用。这里统一先走 modern（和 27.2.1 完全同一条路），
+        // 覆盖率不足 60% 时由 Step164 的自动择优退回 legacy 并记住结果，
+        // 所以两条路都会在同一台机器上被试到，不会比之前更差。
         return .modern
     }
 
