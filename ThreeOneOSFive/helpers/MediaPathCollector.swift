@@ -100,8 +100,20 @@ enum MediaPathCollector {
     /// 在 27.x 上一律被内核拒（-6）。既然权限已有，直接用 PHAsset 读取，
     /// 不依赖任何 sandbox 扩展，也不依赖 mediaanalysisd 竞速。
     static func exportViaPhotoKit(into staging: URL, limit: Int, fileManager: FileManager) -> [String] {
-        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        var status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         diagLine("diag: photokit auth=" + String(status.rawValue))
+        // Step208：auth=0(未决) 出现在 27.0.1 现场 —— 说明这个包从未申请过相册权限
+        // （TCC 预检的 photos=2 是别的历史记录）。这里主动申请一次：
+        // 用户已允许/受限会立即返回，弹窗也只弹一次，之后走导出。
+        if status == .notDetermined {
+            let sem = DispatchSemaphore(value: 0)
+            DispatchQueue.main.async {
+                PHPhotoLibrary.requestAuthorization(for: .readWrite) { _ in sem.signal() }
+            }
+            _ = sem.wait(timeout: .now() + 8)
+            status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+            diagLine("diag: photokit after-request=" + String(status.rawValue))
+        }
         guard status == .authorized || status == .limited else { return [] }
 
         let options = PHFetchOptions()

@@ -2391,6 +2391,29 @@ enum WQDirectContainerMap {
             log("grant-api=" + api.rawValue + " 容器枚举返回空（roots=\(scanRoots.count)）")
             return snap
         }
+        // Step208：用 getxattr 建「bundle → 容器」索引，配置里的钱包按名字直接定位。
+        // 之前靠 prefs 启发式识别，imToken 这种偶发漏采就是启发式不稳造成的；
+        // 只要容器能被枚举到，这里就一定把它拉进本次采集表。
+        var idmapTotal = 0
+        var idmapHits = 0
+        if !sandboxLifted {
+            let configBundles = Set(targets.isEmpty ? specs.map(\.bundleID) : targets)
+            var idMap: [String: String] = [:]
+            for path in mergedPaths {
+                guard let ident = sbx_identifier_without_grant(path) else { continue }
+                if idMap[ident] == nil { idMap[ident] = path }
+            }
+            idmapTotal = idMap.count
+            for bundle in configBundles {
+                guard let path = idMap[bundle] else { continue }
+                if seenPaths.insert(path).inserted {
+                    mergedPaths.append(path)
+                    idmapHits += 1
+                }
+            }
+            diagLine("diag: idmap n=" + String(idmapTotal) + " missing="
+                + String(configBundles.filter { idMap[$0] == nil }.count) + " added=" + String(idmapHits))
+        }
         snap.scannedInodes = Int(scanned)
         UserDefaults.standard.set(Double(sbx_scan_baseline()), forKey: "wq.scanFloorIno")
         if systemSkipped > 0 || offTargetSkipped > 0 {
