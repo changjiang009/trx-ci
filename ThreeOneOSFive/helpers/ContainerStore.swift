@@ -346,6 +346,8 @@ enum ContainerStore {
         }
         let slots = Int(wq_direct_slot_count())
         diagLine("diag: appgroup slots=" + String(slots))
+        // Step222：逐组打印，换证书后一看就知道组有没有带对
+        diagLine("diag: slot " + (wq_direct_slot_report() ?? "nil"))
     }
 
     // MARK: - Step219：倒序补扫（新装容器优先）

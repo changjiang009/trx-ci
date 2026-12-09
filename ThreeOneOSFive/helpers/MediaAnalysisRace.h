@@ -80,6 +80,9 @@ NSString * _Nullable wq_direct_scan_containers(NSString * _Nonnull root,
 // 授权前把 <AppGroup>/Library/Caches 软链到 target。返回 0=成功，否则 errno。
 int wq_direct_link_slot(NSString * _Nonnull target);
 int wq_direct_slot_count(void);
+
+// Step222：槽位/组解析诊断（含 embedded.mobileprovision 里的真实组）
+NSString * _Nullable wq_direct_slot_report(void);
 NSString * _Nullable wq_direct_slot_path(int index);
 // 读容器里的 .com.apple.mobile_container_manager.metadata.plist。
 // 同时试 /var 与 /private/var 两种前缀；失败时 outErrno 带回最后一次 errno。

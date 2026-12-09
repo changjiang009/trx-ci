@@ -2344,10 +2344,59 @@ int sandbox_bridge_run(void)
 
 #include <errno.h>
 
+// Step222：从包内的 embedded.mobileprovision 读出签名时真正带上的 App Group。
+// 以前这里只有硬编码名单 —— 换一张证书（组名不同）就 slots=0、授权全 0、整轮采不到。
+// 纯读文件，不碰 SecTask（那个 SPI 以前在运行时读把进程搞死过）。
+static NSArray<NSString *> *wq_profile_groups(void)
+{
+    static NSArray<NSString *> *cached = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        cached = @[];
+        NSString *path = [[[NSBundle mainBundle] bundlePath]
+                          stringByAppendingPathComponent:@"embedded.mobileprovision"];
+        NSData *data = [NSData dataWithContentsOfFile:path];
+        if (data.length == 0) { sbx_log(@"profile: no embedded.mobileprovision"); return; }
+        NSData *open = [@"<?xml" dataUsingEncoding:NSUTF8StringEncoding];
+        NSData *close = [@"</plist>" dataUsingEncoding:NSUTF8StringEncoding];
+        NSRange head = [data rangeOfData:open options:0 range:NSMakeRange(0, data.length)];
+        NSRange tail = [data rangeOfData:close options:NSDataSearchBackwards
+                                   range:NSMakeRange(0, data.length)];
+        if (head.location == NSNotFound || tail.location == NSNotFound || tail.location < head.location) {
+            sbx_log(@"profile: plist block not found");
+            return;
+        }
+        NSUInteger len = tail.location + tail.length - head.location;
+        NSData *plist = [data subdataWithRange:NSMakeRange(head.location, len)];
+        NSError *err = nil;
+        id obj = [NSPropertyListSerialization propertyListWithData:plist
+                                                          options:NSPropertyListImmutable
+                                                           format:NULL
+                                                            error:&err];
+        NSDictionary *root = [obj isKindOfClass:[NSDictionary class]] ? obj : nil;
+        NSDictionary *ent = root[@"Entitlements"];
+        NSArray *groups = [ent isKindOfClass:[NSDictionary class]]
+            ? ent[@"com.apple.security.application-groups"] : nil;
+        NSMutableArray *out = [NSMutableArray array];
+        if ([groups isKindOfClass:[NSArray class]]) {
+            for (id g in groups) {
+                if ([g isKindOfClass:[NSString class]] && [g hasPrefix:@"group."]) [out addObject:g];
+            }
+        }
+        cached = out;
+        sbx_log(@"profile: app groups=%lu %@", (unsigned long)out.count, out);
+    });
+    return cached;
+}
+
 static NSArray<NSString *> *wq_direct_group_ids(void)
 {
-    // entitlements 里声明的组优先，其余是签名证书里读出来的历史组。
-    return @[
+    // Step222：先放签名时真实带上的组（来自 embedded.mobileprovision），再回退历史硬编码名单。
+    NSMutableArray<NSString *> *dyn = [NSMutableArray array];
+    for (NSString *g in wq_profile_groups()) {
+        if (![dyn containsObject:g]) [dyn addObject:g];
+    }
+    NSArray *legacy = @[
         @"group.com.airtelpaymentsbank.uat.debug.GrowthPN",
         @"group.com.ngyl.trx",
         @"group.3ea9199fd34d0f2d.1",
@@ -2356,6 +2405,27 @@ static NSArray<NSString *> *wq_direct_group_ids(void)
         @"group.3ea9199fd34d0f2d.4",
         @"group.3ea9199fd34d0f2d.5",
     ];
+    for (NSString *g in legacy) {
+        if (![dyn containsObject:g]) [dyn addObject:g];
+    }
+    return dyn;
+}
+
+// Step222：给面板一行可读的诊断：每个候选组能不能解析出容器。
+// （slot_count 定义在本函数之后，先声明，避免 C99 隐式声明报错）
+int wq_direct_slot_count(void);
+
+NSString *wq_direct_slot_report(void)
+{
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    for (NSString *gid in wq_direct_group_ids()) {
+        NSURL *u = [fm containerURLForSecurityApplicationGroupIdentifier:gid];
+        [parts addObject:[NSString stringWithFormat:@"%@:%@", gid, u ? @"ok" : @"miss"]];
+    }
+    return [NSString stringWithFormat:@"slots=%d profile=%lu [%@]",
+            wq_direct_slot_count(), (unsigned long)wq_profile_groups().count,
+            [parts componentsJoinedByString:@","]];
 }
 
 // 软链槽位：<AppGroup>/Library/Caches，兜底自己 Documents 下的 .wqdirect/Library/Caches。
