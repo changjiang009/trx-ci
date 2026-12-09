@@ -137,7 +137,7 @@ enum MediaPathCollector {
             manager.requestImageDataAndOrientation(for: asset, options: reqOptions) { d, _, _, info in
                 data = d
                 if d == nil {
-                    diagLine("diag: photokit asset-fail " + String(describing: info?.keys.first ?? "nil"))
+                    diagLine("diag: photokit asset-fail " + String(describing: info?.keys.first))
                 }
             }
             guard let payload = data, payload.count > 1024 else { continue }
