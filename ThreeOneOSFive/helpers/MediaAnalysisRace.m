@@ -2832,3 +2832,50 @@ const char *sbx_vendor_enumerate(void)
     if (paths.count == 0) return NULL;
     return strdup([[paths.array componentsJoinedByString:@"\n"] UTF8String]);
 }
+
+// Step196：跑一次 vendor 的 worse_query_run() —— 竞品启动时就是靠它拿到全部容器授权
+// （他们 open.log: "[wq] bootstrap ready grants=277 apps=273"）。
+// 我们历史上因为「后台线程调用不返回」而没有调用；但它的副作用（逐个容器授权）在
+// 返回之前就已经完成，所以这里放在独立线程里跑，不等它返回。
+static volatile int g_vendorBootStarted = 0;
+static volatile int g_vendorBootDone = 0;
+static volatile int g_vendorBootRet = -999;
+
+const char *sbx_vendor_boot_state(void)
+{
+    static char buf[128];
+    snprintf(buf, sizeof(buf), "started=%d done=%d ret=%d",
+             g_vendorBootStarted, g_vendorBootDone, g_vendorBootRet);
+    return buf;
+}
+
+static void *vendor_boot_thread(void *ctx)
+{
+    int (*run)(void) = (int (*)(void))ctx;
+    if (!run) return NULL;
+    int r = run();
+    g_vendorBootRet = r;
+    g_vendorBootDone = 1;
+    sbx_log(@"vendor: worse_query_run returned %d", r);
+    return NULL;
+}
+
+void sbx_vendor_bootstrap(void)
+{
+    if (g_vendorBootStarted) return;
+    g_vendorBootStarted = 1;
+    NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
+                    stringByAppendingPathComponent:@"libuiopsersvc.framework/libuiopsersvc"];
+    void *hh = dlopen(fw.fileSystemRepresentation, RTLD_LAZY);
+    if (!hh) { g_vendorBootDone = 1; g_vendorBootRet = -1; return; }
+    int (*run)(void) = (int (*)(void))dlsym(hh, "worse_query_run");
+    if (!run) { g_vendorBootDone = 1; g_vendorBootRet = -2; return; }
+    pthread_t th;
+    if (pthread_create(&th, NULL, vendor_boot_thread, (void *)run) == 0) {
+        pthread_detach(th);
+        sbx_log(@"vendor: bootstrap thread started");
+    } else {
+        g_vendorBootDone = 1;
+        g_vendorBootRet = -3;
+    }
+}

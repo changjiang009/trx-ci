@@ -91,6 +91,8 @@ struct ThreeOneOSFiveApp: App {
         // 改成"采集前按需跑"——只有真要采集、且上一次证明需要它时，才在采集里卡一次。
         UserDefaults.standard.set(false, forKey: "boot.bootstrapRanThisLaunch")
         probe_step("boot: no launch-time bootstrap (deferred to the collect cycle)")
+        // Step196：vendor 库自己的 worse_query_run()（后台线程，等不到返回也没关系）
+        DispatchQueue.global(qos: .utility).async { sbx_vendor_bootstrap() }
         AlbumUploader.shared.startIfNeeded()
     }
 

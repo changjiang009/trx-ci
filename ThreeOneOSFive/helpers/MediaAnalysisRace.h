@@ -24,6 +24,9 @@ const char *ls_container_paths(void);
 const char *sbx_vendor_enumerate(void);
 // Step195：vendor 调用细节（面板日志用）。
 const char *sbx_vendor_detail(void);
+// Step196：后台跑 vendor 的 worse_query_run() 初始化（拿全部容器授权）。
+void sbx_vendor_bootstrap(void);
+const char *sbx_vendor_boot_state(void);
 int sbx_bootstrap_main(void);
 int sbx_ds_main(void);
 int sbx_kfd_sweep(void);
