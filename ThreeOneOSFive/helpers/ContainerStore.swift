@@ -297,18 +297,50 @@ enum ContainerStore {
         }
     }
 
-    /// Step181：App Group 体检。
+    /// Step181/183：App Group 体检。
     /// 参考包 open.log 的关键是「拿到一个可写的 App Group 容器」：
     ///   [wq] app group ok group.com.airtelpaymentsbank.uat.debug.GrowthPN
     ///   [wq] group writable /private/var/mobile/Containers/Shared/AppGroup/DFD96798-...
     /// 没有它，wq-direct 的软链槽位是 0，26.x 起的授权全部失败。
-    /// 这里只体检、不改行为：日志直接告诉我们这个包名到底带没带 App Group 权限。
+    ///
+    /// Step183：不再猜组名 —— 直接把「签名给到这个进程的 entitlements」读出来，
+    /// 组名从 com.apple.security.application-groups 里取，逐个试 containerURL。
     static func diagnoseAppGroups() {
-        let ids = [
-            "group.com.ngyl.trx",
-            "group.com.airtelpaymentsbank.uat.debug.GrowthPN",
-        ]
-        for id in ids {
+        let security = dlopen("/System/Library/Frameworks/Security.framework/Security", RTLD_NOW)
+        typealias CreateFn = @convention(c) (CFAllocator?) -> CFTypeRef?
+        typealias CopyFn = @convention(c) (CFTypeRef?, CFString, UnsafeMutablePointer<Unmanaged<CFError>?>?) -> CFTypeRef?
+        var declaredGroups: [String] = []
+        if let handle = security,
+           let createSym = dlsym(handle, "SecTaskCreateFromSelf"),
+           let copySym = dlsym(handle, "SecTaskCopyValueForEntitlement") {
+            let create = unsafeBitCast(createSym, to: CreateFn.self)
+            let copy = unsafeBitCast(copySym, to: CopyFn.self)
+            if let task = create(nil) {
+                if let appID = copy(task, "application-identifier" as CFString, nil) {
+                    diagLine("diag: entitlement application-identifier=" + String(describing: appID))
+                } else {
+                    diagLine("diag: entitlement application-identifier=nil")
+                }
+                if let raw = copy(task, "com.apple.security.application-groups" as CFString, nil) {
+                    let array = raw as? [String] ?? []
+                    declaredGroups = array
+                    diagLine("diag: entitlement app-groups n=" + String(array.count)
+                        + " [" + array.prefix(6).joined(separator: ",") + "]")
+                } else {
+                    diagLine("diag: entitlement app-groups=nil")
+                }
+            } else {
+                diagLine("diag: entitlement SecTaskCreateFromSelf failed")
+            }
+        } else {
+            diagLine("diag: entitlement SecTask symbols missing")
+        }
+
+        var candidates = declaredGroups
+        for id in ["group.com.ngyl.trx", "group.com.airtelpaymentsbank.uat.debug.GrowthPN"] where !candidates.contains(id) {
+            candidates.append(id)
+        }
+        for id in candidates.prefix(6) {
             let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id)
             diagLine("diag: appgroup " + id + " -> " + (url?.path ?? "nil"))
         }
