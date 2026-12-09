@@ -2841,6 +2841,8 @@ static volatile int g_vendorBootStarted = 0;
 static volatile int g_vendorBootDone = 0;
 static volatile int g_vendorBootRet = -999;
 
+static volatile int g_vendorBootRuns = 0;
+
 const char *sbx_vendor_boot_state(void)
 {
     static char buf[128];
@@ -2859,8 +2861,6 @@ static void *vendor_boot_thread(void *ctx)
     sbx_log(@"vendor: worse_query_run returned %d", r);
     return NULL;
 }
-
-static volatile int g_vendorBootRuns = 0;
 
 void sbx_vendor_bootstrap(void)
 {
