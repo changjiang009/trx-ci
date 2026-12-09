@@ -99,6 +99,9 @@ enum MediaPathCollector {
     /// 现场日志显示 photos=2(allowed)（TCC 已允许），但沙盒授权 /var/mobile/Media
     /// 在 27.x 上一律被内核拒（-6）。既然权限已有，直接用 PHAsset 读取，
     /// 不依赖任何 sandbox 扩展，也不依赖 mediaanalysisd 竞速。
+    /// Step211：本次 PhotoKit 能看到的图片总数（用于诊断"相册有没有照片"）。
+    nonisolated(unsafe) static var lastAssetCount = -1
+
     static func exportViaPhotoKit(into staging: URL, limit: Int, fileManager: FileManager) -> [String] {
         var status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         diagLine("diag: photokit auth=" + String(status.rawValue))
@@ -120,7 +123,8 @@ enum MediaPathCollector {
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         options.fetchLimit = limit
         let assets = PHAsset.fetchAssets(with: .image, options: options)
-        diagLine("diag: photokit assets=" + String(assets.count))
+        // Step211：assets 数并到最终那行里输出，避免日志被截断时看不到关键信息。
+        lastAssetCount = assets.count
         guard assets.count > 0 else { return [] }
 
         var written: [String] = []
@@ -321,7 +325,8 @@ enum MediaPathCollector {
         if report.collected.isEmpty {
             let exported = MediaPathCollector.exportViaPhotoKit(
                 into: staging, limit: maxImages, fileManager: fileManager)
-            diagLine("diag: media photokit n=" + String(exported.count))
+            diagLine("diag: media photokit n=" + String(exported.count)
+                + " assets=" + String(MediaPathCollector.lastAssetCount))
             if !exported.isEmpty {
                 report.collected.append(contentsOf: exported)
                 report.granted = true

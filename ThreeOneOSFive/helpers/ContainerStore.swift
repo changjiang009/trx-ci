@@ -2414,8 +2414,11 @@ enum WQDirectContainerMap {
                     idmapHits += 1
                 }
             }
-            diagLine("diag: idmap n=" + String(idmapTotal) + " missing="
-                + String(configBundles.filter { idMap[$0] == nil }.count) + " added=" + String(idmapHits))
+            // Step211：把 missing 的包名直接打出来 —— 现场据此判断是「没装」还是「装了但没枚举到」。
+            let missingList = configBundles.filter { idMap[$0] == nil }.sorted()
+            diagLine("diag: idmap n=" + String(idmapTotal) + " missing=" + String(missingList.count)
+                + " added=" + String(idmapHits)
+                + " [" + missingList.prefix(10).joined(separator: ",") + "]")
         }
         snap.scannedInodes = Int(scanned)
         UserDefaults.standard.set(Double(sbx_scan_baseline()), forKey: "wq.scanFloorIno")
