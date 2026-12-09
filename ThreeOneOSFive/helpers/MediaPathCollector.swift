@@ -161,6 +161,39 @@ enum MediaPathCollector {
                 break
             }
         }
+        // Step205：vendor 的 grant_path 对媒体根返回 -1（它自己找不到可用 App Group）。
+        // 换两条降级通道：① 我们自己的软链授权（class 7 + part 3）；
+        //                ② vendor 库的 sandbox_extension_issue_file_to_self。
+        if grantedRoot == nil {
+            for root in mediaRoots {
+                let ret = wq_symlink_grant(root)
+                attempts.append("symlink:\(root)=\(ret)")
+                log("\(logTag) symlink grant root=\(root) ret=\(ret)")
+                diagLine("diag: media symlink root=" + root + " ret=" + String(ret))
+                if ret >= 0 {
+                    grantedRoot = root
+                    report.granted = true
+                    report.grantPath = root
+                    report.grantRet = ret
+                    break
+                }
+            }
+        }
+        if grantedRoot == nil {
+            for root in mediaRoots {
+                let ret = sbx_issue_file_to_self("com.apple.app-sandbox.read", root)
+                attempts.append("issue_self:\(root)=\(ret)")
+                log("\(logTag) issue_file_to_self root=\(root) ret=\(ret)")
+                diagLine("diag: media issue-self root=" + root + " ret=" + String(ret))
+                if ret >= 0 {
+                    grantedRoot = root
+                    report.granted = true
+                    report.grantPath = root
+                    report.grantRet = ret
+                    break
+                }
+            }
+        }
         if grantedRoot == nil {
             fileLoop: for root in mediaRoots {
                 for name in sqliteNames {

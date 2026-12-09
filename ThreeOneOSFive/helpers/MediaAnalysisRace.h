@@ -60,6 +60,8 @@ int sbx_escape_main(void);
 int64_t sbx_wq_grant(const char *path);
 // Step188：worse_query 原始原语（class 7 + part 3 + 软链），需要一个可写 App Group。
 int64_t wq_symlink_grant(NSString *target);
+// Step205：为本进程直接签发 sandbox 扩展（相册媒体路径用）。
+int64_t sbx_issue_file_to_self(const char *cls, const char *path);
 
 // ===========================================================================
 //  Step135 — wq-direct：不依赖 MHA 身份的容器发现与读取（实现在 .m 末尾）

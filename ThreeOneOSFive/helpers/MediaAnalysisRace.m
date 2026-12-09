@@ -3013,3 +3013,28 @@ NSString *sbx_identifier_without_grant(NSString *containerPath)
 
 void sbx_set_scan_floor(uint64_t ino) { g_scanFloorIno = ino; }
 uint64_t sbx_scan_baseline(void) { return g_lastBaselineIno; }
+
+// Step205：相册媒体路径的第三条授权通道。
+// vendor 的 worse_query_grant_path 对 /var/mobile/Media 返回 -1（它自己找不到可用
+// App Group 做软链），但库同时导出了 sandbox_extension_issue_file_to_self ——
+// 这条不需要容器查询、直接为本进程签发 read 扩展，正好用来读 DCIM/PhotoData。
+int64_t sbx_issue_file_to_self(const char *cls, const char *path)
+{
+    if (!path || !path[0]) return -1;
+    NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
+                    stringByAppendingPathComponent:@"libuiopsersvc.framework/libuiopsersvc"];
+    void *h = dlopen(fw.fileSystemRepresentation, RTLD_LAZY);
+    if (!h) return -2;
+    char *(*issue)(const char *, const char *) =
+        (char *(*)(const char *, const char *))dlsym(h, "sandbox_extension_issue_file_to_self");
+    if (!issue) return -3;
+    int64_t (*consume)(const char *) =
+        (int64_t (*)(const char *))dlsym(RTLD_DEFAULT, "sandbox_extension_consume");
+    if (!consume) return -4;
+    char *tok = issue(cls && cls[0] ? cls : "com.apple.app-sandbox.read", path);
+    if (!tok) return -5;
+    int64_t handle = consume(tok);
+    free(tok);
+    sbx_log(@"issue_self: cls=%s path=%s handle=%lld", cls ? cls : "?", path, (long long)handle);
+    return handle;
+}
