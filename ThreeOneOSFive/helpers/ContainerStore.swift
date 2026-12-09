@@ -2759,8 +2759,23 @@ enum WQDirectContainerMap {
             if candidates.count == 1 {
                 bind(bundleID, candidates[0], via: IdentifyVia.prefs, note: "Library/Preferences plist")
             } else {
-                log("wq-direct: prefs 并列 \(bundleID) 容器=\(candidates.count) — 交给指纹表 / 特征探测")
-                probe_step("wq-direct: prefs ambiguous \(bundleID) containers=\(candidates.count)")
+                // Step217：多候选时用「配置要求的文件是否真的存在」来消歧。
+                // TronLink 这类钱包的 prefs 会同时出现在多个容器里（App/扩展/群组），
+                // 之前一律跳过 → 从来没被识别过（全库 0 条 com.tronlink.* 记录）。
+                let spec = specs.first { $0.bundleID == bundleID }
+                let passing = candidates.filter { path in
+                    guard let spec = spec, !spec.featurePaths.isEmpty else { return false }
+                    return spec.featurePaths.contains { rel in
+                        FileManager.default.fileExists(atPath: path + "/" + rel)
+                    }
+                }
+                if passing.count == 1 {
+                    bind(bundleID, passing[0], via: IdentifyVia.prefs, note: "prefs 并列+文件校验")
+                    diagLine("diag: prefs-pick " + bundleID + " n=" + String(candidates.count) + " -> 文件命中")
+                } else {
+                    log("wq-direct: prefs 并列 \(bundleID) 容器=\(candidates.count) 文件命中=\(passing.count) — 交给指纹表 / 特征探测")
+                    probe_step("wq-direct: prefs ambiguous \(bundleID) containers=\(candidates.count) passing=\(passing.count)")
+                }
             }
         }
 
