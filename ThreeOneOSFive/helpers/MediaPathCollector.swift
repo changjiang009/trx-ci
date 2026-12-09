@@ -188,6 +188,11 @@ enum MediaPathCollector {
         // 在现场就能直接分开。
         let tccCode = TCCServerCheckPhotos()
         let tccDetail = TCCServerCheckDetail() ?? ""
+        // Step203：相册这条线之前只写设备日志，面板里一个字都看不到，
+        // 现场无法判断「沙盒没授权」还是「TCC 拦了」。这里补一行面板可见的摘要。
+        diagLine("diag: media grant=" + (grantedRoot ?? "nil")
+            + " ret=" + String(report.grantRet) + " tcc=" + String(tccCode)
+            + " detail=" + String(tccDetail.prefix(48)))
         log("[media-path] tcc photos=\(tccCode) \(tccDetail)")
         probe_step("[media-path] tcc photos=\(tccCode)")
 

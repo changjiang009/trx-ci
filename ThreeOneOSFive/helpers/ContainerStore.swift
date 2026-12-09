@@ -2328,6 +2328,52 @@ enum WQDirectContainerMap {
             }
             diagLine("diag: sysids n=" + String(sysIDs.count)
                 + " [" + sysIDs.prefix(12).joined(separator: ",") + "]")
+
+            // Step203：在系统容器里找 lsd（LaunchServices），读它的容器库 ——
+            // 这一步能够给出「全量 bundle ↔ 数据容器」映射，补齐 inode 扫描漏掉的钱包
+            // （OKX / TokenPocket / TronLink 这些后装的 App 往往就在里面）。
+            var lsdFound = "none"
+            var lsdAdded = 0
+            if let rawList2 = sbx_list_granted_dir("/var/containers/Data/System") {
+                let names2 = String(cString: rawList2).split(separator: "\n").map(String.init)
+                free(UnsafeMutableRawPointer(mutating: rawList2))
+                for name in names2.prefix(24) where name.count >= 32 {
+                    let child = "/var/containers/Data/System/" + name
+                    _ = wq_symlink_grant(child)
+                    guard let ident = sbx_container_identifier(child) else { continue }
+                    guard ident == "com.apple.lsd" || ident.hasPrefix("com.apple.LaunchServices") else { continue }
+                    lsdFound = ident + "@" + String(name.prefix(8))
+                    // lsd 的库通常在 Library/Caches 下
+                    let cachesDir = child + "/Library/Caches"
+                    guard let rawFiles = sbx_list_granted_dir(cachesDir) else { continue }
+                    let files = String(cString: rawFiles).split(separator: "\n").map(String.init)
+                    free(UnsafeMutableRawPointer(mutating: rawFiles))
+                    let candidates = files.filter { $0.contains("LaunchServices") || $0.hasSuffix(".csstore") }
+                        .sorted { $0.count > $1.count }
+                    for fileName in candidates.prefix(3) {
+                        let full = cachesDir + "/" + fileName
+                        guard let data = sbx_read_granted_file(full, 8 * 1024 * 1024) else { continue }
+                        let text = String(decoding: data, as: UTF8.self)
+                        let rx = try? NSRegularExpression(
+                            pattern: "/var/mobile/Containers/(Data/Application|Shared/AppGroup)/[0-9A-Fa-f-]{36}")
+                        if let rx = rx {
+                            let ns = text as NSString
+                            rx.enumerateMatches(in: text, range: NSRange(location: 0, length: ns.length)) { m, _, _ in
+                                guard let m = m else { return }
+                                var p = ns.substring(with: m.range)
+                                if p.hasPrefix("/var/") { p = "/private" + p }
+                                if seenPaths.insert(p).inserted {
+                                    mergedPaths.append(p)
+                                    lsdAdded += 1
+                                }
+                            }
+                        }
+                        lsdFound += "|" + fileName + "=" + String(data.count)
+                        break
+                    }
+                }
+            }
+            diagLine("diag: lsd " + lsdFound + " added=" + String(lsdAdded))
         }
         if vendorPathCount >= 150 {
             DispatchQueue.global(qos: .utility).async {
