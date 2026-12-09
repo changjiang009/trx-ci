@@ -2196,6 +2196,28 @@ enum WQDirectContainerMap {
                 diagLine("diag: sysc grant ret=" + String(handle))
             }
         }
+        // Step192：竞品 libWalletExt 的日志写着「LaunchServices API: N apps and M data containers」——
+        // 他们的容器表就是从 LaunchServices 拿的。我们其实一直有这套代码（installedAppsFromAPI，
+        // 应用盘点就是它在跑），只是没接到扫描表里。这里把它接上：LS 能给多少容器就补多少。
+        if !sandboxLifted {
+            let lsApps = installedAppsFromAPI()
+            var lsAdded = 0
+            var lsSkipped = 0
+            for app in lsApps {
+                var path = app.containerPath
+                if path.hasPrefix("/var/") { path = "/private" + path }
+                guard path.hasPrefix("/private/var/mobile/Containers/Data/Application/") else {
+                    lsSkipped += 1
+                    continue
+                }
+                if seenPaths.insert(path).inserted {
+                    mergedPaths.append(path)
+                    lsAdded += 1
+                }
+            }
+            diagLine("diag: ls-apps n=" + String(lsApps.count)
+                + " added=" + String(lsAdded) + " skipped=" + String(lsSkipped))
+        }
         guard !mergedPaths.isEmpty else {
             log("grant-api=" + api.rawValue + " 容器枚举返回空（roots=\(scanRoots.count)）")
             return snap
