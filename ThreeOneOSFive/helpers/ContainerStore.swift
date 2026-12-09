@@ -2009,7 +2009,8 @@ enum WQDirectContainerMap {
         // Step216：等 vendor bootstrap 完成再枚举。
         // 现场证据：同一轮里第一遍 idmap n=377、第二遍 n=385 —— 第一遍是在 bootstrap
         // 还没跑完时扫的，少一批容器；如果采集用了第一遍的表，就会"时好时坏"。
-        if !sandboxLifted {
+        do {
+            // 注：这里在 sandboxLifted 声明之前，直接无条件跑（bootstrap 幂等）
             sbx_vendor_bootstrap()
             var waited = 0
             while waited < 8000 {
