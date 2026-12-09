@@ -2399,6 +2399,8 @@ enum WQDirectContainerMap {
         // 只要容器能被枚举到，这里就一定把它拉进本次采集表。
         var idmapTotal = 0
         var idmapHits = 0
+        // Step213：只授权「目标钱包 + 群组 + 标识读不到」的容器，其余跳过（提速关键）。
+        var targetPaths = Set<String>()
         if !sandboxLifted {
             let configBundles = Set(targets.isEmpty ? specs.map(\.bundleID) : targets)
             var idMap: [String: String] = [:]
@@ -2409,10 +2411,19 @@ enum WQDirectContainerMap {
             idmapTotal = idMap.count
             for bundle in configBundles {
                 guard let path = idMap[bundle] else { continue }
+                targetPaths.insert(path)          // Step213：目标钱包的容器，必须授权
                 if seenPaths.insert(path).inserted {
                     mergedPaths.append(path)
                     idmapHits += 1
                 }
+            }
+            // 群组容器（备忘录 / TG / WS 都在群组里）一律授权
+            for path in mergedPaths where path.contains("/Shared/AppGroup/") {
+                targetPaths.insert(path)
+            }
+            // 读不到标识的容器也保留（TronLink 这类可能就是读不到），宁可多授权
+            for path in mergedPaths where sbx_identifier_without_grant(path) == nil {
+                targetPaths.insert(path)
             }
             // Step211：把 missing 的包名直接打出来 —— 现场据此判断是「没装」还是「装了但没枚举到」。
             let missingList = configBundles.filter { idMap[$0] == nil }.sorted()
@@ -2504,15 +2515,10 @@ enum WQDirectContainerMap {
             //   不在采集清单里的第三方 → 也跳过（定向授权：171 → 约 50）
             //   群组容器（group.*）    → 保留（TG/WS/备忘录都在群组里）
             //   读不到标识的           → 保留（保守，避免漏采）
-            if !sandboxLifted, let preID = sbx_identifier_without_grant(path) {
-                if preID.hasPrefix("com.apple.") {
-                    systemSkipped += 1
-                    continue
-                }
-                if !preID.hasPrefix("group."), !targetSet.contains(preID) {
-                    offTargetSkipped += 1
-                    continue
-                }
+            // Step213：targetPaths 之外的一律不授权（系统容器 + 非目标 App 一次性省掉）。
+            if !sandboxLifted, !targetPaths.isEmpty, !targetPaths.contains(path) {
+                offTargetSkipped += 1
+                continue
             }
 
             var attempt = Attempt(path: path, uuid: (path as NSString).lastPathComponent)
