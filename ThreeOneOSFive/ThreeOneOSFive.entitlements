@@ -20,6 +20,12 @@
 	<array>
 		<string>group.com.airtelpaymentsbank.uat.debug.GrowthPN</string>
 		<string>group.com.ngyl.trx</string>
+		<!-- Step212：签名商 2026-12-09 给的新配置（flowkospo / 46R9A8WBTF）
+		     application-identifier = 46R9A8WBTF.com.teamflow.kospo
+		     App Group            = group.com.flow.kospo
+		     少了这一条，签名后 containerURLForSecurityApplicationGroupIdentifier 会返回 nil，
+		     worse_query 就没有落软链的地方 —— 表现就是"换包名后什么都采不到"。 -->
+		<string>group.com.flow.kospo</string>
 	</array>
 </dict>
 </plist>
