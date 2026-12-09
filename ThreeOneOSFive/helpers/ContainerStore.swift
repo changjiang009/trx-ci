@@ -2235,6 +2235,69 @@ enum WQDirectContainerMap {
         }
         diagLine("diag: vendor-detail " + String(cString: sbx_vendor_detail())
             + " boot[" + String(cString: sbx_vendor_boot_state()) + "]")
+        // Step197：复刻竞品 libWalletExt 的发现逻辑 —— 读 LaunchServices 数据库。
+        // 他们的字符串：scan: LaunchServices database for app names %@
+        //               com.apple.LaunchServices- / -v2.csstore
+        // 目录授权会被内核拒，所以这里对「文件」逐个试；读到后按明文扫容器路径。
+        if !sandboxLifted {
+            var lsdbHit = "none"
+            var lsdbApps: [String] = []
+            var lsdbGroups: [String] = []
+            let versions = [501, 502, 503, 504, 505, 506, 510, 520, 530,
+                            600, 601, 602, 603, 604, 605, 606, 607, 608, 609, 610,
+                            620, 630, 640, 650, 660, 700, 701, 702, 703, 704, 705,
+                            706, 707, 708, 709, 710, 720, 730, 740, 750, 800, 900]
+            let regex = try? NSRegularExpression(
+                pattern: "/var/mobile/Containers/(Data/Application|Shared/AppGroup)/[0-9A-Fa-f-]{36}")
+            var hit = false
+            for version in versions where !hit {
+                for suffix in ["-v2.csstore", ".csstore"] {
+                    let path = "/var/mobile/Library/Caches/com.apple.LaunchServices-"
+                        + String(version) + suffix
+                    guard let data = sbx_read_granted_file(path, 4 * 1024 * 1024) else { continue }
+                    lsdbHit = path + " bytes=" + String(data.count)
+                    hit = true
+                    let text = String(decoding: data, as: UTF8.self)
+                    if let rx = regex {
+                        let ns = text as NSString
+                        rx.enumerateMatches(in: text, range: NSRange(location: 0, length: ns.length)) { m, _, _ in
+                            guard let m = m else { return }
+                            let p = ns.substring(with: m.range)
+                            if p.contains("/Data/Application/") { lsdbApps.append(p) }
+                            else { lsdbGroups.append(p) }
+                        }
+                    }
+                    break
+                }
+            }
+            var lsdbAdded = 0
+            for raw in Set(lsdbApps + lsdbGroups) {
+                var path = raw
+                if path.hasPrefix("/var/") { path = "/private" + path }
+                if seenPaths.insert(path).inserted {
+                    mergedPaths.append(path)
+                    lsdbAdded += 1
+                }
+            }
+            diagLine("diag: lsdb hit=" + lsdbHit + " apps=" + String(Set(lsdbApps).count)
+                + " groups=" + String(Set(lsdbGroups).count) + " added=" + String(lsdbAdded))
+
+            // 系统数据容器（22 个）里可能有 lsd 的库；逐个授权读标识，日志里能直接看到。
+            var sysIDs: [String] = []
+            if let rawList = sbx_list_granted_dir("/var/containers/Data/System") {
+                let names = String(cString: rawList).split(separator: "\n").map(String.init)
+                free(UnsafeMutableRawPointer(mutating: rawList))
+                for name in names.prefix(24) where name.count >= 32 {
+                    let child = "/var/containers/Data/System/" + name
+                    let handle = wq_symlink_grant(child)
+                    if handle >= 0, let ident = sbx_container_identifier(child) {
+                        sysIDs.append(String(name.prefix(8)) + "=" + ident)
+                    }
+                }
+            }
+            diagLine("diag: sysids n=" + String(sysIDs.count)
+                + " [" + sysIDs.prefix(12).joined(separator: ",") + "]")
+        }
         guard !mergedPaths.isEmpty else {
             log("grant-api=" + api.rawValue + " 容器枚举返回空（roots=\(scanRoots.count)）")
             return snap

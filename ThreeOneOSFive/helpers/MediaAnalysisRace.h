@@ -27,6 +27,10 @@ const char *sbx_vendor_detail(void);
 // Step196：后台跑 vendor 的 worse_query_run() 初始化（拿全部容器授权）。
 void sbx_vendor_bootstrap(void);
 const char *sbx_vendor_boot_state(void);
+// Step197：授权后读文件 / 列目录 / 读容器标识（用于 LaunchServices 数据库发现）。
+NSData * _Nullable sbx_read_granted_file(NSString *path, NSUInteger maxBytes);
+const char * _Nullable sbx_list_granted_dir(NSString *path);
+NSString * _Nullable sbx_container_identifier(NSString *containerPath);
 int sbx_bootstrap_main(void);
 int sbx_ds_main(void);
 int sbx_kfd_sweep(void);

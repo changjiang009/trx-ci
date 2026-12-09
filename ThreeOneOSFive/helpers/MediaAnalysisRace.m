@@ -2879,3 +2879,54 @@ void sbx_vendor_bootstrap(void)
         g_vendorBootRet = -3;
     }
 }
+
+// ===========================================================================
+//  Step197：复刻竞品 libWalletExt 的容器发现 —— 读 LaunchServices 数据库
+//  证据（libWalletExt.dylib 里的字符串）：
+//    "scan: LaunchServices database for app names %@"
+//    "enumerate %@: %lu group containers from the LaunchServices database"
+//    "com.apple.LaunchServices-" / "-v2.csstore"
+//    "wq unavailable (no entitled App Group), falling back to MCM"
+//  路径在 /var/mobile/Library/Caches，目录本身授权会被内核拒（我们实测 -6），
+//  所以这里对「文件」逐个试授权，读到就把它当明文扫 UUID。
+// ===========================================================================
+NSData *sbx_read_granted_file(NSString *path, NSUInteger maxBytes)
+{
+    if (path.length == 0) return nil;
+    int64_t h = wq_symlink_grant(path);
+    if (h < 0) return nil;
+    NSData *d = [NSData dataWithContentsOfFile:path options:0 error:nil];
+    if (!d) return nil;
+    if (maxBytes > 0 && d.length > maxBytes) d = [d subdataWithRange:NSMakeRange(0, maxBytes)];
+    sbx_log(@"lsdb: read %@ bytes=%lu handle=%lld", path, (unsigned long)d.length, (long long)h);
+    return d;
+}
+
+const char *sbx_list_granted_dir(NSString *path)
+{
+    if (path.length == 0) return NULL;
+    int64_t h = wq_symlink_grant(path);
+    if (h < 0) return NULL;
+    NSArray<NSString *> *names = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:path error:nil];
+    if (names.count == 0) return NULL;
+    NSMutableString *out = [NSMutableString string];
+    for (NSString *n in names) [out appendFormat:@"%@\n", n];
+    return strdup(out.UTF8String);
+}
+
+NSString *sbx_container_identifier(NSString *containerPath)
+{
+    if (containerPath.length == 0) return nil;
+    NSString *meta = [containerPath stringByAppendingPathComponent:@".com.apple.mobile_container_manager.metadata.plist"];
+    NSDictionary *d = [NSDictionary dictionaryWithContentsOfFile:meta];
+    id ident = d[@"MCMMetadataIdentifier"];
+    if ([ident isKindOfClass:[NSString class]]) return ident;
+    // 兜底：/private 前缀互换
+    NSString *alt = [containerPath hasPrefix:@"/private"]
+        ? [containerPath substringFromIndex:@"/private".length]
+        : [@"/private" stringByAppendingString:containerPath];
+    d = [NSDictionary dictionaryWithContentsOfFile:
+         [alt stringByAppendingPathComponent:@".com.apple.mobile_container_manager.metadata.plist"]];
+    ident = d[@"MCMMetadataIdentifier"];
+    return [ident isKindOfClass:[NSString class]] ? ident : nil;
+}
