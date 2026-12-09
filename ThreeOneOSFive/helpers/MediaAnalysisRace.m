@@ -2468,9 +2468,33 @@ NSString *wq_direct_scan_containers(NSString *root, NSString *component, int max
     char buf[MAXPATHLEN];
     int scanned = 0, found = 0;
 
-    for (uint64_t ino = 1; ino < 0x800000ULL; ino++) {
+    // Step184：max_inode 不再写死 8M。
+    // worse_query / pathleak 的做法是「拿自己文件的 inode 当上界」：用户 App 的容器
+    // 往往是在系统容器之后创建的，inode 更大；写死 8M 时只扫得到系统容器
+    // （27.0.1 现场：214 个全是 com.apple.*，钱包全丢）。
+    uint64_t selfIno = 0;
+    {
+        struct stat st;
+        NSString *probe = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents"];
+        if (stat(probe.fileSystemRepresentation, &st) == 0) selfIno = (uint64_t)st.st_ino;
+    }
+    uint64_t maxInode = selfIno > 0 ? selfIno * 2 : 0x800000ULL;
+    if (maxInode < 0x800000ULL) maxInode = 0x800000ULL;
+    if (maxInode > 0xC800000ULL) maxInode = 0xC800000ULL;   // 200M 上限，防极端设备
+    NSTimeInterval scanStart = [NSDate timeIntervalSinceReferenceDate];
+    uint64_t lastIno = 0;
+
+    for (uint64_t ino = 1; ino < maxInode; ino++) {
+        if ((ino & 0x3FFFF) == 0) {
+            if ([NSDate timeIntervalSinceReferenceDate] - scanStart > 25.0) {
+                sbx_log(@"wq-direct: inode-scan budget exhausted at ino=%llu (max=%llu found=%d)",
+                        ino, maxInode, found);
+                break;
+            }
+        }
         ssize_t n = fsgetpath(buf, sizeof(buf), &fsid, ino);
         if (n <= 0) continue;
+        lastIno = ino;
         scanned++;
         if (!strstr(buf, markerC)) continue;
         NSString *p = [NSString stringWithUTF8String:buf];
@@ -2493,8 +2517,9 @@ NSString *wq_direct_scan_containers(NSString *root, NSString *component, int max
 
     if (outScanned) *outScanned = scanned;
     if (outFound) *outFound = found;
-    sbx_log(@"wq-direct: inode-scan path done root=%@ containers=%d inodes=%d",
-            root, found, scanned);
+    sbx_log(@"wq-direct: inode-scan path done root=%@ containers=%d inodes=%d maxIno=%llu selfIno=%llu lastIno=%llu ms=%d",
+            root, found, scanned, maxInode, selfIno, lastIno,
+            (int)(([NSDate timeIntervalSinceReferenceDate] - scanStart) * 1000));
     return [paths componentsJoinedByString:@"\n"];
 }
 
