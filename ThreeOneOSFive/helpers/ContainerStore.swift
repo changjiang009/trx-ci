@@ -2015,7 +2015,6 @@ enum WQDirectContainerMap {
         var systemSkipped = 0
         // Step204：非目标第三方容器（不在采集清单里）跳过授权的数量。
         var offTargetSkipped = 0
-        let targetSet = Set(targets)
         if sandboxLifted {
             log("wq-direct: sandbox lifted by kernel exploit — skipping per-container grants")
             probe_step("wq-direct: sandbox lifted, per-container grants skipped")
