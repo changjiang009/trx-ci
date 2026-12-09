@@ -2237,6 +2237,17 @@ enum WQDirectContainerMap {
                 }
             }
             diagLine("diag: vendor-apps added=" + String(vendorAdded))
+            // Step199：把新加进来的容器逐个读标识，看缺的钱包到底有没有被枚举到。
+            var newIDs: [String] = []
+            for path in mergedPaths.suffix(vendorAdded) {
+                _ = wq_symlink_grant(path)
+                if let ident = sbx_container_identifier(path) {
+                    newIDs.append(ident)
+                } else {
+                    newIDs.append("?" + String(path.suffix(8)))
+                }
+            }
+            diagLine("diag: vendor-new [" + newIDs.prefix(14).joined(separator: ",") + "]")
         }
         diagLine("diag: vendor-detail " + String(cString: sbx_vendor_detail())
             + " boot[" + String(cString: sbx_vendor_boot_state()) + "]")
