@@ -266,7 +266,7 @@ enum ContainerStore {
         for family in FamilyHarvest.families {
             let bundleID = family.bundleID
             var lookupError: NSString?
-            if let path = MCMActivateContainerPath(2, bundleID, false, &lookupError) {
+            if let path = MCMContainerPathForIdentifier(2, bundleID, false, &lookupError) {
                 let listed = FamilyHarvest.posixList(path)
                 // Step162：这个容器在不在 wq-direct 的 legacy 扫描表里 —— 决定 LZ 包能不能采到它。
                 let inLegacy = WQDirectContainerMap.grantedContainers().contains(path) ? "Y" : "N"
@@ -1369,6 +1369,24 @@ enum WQDirectContainerMap {
             // 第一次用到时补一次 grant，否则「缓存命中」的这一轮会全量 EPERM。
             ensureCachedGrant(path)
             return path
+        }
+        // Step179：扫描表里没有 → 直接按 bundle id 问容器管理器。
+        // MCMContainerPathForIdentifier 没有 MHA 身份门槛（bad_query 用的是同一套 query），
+        // 27.0.x 上目录看不见第三方容器时，这是最后一条能拿到路径的通道。
+        var directError: NSString?
+        let isGroup = identifier.hasPrefix("group.")
+        if let direct = MCMContainerPathForIdentifier(isGroup ? 7 : 2, identifier, isGroup, &directError) {
+            log("wq-direct: mcm-direct \(identifier) -> \(direct)")
+            probe_step("wq-direct: mcm-direct \(identifier) -> path")
+            diagLine("diag: mcm-direct ok " + identifier)
+            if isGroup {
+                ensureCachedGrant(direct)
+            } else {
+                ensureCachedGrant(direct)
+            }
+            return direct
+        } else if (directError as String?)?.isEmpty == false {
+            probe_step("wq-direct: mcm-direct \(identifier) miss detail=\((directError as String?) ?? "-")")
         }
         // Step144：没认出来 → 直接跳过（调用方标记 missingContainer），不猜别的容器。
         log("wq-direct: container miss \(identifier) (skip)")
