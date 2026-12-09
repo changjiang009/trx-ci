@@ -281,6 +281,22 @@ enum ContainerStore {
             + " [" + missing.prefix(30).joined(separator: ",") + "]")
     }
 
+    /// Step182：容器查询参数矩阵 —— 找出「能返回全部容器」的那一组参数。
+    static func diagnoseContainerQueryMatrix() {
+        let cases: [(String, UInt64, UInt64, UInt64, String)] = [
+            ("c2/p0/f1", 2, 0, 0x100000000, ""),
+            ("c2/p0/f8", 2, 0, 0x8000000000, ""),
+            ("c2/p0/f08", 2, 0, 0x0800000000, ""),
+            ("c2/p3/f8", 2, 3, 0x8000000000, "../../../../../../../../.."),
+            ("c7/p3/f08", 7, 3, 0x0800000000, "../../../../../../../../.."),
+            ("c13/p3/f8", 13, 3, 0x8000000000, "../../../../../../../../.."),
+        ]
+        for item in cases {
+            let count = Int(MCMProbeQueryCount(item.1, item.2, item.3, item.4, 600))
+            diagLine("diag: cq " + item.0 + " n=" + String(count))
+        }
+    }
+
     /// Step181：App Group 体检。
     /// 参考包 open.log 的关键是「拿到一个可写的 App Group 容器」：
     ///   [wq] app group ok group.com.airtelpaymentsbank.uat.debug.GrowthPN
