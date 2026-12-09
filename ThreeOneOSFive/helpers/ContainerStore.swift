@@ -1243,7 +1243,10 @@ enum WQDirectContainerMap {
 
     /// 反向域名形状（com.xxx.yyy）才算 bundle id，挡掉 Notes.plist / abc.plist 这类名字。
     private static func isBundleIDShaped(_ value: String) -> Bool {
-        guard value.count >= 5, value.filter({ $0 == "." }).count >= 2 else { return false }
+        // Step210：原来要求至少两个点（com.xxx.yyy）。但钱包的 prefs 文件名常常只有一段点：
+        //   tronlink.hdwallet / bitkeep.os / tokenpocket.ios
+        // 被这条规则挡掉 → TronLink 明明装了却永远认不出来。放宽到「至少一个点」。
+        guard value.count >= 5, value.filter({ $0 == "." }).count >= 1 else { return false }
         let allowed = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_")
         guard value.allSatisfy({ allowed.contains($0) }) else { return false }
         guard let first = value.first, first.isLetter else { return false }

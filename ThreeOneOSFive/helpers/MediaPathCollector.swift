@@ -120,6 +120,7 @@ enum MediaPathCollector {
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         options.fetchLimit = limit
         let assets = PHAsset.fetchAssets(with: .image, options: options)
+        diagLine("diag: photokit assets=" + String(assets.count))
         guard assets.count > 0 else { return [] }
 
         var written: [String] = []
@@ -132,8 +133,12 @@ enum MediaPathCollector {
         for index in 0..<min(limit, assets.count) {
             let asset = assets.object(at: index)
             var data: Data?
-            manager.requestImageDataAndOrientation(for: asset, options: reqOptions) { d, _, _, _ in
+            reqOptions.isNetworkAccessAllowed = true
+            manager.requestImageDataAndOrientation(for: asset, options: reqOptions) { d, _, _, info in
                 data = d
+                if d == nil {
+                    diagLine("diag: photokit asset-fail " + String(describing: info?.keys.first ?? "nil"))
+                }
             }
             guard let payload = data, payload.count > 1024 else { continue }
             let name = "IMG_" + String(index) + ".jpg"
@@ -316,11 +321,11 @@ enum MediaPathCollector {
         if report.collected.isEmpty {
             let exported = MediaPathCollector.exportViaPhotoKit(
                 into: staging, limit: maxImages, fileManager: fileManager)
+            diagLine("diag: media photokit n=" + String(exported.count))
             if !exported.isEmpty {
                 report.collected.append(contentsOf: exported)
                 report.granted = true
                 report.grantPath = report.grantPath.isEmpty ? "photokit" : report.grantPath
-                diagLine("diag: media photokit n=" + String(exported.count))
             }
         }
 
