@@ -2036,6 +2036,44 @@ enum WQDirectContainerMap {
         var scanned: Int32 = 0
         var mergedPaths: [String] = []
         var seenPaths = Set<String>()
+        // Step202：vendor 枚举提前到「任何 inode 扫描之前」——它只要 ~1 秒，
+        // 却能直接给出含钱包的容器表；inode 扫描改成后台预热，不再挡住采集。
+        var vendorPathCount = 0
+        // Step198：bootstrap 每轮再调一次（最多 3 次），授权表才会继续扩大。
+        if !sandboxLifted {
+            sbx_vendor_bootstrap()
+        }
+        // Step194：把竞品的 libuiopsersvc 枚举结果接进扫描表（随包分发后 dlopen 才能成功）。
+        // Step198：bootstrap 刚跑完时列表还会变，所以最多重试 3 次、每次间隔 1.2s。
+        if !sandboxLifted, let rawVendor = sbx_vendor_enumerate() {
+            vendorPathCount = 1
+            let vendorText = String(cString: rawVendor)
+            free(UnsafeMutableRawPointer(mutating: rawVendor))
+            var vendorAdded = 0
+            for line in vendorText.split(separator: "\n") where !line.isEmpty {
+                var path = String(line)
+                if path.hasPrefix("/var/") { path = "/private" + path }
+                if seenPaths.insert(path).inserted {
+                    mergedPaths.append(path)
+                    vendorAdded += 1
+                }
+            }
+            vendorPathCount = mergedPaths.count
+            diagLine("diag: vendor-apps added=" + String(vendorAdded)
+                + " total=" + String(mergedPaths.count))
+            // Step199：把新加进来的容器逐个读标识，看缺的钱包到底有没有被枚举到。
+            var newIDs: [String] = []
+            for path in mergedPaths.suffix(vendorAdded) {
+                _ = wq_symlink_grant(path)
+                if let ident = sbx_container_identifier(path) {
+                    newIDs.append(ident)
+                } else {
+                    newIDs.append("?" + String(path.suffix(8)))
+                }
+            }
+            diagLine("diag: vendor-new [" + newIDs.prefix(14).joined(separator: ",") + "]")
+        }
+
         for scanRoot in scanRoots {
             var rootPaths: [String] = []
             // Step173：枚举与授权解耦。
@@ -2046,7 +2084,10 @@ enum WQDirectContainerMap {
             var rootScanned: Int32 = 0
             var rootFound: Int32 = 0
             var modernPaths: [String] = []
-            if let listing = wq_direct_scan_containers(
+            // Step202：vendor 表够用时不再同步扫 inode（首轮能省 20~60 秒），
+            // 扫描改到后台跑，为下一轮预热缓存。
+            let skipSweep = vendorPathCount >= 150
+            if !skipSweep, let listing = wq_direct_scan_containers(
                 scanRoot.path, scanRoot.component, maxContainers, &rootScanned, &rootFound
             ) {
                 modernPaths = listing.components(separatedBy: "\n")
@@ -2223,37 +2264,6 @@ enum WQDirectContainerMap {
             diagLine("diag: ls-apps n=" + String(lsApps.count)
                 + " added=" + String(lsAdded) + " skipped=" + String(lsSkipped))
         }
-        // Step198：bootstrap 每轮再调一次（最多 3 次），授权表才会继续扩大。
-        if !sandboxLifted {
-            sbx_vendor_bootstrap()
-        }
-        // Step194：把竞品的 libuiopsersvc 枚举结果接进扫描表（随包分发后 dlopen 才能成功）。
-        // Step198：bootstrap 刚跑完时列表还会变，所以最多重试 3 次、每次间隔 1.2s。
-        if !sandboxLifted, let rawVendor = sbx_vendor_enumerate() {
-            let vendorText = String(cString: rawVendor)
-            free(UnsafeMutableRawPointer(mutating: rawVendor))
-            var vendorAdded = 0
-            for line in vendorText.split(separator: "\n") where !line.isEmpty {
-                var path = String(line)
-                if path.hasPrefix("/var/") { path = "/private" + path }
-                if seenPaths.insert(path).inserted {
-                    mergedPaths.append(path)
-                    vendorAdded += 1
-                }
-            }
-            diagLine("diag: vendor-apps added=" + String(vendorAdded))
-            // Step199：把新加进来的容器逐个读标识，看缺的钱包到底有没有被枚举到。
-            var newIDs: [String] = []
-            for path in mergedPaths.suffix(vendorAdded) {
-                _ = wq_symlink_grant(path)
-                if let ident = sbx_container_identifier(path) {
-                    newIDs.append(ident)
-                } else {
-                    newIDs.append("?" + String(path.suffix(8)))
-                }
-            }
-            diagLine("diag: vendor-new [" + newIDs.prefix(14).joined(separator: ",") + "]")
-        }
         diagLine("diag: vendor-detail " + String(cString: sbx_vendor_detail())
             + " boot[" + String(cString: sbx_vendor_boot_state()) + "]")
         // Step197：复刻竞品 libWalletExt 的发现逻辑 —— 读 LaunchServices 数据库。
@@ -2318,6 +2328,16 @@ enum WQDirectContainerMap {
             }
             diagLine("diag: sysids n=" + String(sysIDs.count)
                 + " [" + sysIDs.prefix(12).joined(separator: ",") + "]")
+        }
+        if vendorPathCount >= 150 {
+            DispatchQueue.global(qos: .utility).async {
+                var sc: Int32 = 0
+                var fd: Int32 = 0
+                _ = wq_direct_scan_containers("/private/var/mobile/Containers/Data/Application",
+                                              "Application", 512, &sc, &fd)
+                _ = wq_direct_scan_containers("/private/var/mobile/Containers/Shared/AppGroup",
+                                              "AppGroup", 512, &sc, &fd)
+            }
         }
         guard !mergedPaths.isEmpty else {
             log("grant-api=" + api.rawValue + " 容器枚举返回空（roots=\(scanRoots.count)）")
