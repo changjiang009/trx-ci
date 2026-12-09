@@ -2401,9 +2401,13 @@ enum WQDirectContainerMap {
         var idmapHits = 0
         // Step213：只授权「目标钱包 + 群组 + 标识读不到」的容器，其余跳过（提速关键）。
         var targetPaths = Set<String>()
+        // Step215：getxattr 建出来的 bundle→容器 索引（用于直接绑定）
+        var idMapForBind: [String: String] = [:]
         if !sandboxLifted {
             let configBundles = Set(targets.isEmpty ? specs.map(\.bundleID) : targets)
             var idMap: [String: String] = [:]
+            // Step215：这张表同时用于「直接绑定」，所以存到外层
+            idMapForBind = idMap
             for path in mergedPaths {
                 guard let ident = sbx_identifier_without_grant(path) else { continue }
                 // Step214：同一 identifier 同时出现在 App 与 AppGroup 容器时，优先 App 容器
@@ -2433,6 +2437,7 @@ enum WQDirectContainerMap {
             }
             // Step211：把 missing 的包名直接打出来 —— 现场据此判断是「没装」还是「装了但没枚举到」。
             let missingList = configBundles.filter { idMap[$0] == nil }.sorted()
+            idMapForBind = idMap
             diagLine("diag: idmap n=" + String(idmapTotal) + " missing=" + String(missingList.count)
                 + " added=" + String(idmapHits)
                 + " [" + missingList.prefix(10).joined(separator: ",") + "]")
@@ -2716,7 +2721,21 @@ enum WQDirectContainerMap {
         snap.containerPaths = grantedPaths
         recordContainerPaths(grantedPaths)
 
-        // ==== ① Preferences 认出来的 bundle 先落表（最硬的证据）====
+        // ==== ⓿ Step215：getxattr 索引直接绑定（最硬证据）====
+        // 规则：容器标识（getxattr com.apple.containermanager.identifier）等于配置里的
+        // bundle id 就直接落表，不再依赖 prefs 文件名 —— TronLink / OKX / TP 这类
+        // prefs 不可靠（或 prefs 只在群组容器里）的钱包，靠这一步才能稳定认出来。
+        var idmapBound: [String] = []
+        for bundle in targetSet.sorted() where snap.bundleToPath[bundle] == nil {
+            guard let path = idMapForBind[bundle] else { continue }
+            bind(bundle, path, via: IdentifyVia.metadata, note: "getxattr identifier")
+            idmapBound.append(bundle)
+        }
+        if !idmapBound.isEmpty {
+            diagLine("diag: bound-by idmap [" + idmapBound.prefix(8).joined(separator: ",") + "]")
+        }
+
+        // ==== ① Preferences 认出来的 bundle 先落表（兜底）====
         // 一个 bundle 在多个容器的 Preferences 里都出现（同一家族 App 互相写 prefs）时
         // 不硬猜：留给后面的指纹表 / 特征探测消歧，消不了就跳过。
         for bundleID in prefsCandidates.keys.sorted() where snap.bundleToPath[bundleID] == nil {
