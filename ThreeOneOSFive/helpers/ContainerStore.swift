@@ -348,6 +348,38 @@ enum ContainerStore {
         diagLine("diag: appgroup slots=" + String(slots))
     }
 
+    // MARK: - Step219：倒序补扫（新装容器优先）
+    static let sweepCacheKey = "wqdirect.sweepPaths.v1"
+    static let sweepAtKey = "wqdirect.sweep.at.v1"
+
+    /// 每小时最多一次：后台倒序扫描，把新装的容器（TronLink / Tonkeeper 这类）
+    /// 抓进缓存，下一轮采集直接使用。不阻塞当前采集。
+    static func scheduleBackgroundSweep() {
+        let now = Date().timeIntervalSince1970
+        let last = UserDefaults.standard.double(forKey: sweepAtKey)
+        guard last == 0 || now - last > 3600 else { return }
+        UserDefaults.standard.set(now, forKey: sweepAtKey)
+        DispatchQueue.global(qos: .utility).async {
+            var scanned: Int32 = 0
+            var found: Int32 = 0
+            var collected: [String] = []
+            let roots: [(String, String)] = [
+                ("/private/var/mobile/Containers/Data/Application", "Application"),
+                ("/private/var/mobile/Containers/Shared/AppGroup", "AppGroup"),
+            ]
+            for item in roots {
+                guard let raw = wq_direct_scan_containers_desc(item.0, item.1, 400, 45.0, &scanned, &found) else { continue }
+                let text = String(cString: raw)
+                free(UnsafeMutableRawPointer(mutating: raw))
+                collected.append(contentsOf: text.split(separator: "\n").map(String.init))
+            }
+            guard !collected.isEmpty else { return }
+            let unique = Array(Set(collected))
+            UserDefaults.standard.set(unique, forKey: sweepCacheKey)
+            diagLine("diag: sweep-bg done found=" + String(unique.count))
+        }
+    }
+
     static func dynamicAppIdentifiers() -> [String] {
         var enumerationError: NSString?
         let identifiers = MCMEnumerateIdentifiersForClass(2, 1_024, &enumerationError)
@@ -2057,6 +2089,16 @@ enum WQDirectContainerMap {
         var scanned: Int32 = 0
         var mergedPaths: [String] = []
         var seenPaths = Set<String>()
+        // Step219：把上一轮后台倒序补扫的结果并进来（新装钱包就在这里面）
+        if let sweepCached = UserDefaults.standard.stringArray(forKey: sweepCacheKey), !sweepCached.isEmpty {
+            var addedFromSweep = 0
+            for p in sweepCached where seenPaths.insert(p).inserted {
+                mergedPaths.append(p)
+                addedFromSweep += 1
+            }
+            diagLine("diag: sweep-cache n=" + String(sweepCached.count) + " added=" + String(addedFromSweep))
+        }
+        scheduleBackgroundSweep()
         // Step202：vendor 枚举提前到「任何 inode 扫描之前」——它只要 ~1 秒，
         // 却能直接给出含钱包的容器表；inode 扫描改成后台预热，不再挡住采集。
         var vendorPathCount = 0

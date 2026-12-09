@@ -30,6 +30,8 @@ const char *sbx_vendor_boot_state(void);
 // Step197：授权后读文件 / 列目录 / 读容器标识（用于 LaunchServices 数据库发现）。
 NSData * _Nullable sbx_read_granted_file(NSString *path, NSUInteger maxBytes);
 const char * _Nullable sbx_list_granted_dir(NSString *path);
+// Step219：倒序 inode 扫描（新装容器优先）。
+NSString * _Nullable wq_direct_scan_containers_desc(NSString *root, NSString *component, int maxContainers, double budgetSeconds, int *outScanned, int *outFound);
 NSString * _Nullable sbx_container_identifier(NSString *containerPath);
 // Step201：免授权读标识 / 自适应扫描下界。
 NSString * _Nullable sbx_identifier_without_grant(NSString *containerPath);
