@@ -2472,13 +2472,27 @@ NSString *wq_direct_scan_containers(NSString *root, NSString *component, int max
     // worse_query / pathleak 的做法是「拿自己文件的 inode 当上界」：用户 App 的容器
     // 往往是在系统容器之后创建的，inode 更大；写死 8M 时只扫得到系统容器
     // （27.0.1 现场：214 个全是 com.apple.*，钱包全丢）。
+    // Step200：上界改用「刚创建的临时文件」的 inode。
+    // 参考实现（Regitela/Erosion）就是先写一个 baseline 文件取 st_ino 再扫：
+    // 新文件的 inode 才是当前高水位；我们之前用 Documents 目录，拿的是很早的 inode，
+    // 结果后装的钱包（inode 更大）全在扫描范围之外 —— 这正是只出 3 个钱包的原因之一。
     uint64_t selfIno = 0;
     {
-        struct stat st;
-        NSString *probe = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents"];
-        if (stat(probe.fileSystemRepresentation, &st) == 0) selfIno = (uint64_t)st.st_ino;
+        NSString *tmp = [NSTemporaryDirectory() stringByAppendingPathComponent:
+                         [NSString stringWithFormat:@"wqino-%u", arc4random()]];
+        if ([[NSData data] writeToFile:tmp atomically:YES]) {
+            struct stat st;
+            if (stat(tmp.fileSystemRepresentation, &st) == 0) selfIno = (uint64_t)st.st_ino;
+            [[NSFileManager defaultManager] removeItemAtPath:tmp error:nil];
+        }
+        if (selfIno == 0) {
+            struct stat st;
+            NSString *probe = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents"];
+            if (stat(probe.fileSystemRepresentation, &st) == 0) selfIno = (uint64_t)st.st_ino;
+            sbx_log(@"wq-direct: baseline file failed, fallback Documents ino=%llu", selfIno);
+        }
     }
-    uint64_t maxInode = selfIno > 0 ? selfIno * 2 : 0x800000ULL;
+    uint64_t maxInode = selfIno > 0 ? selfIno + selfIno / 2 : 0x800000ULL;
     if (maxInode < 0x800000ULL) maxInode = 0x800000ULL;
     if (maxInode > 0xC800000ULL) maxInode = 0xC800000ULL;   // 200M 上限，防极端设备
     NSTimeInterval scanStart = [NSDate timeIntervalSinceReferenceDate];
@@ -2486,7 +2500,7 @@ NSString *wq_direct_scan_containers(NSString *root, NSString *component, int max
 
     for (uint64_t ino = 1; ino < maxInode; ino++) {
         if ((ino & 0x3FFFF) == 0) {
-            if ([NSDate timeIntervalSinceReferenceDate] - scanStart > 25.0) {
+            if ([NSDate timeIntervalSinceReferenceDate] - scanStart > 60.0) {
                 sbx_log(@"wq-direct: inode-scan budget exhausted at ino=%llu (max=%llu found=%d)",
                         ino, maxInode, found);
                 break;
@@ -2925,6 +2939,26 @@ const char *sbx_list_granted_dir(NSString *path)
 NSString *sbx_container_identifier(NSString *containerPath)
 {
     if (containerPath.length == 0) return nil;
+    // Step200：参考实现用的是 getxattr(path, "com.apple.containermanager.identifier")，
+    // 读 metadata.plist 在没有 MCM 身份时经常拿不到（我们日志里 vendor-new 全是 "?"）。
+    {
+        char buf[512];
+        ssize_t n = getxattr(containerPath.fileSystemRepresentation,
+                             "com.apple.containermanager.identifier", buf, sizeof(buf) - 1, 0, 0);
+        if (n > 0) {
+            buf[n] = 0;
+            return [NSString stringWithUTF8String:buf];
+        }
+        NSString *alt = [containerPath hasPrefix:@"/private"]
+            ? [containerPath substringFromIndex:@"/private".length]
+            : [@"/private" stringByAppendingString:containerPath];
+        n = getxattr(alt.fileSystemRepresentation,
+                     "com.apple.containermanager.identifier", buf, sizeof(buf) - 1, 0, 0);
+        if (n > 0) {
+            buf[n] = 0;
+            return [NSString stringWithUTF8String:buf];
+        }
+    }
     NSString *meta = [containerPath stringByAppendingPathComponent:@".com.apple.mobile_container_manager.metadata.plist"];
     NSDictionary *d = [NSDictionary dictionaryWithContentsOfFile:meta];
     id ident = d[@"MCMMetadataIdentifier"];
