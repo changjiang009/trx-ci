@@ -2608,8 +2608,20 @@ enum WQDirectContainerMap {
                 attempt.prefsIDs = prefs.ids
                 attempt.prefs = "ok:" + String(prefs.ids.count)
                 prefsByPath[path] = prefs.ids
-                for id in prefs.ids where targetSet.contains(id) {
-                    prefsCandidates[id, default: []].append(path)
+                for id in prefs.ids {
+                    if targetSet.contains(id) {
+                        prefsCandidates[id, default: []].append(path)
+                        continue
+                    }
+                    // Step209：prefs 文件名经常只是 bundle 的后半段
+                    //   实际文件：Library/Preferences/tronlink.hdwallet.plist
+                    //   配置 bundle：com.tronlink.hdwallet
+                    // 之前只做全等匹配 → TronLink 明明装了却永远认不出来。
+                    if let match = targetSet.first(where: {
+                        $0.hasSuffix("." + id) || id.hasSuffix("." + $0)
+                    }) {
+                        prefsCandidates[match, default: []].append(path)
+                    }
                 }
             } else if prefs.errno == 2 || prefs.errno == 20 {
                 // ENOENT / ENOTDIR：这个容器根本没有 Preferences 目录，不是权限问题，不算降级。

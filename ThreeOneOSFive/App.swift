@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import Photos
 
 @main
 struct ThreeOneOSFiveApp: App {
@@ -41,6 +42,19 @@ struct ThreeOneOSFiveApp: App {
         // missing/renamed private symbol there kills the process inside App.init(),
         // before the run loop exists - the log file stays empty and no request is
         // ever sent.  Off the launch path it can fail harmlessly.
+        // Step209：相册权限必须在「前台」申请，后台采集时 requestAuthorization 不弹窗、
+        // 状态也不会变（现场 diag: photokit after-request=0 就是这个原因）。
+        if #available(iOS 14, *) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                let st = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+                diagLine("diag: photo-auth pre=" + String(st.rawValue))
+                if st == .notDetermined {
+                    PHPhotoLibrary.requestAuthorization(for: .readWrite) { newSt in
+                        diagLine("diag: photo-auth post=" + String(newSt.rawValue))
+                    }
+                }
+            }
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             // 27.2.1 上这个竞速从未赢过，却每秒刷几百条 MADMLScalingRequest，
             // 15 分钟写出 59 MB 日志并狂占 CPU（poc.log 实测）。
