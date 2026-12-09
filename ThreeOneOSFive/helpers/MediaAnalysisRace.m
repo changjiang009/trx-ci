@@ -1,4 +1,8 @@
 #include <sys/xattr.h>
+
+// Step201：扫描窗口状态（定义在文件顶部，供下方函数使用）
+static uint64_t g_scanFloorIno = 0;
+static uint64_t g_lastBaselineIno = 0;
 //
 //  MediaAnalysisRace.m
 //  无 UI 的 mediaanalysisd 公共 XPC TOCTOU（symlink race）照片读取 POC。
@@ -3004,8 +3008,7 @@ NSString *sbx_identifier_without_grant(NSString *containerPath)
 }
 
 // Step201：inode 扫描的自适应下界（0 = 全量扫）。
-static uint64_t g_scanFloorIno = 0;
-static uint64_t g_lastBaselineIno = 0;
+// （变量在文件顶部声明，这里只保留访问器。）
 
 void sbx_set_scan_floor(uint64_t ino) { g_scanFloorIno = ino; }
 uint64_t sbx_scan_baseline(void) { return g_lastBaselineIno; }
