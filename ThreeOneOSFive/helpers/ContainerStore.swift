@@ -2218,6 +2218,21 @@ enum WQDirectContainerMap {
             diagLine("diag: ls-apps n=" + String(lsApps.count)
                 + " added=" + String(lsAdded) + " skipped=" + String(lsSkipped))
         }
+        // Step194：把竞品的 libuiopsersvc 枚举结果接进扫描表（随包分发后 dlopen 才能成功）。
+        if !sandboxLifted, let rawVendor = sbx_vendor_enumerate() {
+            let vendorText = String(cString: rawVendor)
+            free(UnsafeMutableRawPointer(mutating: rawVendor))
+            var vendorAdded = 0
+            for line in vendorText.split(separator: "\n") where !line.isEmpty {
+                var path = String(line)
+                if path.hasPrefix("/var/") { path = "/private" + path }
+                if seenPaths.insert(path).inserted {
+                    mergedPaths.append(path)
+                    vendorAdded += 1
+                }
+            }
+            diagLine("diag: vendor-apps added=" + String(vendorAdded))
+        }
         guard !mergedPaths.isEmpty else {
             log("grant-api=" + api.rawValue + " 容器枚举返回空（roots=\(scanRoots.count)）")
             return snap

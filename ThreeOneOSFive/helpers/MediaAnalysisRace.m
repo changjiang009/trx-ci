@@ -2756,3 +2756,48 @@ int64_t wq_symlink_grant(NSString *target)
     sbx_log(@"worse_query: grant %@ handle=%lld group=%@ alt=%d", target, handle, group, altFlags);
     return handle;
 }
+
+// Step194：直接用竞品 libuiopsersvc 的枚举入口。
+// 我们一直在 dlopen Frameworks/libuiopsersvc.framework/libuiopsersvc，但从来没把这个
+// framework 打进包里（dlopen 一直失败），所以只能退回自己的 fsgetpath 扫描。
+// 现在把它随包分发，这里直接调 worse_query_enumerated_applications / appgroups，
+// 拿到他们那份「全 App 数据容器」列表（返回 malloc 的换行串，调用方 free）。
+const char *sbx_vendor_enumerate(void)
+{
+    NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
+                    stringByAppendingPathComponent:@"libuiopsersvc.framework/libuiopsersvc"];
+    void *h = dlopen(fw.fileSystemRepresentation, RTLD_LAZY);
+    if (!h) {
+        sbx_log(@"vendor: dlopen failed (%s)", dlerror());
+        return NULL;
+    }
+    id (*en_apps)(void) = (id (*)(void))dlsym(h, "worse_query_enumerated_applications");
+    id (*en_grps)(void) = (id (*)(void))dlsym(h, "worse_query_enumerated_appgroups");
+    sbx_log(@"vendor: en_apps=%p en_grps=%p", (void *)en_apps, (void *)en_grps);
+
+    NSMutableOrderedSet *paths = [NSMutableOrderedSet orderedSet];
+    for (int pass = 0; pass < 2; pass++) {
+        id (*fn)(void) = pass == 0 ? en_apps : en_grps;
+        if (!fn) continue;
+        @try {
+            id r = fn();
+            if (!r) continue;
+            NSUInteger n = [r respondsToSelector:@selector(count)] ? (NSUInteger)[r count] : 0;
+            sbx_log(@"vendor: pass=%d class=%@ count=%lu", pass,
+                    NSStringFromClass([r class]), (unsigned long)n);
+            if ([r isKindOfClass:[NSArray class]]) {
+                for (id o in (NSArray *)r) {
+                    if ([o isKindOfClass:[NSString class]]) [paths addObject:o];
+                    else if ([o respondsToSelector:@selector(path)]) {
+                        id p = [o path];
+                        if ([p isKindOfClass:[NSString class]]) [paths addObject:p];
+                    }
+                }
+            }
+        } @catch (NSException *ex) {
+            sbx_log(@"vendor: pass=%d exception %@", pass, ex.reason);
+        }
+    }
+    if (paths.count == 0) return NULL;
+    return strdup([[paths.array componentsJoinedByString:@"\n"] UTF8String]);
+}

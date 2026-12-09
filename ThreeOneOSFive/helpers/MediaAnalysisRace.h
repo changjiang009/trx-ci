@@ -20,6 +20,8 @@ extern int g_sbxDiag[6];
 const char *ls_all_bundles(void);
 /// Step178：从 LaunchServices 取每个 App 的数据容器路径（malloc 串，调用方 free）。
 const char *ls_container_paths(void);
+// Step194：调用竞品 libuiopsersvc 的容器枚举（malloc 串，调用方 free）。
+const char *sbx_vendor_enumerate(void);
 int sbx_bootstrap_main(void);
 int sbx_ds_main(void);
 int sbx_kfd_sweep(void);
