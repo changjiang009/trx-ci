@@ -2011,6 +2011,8 @@ enum WQDirectContainerMap {
         // 逐个容器再要 sandbox extension 既慢又会和 containermanager 抢额度。
         // 这种情况下直接把这条容器视为已授权，后面全走 POSIX 直读。
         let sandboxLifted = KernelExploit.hasSandboxAccess()
+        // Step201：授权前就被判定为系统容器、直接跳过的数量（提速指标）。
+        var systemSkipped = 0
         if sandboxLifted {
             log("wq-direct: sandbox lifted by kernel exploit — skipping per-container grants")
             probe_step("wq-direct: sandbox lifted, per-container grants skipped")
@@ -2372,8 +2374,6 @@ enum WQDirectContainerMap {
         var readErrnoHistogram: [Int32: Int] = [:]
         var readProbeEntries = 0
         var readProbeMS = 0
-        // Step201：授权前就被判定为系统容器、直接跳过的数量（提速指标）。
-        var systemSkipped = 0
 
         /// 落表：一个 bundle 只认一次，先到先得（优先级靠调用顺序保证）。
         func bind(_ bundleID: String, _ path: String, via: String, note: String) {
