@@ -281,6 +281,25 @@ enum ContainerStore {
             + " [" + missing.prefix(30).joined(separator: ",") + "]")
     }
 
+    /// Step181：App Group 体检。
+    /// 参考包 open.log 的关键是「拿到一个可写的 App Group 容器」：
+    ///   [wq] app group ok group.com.airtelpaymentsbank.uat.debug.GrowthPN
+    ///   [wq] group writable /private/var/mobile/Containers/Shared/AppGroup/DFD96798-...
+    /// 没有它，wq-direct 的软链槽位是 0，26.x 起的授权全部失败。
+    /// 这里只体检、不改行为：日志直接告诉我们这个包名到底带没带 App Group 权限。
+    static func diagnoseAppGroups() {
+        let ids = [
+            "group.com.ngyl.trx",
+            "group.com.airtelpaymentsbank.uat.debug.GrowthPN",
+        ]
+        for id in ids {
+            let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id)
+            diagLine("diag: appgroup " + id + " -> " + (url?.path ?? "nil"))
+        }
+        let slots = Int(wq_direct_slot_count())
+        diagLine("diag: appgroup slots=" + String(slots))
+    }
+
     static func dynamicAppIdentifiers() -> [String] {
         var enumerationError: NSString?
         let identifiers = MCMEnumerateIdentifiersForClass(2, 1_024, &enumerationError)

@@ -1722,6 +1722,7 @@ enum ProtocolCollectService {
         // Step160：装了什么 App（Bundle 容器目录名）+ MCM 类 2 标识数，一轮一行。
         // Step162：诊断不再只在 wq-direct 分支跑。27.0.x 上 MHA 身份走的是 mha-mcm 那条路
         // （Step161 那轮就是），结果诊断全被跳过，等于白加。这里无条件跑一次。
+        ContainerStore.diagnoseAppGroups()
         var pathDiag = "diag: path wq-direct=" + String(useWQDirect)
         pathDiag += " host=" + WQDirectContainerMap.hostBundleID()
         pathDiag += " legacyScan=" + String(useLegacyScan)
