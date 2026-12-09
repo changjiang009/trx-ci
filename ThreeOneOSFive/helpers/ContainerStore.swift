@@ -2003,6 +2003,9 @@ enum WQDirectContainerMap {
         probe_step(IdentifyVia.legend)
         // Step152：先定这一轮用哪条授权通道（27.0.x / 27.1.x → legacy，其余 → modern）。
         let api = grantAPI()
+        // Step201：inode 扫描下界 —— 上次 baseline 附近的窗口，只扫新增段。
+        let cachedFloor = UserDefaults.standard.double(forKey: "wq.scanFloorIno")
+        sbx_set_scan_floor(cachedFloor > 0 ? UInt64(cachedFloor) : 0)
         let apiForced = grantAPIForced() != nil ? " forced" : ""
         // Step169：内核逃逸成功时（<=16 的 kfd 链、或 17+ 的 XPF），沙盒已经整体放开，
         // 逐个容器再要 sandbox extension 既慢又会和 containermanager 抢额度。
@@ -2319,6 +2322,10 @@ enum WQDirectContainerMap {
             return snap
         }
         snap.scannedInodes = Int(scanned)
+        UserDefaults.standard.set(Double(sbx_scan_baseline()), forKey: "wq.scanFloorIno")
+        if systemSkipped > 0 {
+            diagLine("diag: skip-system n=" + String(systemSkipped))
+        }
         let paths = mergedPaths
         log("grant-api=" + api.rawValue + " merged roots=" + String(scanRoots.count)
             + " containers=" + String(paths.count))
@@ -2365,6 +2372,8 @@ enum WQDirectContainerMap {
         var readErrnoHistogram: [Int32: Int] = [:]
         var readProbeEntries = 0
         var readProbeMS = 0
+        // Step201：授权前就被判定为系统容器、直接跳过的数量（提速指标）。
+        var systemSkipped = 0
 
         /// 落表：一个 bundle 只认一次，先到先得（优先级靠调用顺序保证）。
         func bind(_ bundleID: String, _ path: String, via: String, note: String) {
@@ -2391,6 +2400,14 @@ enum WQDirectContainerMap {
             // 限速：每 24 个容器让出 2ms。260 个容器一轮扫描本来就把 IO 打满，
             // App 会明显掉帧；这点让出对总耗时没有影响，但能避免长时间占满磁盘。
             if index > 0, index % 24 == 0 { usleep(2000) }
+
+            // Step201：先免授权读一次标识；系统容器（com.apple.*）不参与采集目标，
+            // 直接跳过 grant —— 27.0.x 上每轮能省下 200 多次「软链 + XPC + 内核签发」。
+            if !sandboxLifted, let preID = sbx_identifier_without_grant(path),
+               preID.hasPrefix("com.apple.") {
+                systemSkipped += 1
+                continue
+            }
 
             var attempt = Attempt(path: path, uuid: (path as NSString).lastPathComponent)
 

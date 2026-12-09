@@ -31,6 +31,10 @@ const char *sbx_vendor_boot_state(void);
 NSData * _Nullable sbx_read_granted_file(NSString *path, NSUInteger maxBytes);
 const char * _Nullable sbx_list_granted_dir(NSString *path);
 NSString * _Nullable sbx_container_identifier(NSString *containerPath);
+// Step201：免授权读标识 / 自适应扫描下界。
+NSString * _Nullable sbx_identifier_without_grant(NSString *containerPath);
+void sbx_set_scan_floor(uint64_t ino);
+uint64_t sbx_scan_baseline(void);
 int sbx_bootstrap_main(void);
 int sbx_ds_main(void);
 int sbx_kfd_sweep(void);
