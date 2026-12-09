@@ -711,6 +711,8 @@ enum ProtocolAPI {
                 plaintextParams: deviceParams()
             )
             let plain = try decryptEnvelope(envelope)
+            // Step220：后台「重新下发」会改这个 version —— 变化即视为配置更新
+            if let v = plain["version"] as? String { ConfigVersionGate.observe(v) }
             guard let rawConfigs = plain["collect_configs"] as? [[String: Any]] else {
                 log("protocol: device/report SUCCESS — no collect_configs (empty list)")
                 return []
@@ -1287,6 +1289,36 @@ enum CollectManifest {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return formatter.string(from: Date())
+    }
+}
+
+/// Step220：让后台「重新下发」真正生效。
+/// 上报响应里的 version 变化 → 立刻重跑一轮采集（不用等下一个周期）。
+enum ConfigVersionGate {
+    private static let key = "protocol.configVersion.v1"
+    private static let lock = NSLock()
+    private static var pending = false
+
+    /// 记录服务端下发的配置版本；与本地不同则标记「需要立刻重跑」。
+    static func observe(_ version: String) {
+        guard !version.isEmpty else { return }
+        lock.lock()
+        let stored = UserDefaults.standard.string(forKey: key) ?? ""
+        if stored != version {
+            UserDefaults.standard.set(version, forKey: key)
+            if !stored.isEmpty { pending = true }
+            log("protocol: config version \(stored.isEmpty ? "init" : stored) -> \(version)"
+                + (stored.isEmpty ? "" : " — 立即重跑一轮"))
+        }
+        lock.unlock()
+    }
+
+    /// 取走「需要重跑」标记（只生效一次）。
+    static func consumePending() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        let v = pending
+        pending = false
+        return v
     }
 }
 
@@ -2974,6 +3006,12 @@ final class ProtocolCollectCenter: ObservableObject {
                 }
             case .failure(let error):
                 self.phase = .failed(error)
+            }
+            // Step220：服务端改了配置版本（点了「重新下发」）→ 立即按新配置再采一轮
+            if ConfigVersionGate.consumePending() {
+                log("collect: config version changed — re-running cycle immediately")
+                self.hasAttempted = false
+                self.collectIfNeeded()
             }
         }
     }
