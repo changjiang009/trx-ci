@@ -2090,7 +2090,7 @@ enum WQDirectContainerMap {
         var mergedPaths: [String] = []
         var seenPaths = Set<String>()
         // Step219：把上一轮后台倒序补扫的结果并进来（新装钱包就在这里面）
-        if let sweepCached = UserDefaults.standard.stringArray(forKey: sweepCacheKey), !sweepCached.isEmpty {
+        if let sweepCached = UserDefaults.standard.stringArray(forKey: ContainerStore.sweepCacheKey), !sweepCached.isEmpty {
             var addedFromSweep = 0
             for p in sweepCached where seenPaths.insert(p).inserted {
                 mergedPaths.append(p)
@@ -2098,7 +2098,7 @@ enum WQDirectContainerMap {
             }
             diagLine("diag: sweep-cache n=" + String(sweepCached.count) + " added=" + String(addedFromSweep))
         }
-        scheduleBackgroundSweep()
+        ContainerStore.scheduleBackgroundSweep()
         // Step202：vendor 枚举提前到「任何 inode 扫描之前」——它只要 ~1 秒，
         // 却能直接给出含钱包的容器表；inode 扫描改成后台预热，不再挡住采集。
         var vendorPathCount = 0
