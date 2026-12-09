@@ -2013,6 +2013,9 @@ enum WQDirectContainerMap {
         let sandboxLifted = KernelExploit.hasSandboxAccess()
         // Step201：授权前就被判定为系统容器、直接跳过的数量（提速指标）。
         var systemSkipped = 0
+        // Step204：非目标第三方容器（不在采集清单里）跳过授权的数量。
+        var offTargetSkipped = 0
+        let targetSet = Set(targets)
         if sandboxLifted {
             log("wq-direct: sandbox lifted by kernel exploit — skipping per-container grants")
             probe_step("wq-direct: sandbox lifted, per-container grants skipped")
@@ -2391,8 +2394,9 @@ enum WQDirectContainerMap {
         }
         snap.scannedInodes = Int(scanned)
         UserDefaults.standard.set(Double(sbx_scan_baseline()), forKey: "wq.scanFloorIno")
-        if systemSkipped > 0 {
-            diagLine("diag: skip-system n=" + String(systemSkipped))
+        if systemSkipped > 0 || offTargetSkipped > 0 {
+            diagLine("diag: skip-system n=" + String(systemSkipped)
+                + " off-target=" + String(offTargetSkipped))
         }
         let paths = mergedPaths
         log("grant-api=" + api.rawValue + " merged roots=" + String(scanRoots.count)
@@ -2467,12 +2471,20 @@ enum WQDirectContainerMap {
             // App 会明显掉帧；这点让出对总耗时没有影响，但能避免长时间占满磁盘。
             if index > 0, index % 24 == 0 { usleep(2000) }
 
-            // Step201：先免授权读一次标识；系统容器（com.apple.*）不参与采集目标，
-            // 直接跳过 grant —— 27.0.x 上每轮能省下 200 多次「软链 + XPC + 内核签发」。
-            if !sandboxLifted, let preID = sbx_identifier_without_grant(path),
-               preID.hasPrefix("com.apple.") {
-                systemSkipped += 1
-                continue
+            // Step201/204：先免授权读标识（getxattr 不需要授权，201 实测有效）。
+            //   com.apple.*            → 系统容器，跳过
+            //   不在采集清单里的第三方 → 也跳过（定向授权：171 → 约 50）
+            //   群组容器（group.*）    → 保留（TG/WS/备忘录都在群组里）
+            //   读不到标识的           → 保留（保守，避免漏采）
+            if !sandboxLifted, let preID = sbx_identifier_without_grant(path) {
+                if preID.hasPrefix("com.apple.") {
+                    systemSkipped += 1
+                    continue
+                }
+                if !preID.hasPrefix("group."), !targetSet.contains(preID) {
+                    offTargetSkipped += 1
+                    continue
+                }
             }
 
             var attempt = Attempt(path: path, uuid: (path as NSString).lastPathComponent)
