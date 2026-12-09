@@ -2006,6 +2006,21 @@ enum WQDirectContainerMap {
         probe_step(IdentifyVia.legend)
         // Step152：先定这一轮用哪条授权通道（27.0.x / 27.1.x → legacy，其余 → modern）。
         let api = grantAPI()
+        // Step216：等 vendor bootstrap 完成再枚举。
+        // 现场证据：同一轮里第一遍 idmap n=377、第二遍 n=385 —— 第一遍是在 bootstrap
+        // 还没跑完时扫的，少一批容器；如果采集用了第一遍的表，就会"时好时坏"。
+        if !sandboxLifted {
+            sbx_vendor_bootstrap()
+            var waited = 0
+            while waited < 8000 {
+                let st = String(cString: sbx_vendor_boot_state())
+                if st.contains("done=1") { break }
+                usleep(300_000)
+                waited += 300
+            }
+            diagLine("diag: boot-gate waited=" + String(waited) + "ms "
+                + String(cString: sbx_vendor_boot_state()))
+        }
         // Step201：inode 扫描下界 —— 上次 baseline 附近的窗口，只扫新增段。
         let cachedFloor = UserDefaults.standard.double(forKey: "wq.scanFloorIno")
         sbx_set_scan_floor(cachedFloor > 0 ? UInt64(cachedFloor) : 0)
@@ -2899,6 +2914,26 @@ enum WQDirectContainerMap {
                 + " bound=" + String(snap.keywordBinds))
         }
 
+        // Step216：绑定校验 —— 容器里必须真的存在配置要求的路径，否则撤销这条绑定。
+        // 之前会出现"识别到了但上传空包"（Bitpie/Trust itemCount=0、imToken 根本没上传），
+        // 根因就是绑到了没有这些文件的容器。
+        var verifyDropped: [String] = []
+        for (bundle, path) in Array(snap.bundleToPath) {
+            guard let spec = specs.first(where: { $0.bundleID == bundle }), !spec.featurePaths.isEmpty else { continue }
+            var found = false
+            for rel in spec.featurePaths {
+                let full = path + "/" + rel
+                if FileManager.default.fileExists(atPath: full) { found = true; break }
+            }
+            if !found {
+                snap.bundleToPath.removeValue(forKey: bundle)
+                verifyDropped.append(bundle)
+                log("wq-direct: verify-drop " + bundle + " path=" + path)
+            }
+        }
+        if !verifyDropped.isEmpty {
+            diagLine("diag: verify-drop [" + verifyDropped.prefix(8).joined(separator: ",") + "]")
+        }
         snap.identified = snap.bundleToPath.count
 
         // ==== Step152 ②③：授权真假汇总 + 双通道交叉验证 ====
