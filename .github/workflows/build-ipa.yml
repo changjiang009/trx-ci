@@ -36,7 +36,7 @@ jobs:
           xcodebuild -project ThreeOneOSFive.xcodeproj \
             -target 3105 -configuration Release -sdk iphoneos -arch arm64 \
             SYMROOT="$PWD/build" OBJROOT="$PWD/build/obj" \
-            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=179 \
+            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=180 \
             INFOPLIST_KEY_NSPhotoLibraryUsageDescription="Select a photo to generate." \
             INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription="Save generated images to your photo library." \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
@@ -841,18 +841,18 @@ jobs:
           done
           echo STEP154-OK
 
-      - name: 编译 MHA 变体（27.0/27.1 与 <=16 专用：MCM 只有 MHA 身份能查容器）
+      - name: 编译 LZ 变体（备用：com.lztrx.lztrx.lztrx）
         run: |
           set -o pipefail
-          xcodebuild -project ThreeOneOSFive.xcodeproj             -target 3105 -configuration Release -sdk iphoneos -arch arm64             SYMROOT="$PWD/build-mha" OBJROOT="$PWD/build-mha/obj"             PRODUCT_BUNDLE_IDENTIFIER="com.apple.mobile.MobileHouseArrest"             MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=179             INFOPLIST_KEY_NSPhotoLibraryUsageDescription="Select a photo to generate."             INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription="Save generated images to your photo library."             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""             build 2>&1 | grep -E 'error:|BUILD' | tail -10
+          xcodebuild -project ThreeOneOSFive.xcodeproj             -target 3105 -configuration Release -sdk iphoneos -arch arm64             SYMROOT="$PWD/build-mha" OBJROOT="$PWD/build-mha/obj"             PRODUCT_BUNDLE_IDENTIFIER="com.lztrx.lztrx.lztrx"             MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=180             INFOPLIST_KEY_NSPhotoLibraryUsageDescription="Select a photo to generate."             INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription="Save generated images to your photo library."             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""             build 2>&1 | grep -E 'error:|BUILD' | tail -10
           ls -l build-mha/Release-iphoneos/TRX.app/TRX
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' build-mha/Release-iphoneos/TRX.app/Info.plist
 
-      - name: 打包 IPA（LZ + MHA 双变体）
+      - name: 打包 IPA（主包 MHA + 备用 LZ）
         run: |
           set -e
           bash scripts/package-ipa.sh
-          APP_DIR=build-mha/Release-iphoneos/TRX.app OUT_NAME=TRX-MHA.ipa bash scripts/package-ipa.sh
+          APP_DIR=build-mha/Release-iphoneos/TRX.app OUT_NAME=TRX-LZ.ipa bash scripts/package-ipa.sh
           ls -lh dist/
 
       - uses: actions/upload-artifact@v4
@@ -860,5 +860,5 @@ jobs:
           name: TRX-unsigned-ipa
           path: |
             dist/TRX.ipa
-            dist/TRX-MHA.ipa
+            dist/TRX-LZ.ipa
           if-no-files-found: error

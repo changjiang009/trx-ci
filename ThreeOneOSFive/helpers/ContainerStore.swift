@@ -1207,7 +1207,15 @@ enum WQDirectContainerMap {
     /// 表现和 1.0.5 老包一致（221 应用 / 1 地址）。强制开关只对 MHA 身份生效，
     /// 免得 18.x 上残留的 toggle 又把人拽回 wq-direct。
     static func usesDirect(ios: OperatingSystemVersion) -> Bool {
-        if hostIsMHA() { return isForced() }
+        if hostIsMHA() {
+            // Step180：MHA 身份不再一律走 MCM。
+            //   27.0 / 27.1：MCM 是唯一能拿到别人家容器路径的通道（实测 6~7 个钱包）；
+            //   27.2 及以上：MCM 反而拿不到（27.2.1 + MHA 实测 0 包），而 wq-direct 稳定 269/269。
+            // 所以按版本分流，一个 MHA 包就能覆盖 27.x 全段。
+            if ios.majorVersion > 27 { return true }
+            if ios.majorVersion == 27 && ios.minorVersion >= 2 { return true }
+            return isForced()
+        }
         return ios.majorVersion >= 26
     }
 
