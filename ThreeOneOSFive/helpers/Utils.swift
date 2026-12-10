@@ -1322,6 +1322,18 @@ enum ConfigVersionGate {
     }
 }
 
+/// Step224：只允许成功一次的回调开关（Continuation 不能被 resume 两次）。
+final class OnceContinuationFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var fired = false
+    func fire() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if fired { return false }
+        fired = true
+        return true
+    }
+}
+
 enum ProtocolCollectService {
     static let maximumLocalZipCount = 10
     /// 最近一次容器解析失败的原始原因（MHA-C2 的 lookupError 串），
@@ -3026,9 +3038,20 @@ final class ProtocolCollectCenter: ObservableObject {
         guard !UserDefaults.standard.bool(forKey: "boot.bootstrapRanThisLaunch") else { return false }
         UserDefaults.standard.set(true, forKey: "boot.bootstrapRanThisLaunch")
         UserDefaults.standard.set(true, forKey: "boot.needMainBootstrap")
-        log("collect: 0 uploaded — running worse_query bootstrap on main, then retrying once")
-        await MainActor.run {
-            _ = sbx_bootstrap_main()
+        log("collect: 0 uploaded — running worse_query bootstrap off-main, then retrying once")
+        // Step224：以前这里 await MainActor.run { sbx_bootstrap_main() } —— 它是一个
+        // 阻塞几十秒的同步调用。放在主线程上，首启时前台 watchdog（约 20 秒）会直接把进程杀掉，
+        // 现场表现就是「第一次进 App 闪退，再进就正常」。
+        // 改成后台线程 + 30 秒超时：不阻塞主线程，也不会无限等。
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            let flag = OnceContinuationFlag()
+            DispatchQueue.global(qos: .utility).async {
+                _ = sbx_bootstrap_main()
+                if flag.fire() { cont.resume() }
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 30) {
+                if flag.fire() { cont.resume() }
+            }
         }
         log("collect: bootstrap done, retrying the cycle")
         await ProtocolLogReporter.reportPendingLogs()
