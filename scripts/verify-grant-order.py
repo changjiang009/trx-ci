@@ -124,8 +124,14 @@ if "grant-coverage containers=" not in cs:
 print("== 3) 采集表必须来自本轮真实扫描 ==")
 if "granted: warmSnapshot.granted" in ut:
     fail("Utils.swift 仍然把 warm snapshot 当扫描表（granted: warmSnapshot.granted）")
-if "let fullScan = await Task.detached" not in ut:
+# Step225：缓存全命中时允许跳过全量扫描（fullScan 直接取 warm snapshot），
+# 但必须满足三个门槛：verified>0 / pending 为空 / verified>=targets.count。
+fast_path = "cacheComplete" in ut and "warmReport.pending.isEmpty" in ut \
+    and "warmReport.verified >= targets.count" in ut
+if "let fullScan = await Task.detached" not in ut and "fullScan = await Task.detached" not in ut:
     fail("Utils.swift 没有等待本轮真实扫描（fullScan）")
+if not fast_path:
+    fail("Step225 缓存快路径缺少准入条件（verified/pending/targets）")
 # Step164 起，通道择优会在 fullScan 之后再扫一次并挑胜者（chosenScan）。
 # 两者都是**本轮**真实扫描，所以这里两个名字都接受。
 if "WQDirectContainerMap.setActive(fullScan)" not in ut and "WQDirectContainerMap.setActive(chosenScan)" not in ut:
