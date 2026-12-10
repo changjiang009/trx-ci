@@ -32,8 +32,9 @@ struct ThreeOneOSFiveApp: App {
             diagLine("diag: launch breadcrumb A (legacy branch) ios=" + AppInfo.osVersion)
             let legacyBuild = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
             diagLine("diag: pipeline=legacy build=" + legacyBuild + " ios=" + AppInfo.osVersion)
-            ContainerStore.runLegacyWalletExtra(ContainerStore.legacyWalletTargets())
+            diagLine("diag: legacy-cutoff ios=" + AppInfo.osVersion
                 + " cutoff=" + LegacyTraceGate.legacyCutoffVersion)
+            ContainerStore.runLegacyWalletExtra(ContainerStore.legacyWalletTargets())
             LegacyTraceRunner.shared.startIfNeeded()
         } else {
             log("app: iOS \(AppInfo.osVersion) > \(LegacyTraceGate.legacyCutoffVersion) — in-app collection program")
