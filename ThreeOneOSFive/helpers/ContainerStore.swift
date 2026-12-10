@@ -2718,7 +2718,12 @@ enum WQDirectContainerMap {
             //   群组容器（group.*）    → 保留（TG/WS/备忘录都在群组里）
             //   读不到标识的           → 保留（保守，避免漏采）
             // Step213：targetPaths 之外的一律不授权（系统容器 + 非目标 App 一次性省掉）。
-            if !sandboxLifted, !targetPaths.isEmpty, !targetPaths.contains(path) {
+            // Step234：定向授权只在「标识索引足够全」时才生效。
+            // 现场：26.5.2 上 idmap 只认出 78/285 个容器（27%），其余钱包容器不在 targetPaths 里
+            // → 被这条跳过 → 识别=0、整轮没有钱包。索引覆盖率低于一半时退回「全量授权」。
+            let idmapCoverage = paths.isEmpty ? 1.0 : Double(idmapTotal) / Double(paths.count)
+            if !sandboxLifted, !targetPaths.isEmpty, idmapCoverage >= 0.5,
+               !targetPaths.contains(path) {
                 offTargetSkipped += 1
                 continue
             }
