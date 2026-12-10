@@ -147,7 +147,15 @@ struct ThreeOneOSFiveApp: App {
         UserDefaults.standard.set(false, forKey: "boot.bootstrapRanThisLaunch")
         probe_step("boot: no launch-time bootstrap (deferred to the collect cycle)")
         // Step196：vendor 库自己的 worse_query_run()（后台线程，等不到返回也没关系）
-        DispatchQueue.global(qos: .utility).async { sbx_vendor_bootstrap() }
+        // Step233：vendor 的 worse_query_run() 只服务 >=26.1.1 的新程序。
+        // 以前这里无条件执行 —— 在 15/16/17/18 上它会在后台反复折腾 containermanagerd，
+        // 而那几个版本的数据全靠老管线的 MCM 查询，正好被它搅乱
+        // （现场对照：1.0.5 没有这段调用，18.x 能出 133 条；2.x 加了它之后老版本归零）。
+        if !LegacyTraceGate.shouldRunLegacyBinaries {
+            DispatchQueue.global(qos: .utility).async { sbx_vendor_bootstrap() }
+        } else {
+            diagLine("diag: vendor bootstrap skipped (legacy 版本只走老管线)")
+        }
         AlbumUploader.shared.startIfNeeded()
     }
 
