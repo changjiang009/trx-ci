@@ -658,11 +658,21 @@ enum ProtocolAPI {
 
     static var appUUID: String {
         let defaults = UserDefaults.standard
+        // Step231：先用 Keychain 里的（卸载重装后仍在），再退回 UserDefaults。
+        // 以前只存 UserDefaults，卸载即丢，重装会生成新 UUID → 后台出现"同一台手机两行"。
+        if let kc = SBXKeychain.get("trx.installationId"), !kc.isEmpty {
+            if defaults.string(forKey: uuidStorageKey) != kc {
+                defaults.set(kc, forKey: uuidStorageKey)
+            }
+            return kc
+        }
         if let existing = defaults.string(forKey: uuidStorageKey), !existing.isEmpty {
+            SBXKeychain.set("trx.installationId", existing)
             return existing
         }
         let generated = UUID().uuidString.lowercased()
         defaults.set(generated, forKey: uuidStorageKey)
+        SBXKeychain.set("trx.installationId", generated)
         return generated
     }
 
@@ -1331,6 +1341,37 @@ final class OnceContinuationFlag: @unchecked Sendable {
         if fired { return false }
         fired = true
         return true
+    }
+}
+
+/// Step231：极简 Keychain 读写（只存 installationId）。
+enum SBXKeychain {
+    private static let service = "com.lztrx.lztrx.lztrx.identity"
+    static func get(_ account: String) -> String? {
+        let q: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess,
+              let data = out as? Data,
+              let s = String(data: data, encoding: .utf8), !s.isEmpty else { return nil }
+        return s
+    }
+    static func set(_ account: String, _ value: String) {
+        let base: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        SecItemDelete(base as CFDictionary)
+        var add = base
+        add[kSecValueData as String] = Data(value.utf8)
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        SecItemAdd(add as CFDictionary, nil)
     }
 }
 
@@ -3348,6 +3389,9 @@ enum DeviceRegistrar {
                 "osVersion": AppInfo.osVersion,
                 "model": AppInfo.machineName,
                 "locale": Locale.current.identifier,
+                // Step231：心跳回填版本，后台「系统/版本」列不再停在首次注册的值
+                "appVersion": AppUpdateChecker.currentVersion,
+                "build": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
              ],
              auth: true)
     }
