@@ -83,6 +83,9 @@ int wq_direct_slot_count(void);
 
 // Step222：槽位/组解析诊断（含 embedded.mobileprovision 里的真实组）
 NSString * _Nullable wq_direct_slot_report(void);
+
+/// Step228：bad_query 通道探测（iOS 15.0–16.6.1）。返回一句话诊断。
+NSString * _Nullable bq_probe_paths(void);
 NSString * _Nullable wq_direct_slot_path(int index);
 // 读容器里的 .com.apple.mobile_container_manager.metadata.plist。
 // 同时试 /var 与 /private/var 两种前缀；失败时 outErrno 带回最后一次 errno。

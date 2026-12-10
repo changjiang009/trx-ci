@@ -354,6 +354,7 @@ enum ContainerStore {
     // Step223：每进程一次的开关
     nonisolated(unsafe) static var bootGateDone = false
     nonisolated(unsafe) static var mcmProbed = false
+    nonisolated(unsafe) static var bqProbed = false
 
     static let sweepCacheKey = "wqdirect.sweepPaths.v1"
     static let sweepAtKey = "wqdirect.sweep.at.v1"
@@ -2047,6 +2048,16 @@ enum WQDirectContainerMap {
         // Step216：等 vendor bootstrap 完成再枚举。
         // 现场证据：同一轮里第一遍 idmap n=377、第二遍 n=385 —— 第一遍是在 bootstrap
         // 还没跑完时扫的，少一批容器；如果采集用了第一遍的表，就会"时好时坏"。
+        // Step228：<26 上探测 bad_query 通道（只读，不改行为）。
+        // 用途：确认 15/16/17/18 能不能用 bad_query 枚举+授权，
+        // 通了下一版就把「我们自己的采集」接到这些版本上（覆盖率向 26.x 看齐）。
+        if ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26,
+           !ContainerStore.bqProbed {
+            ContainerStore.bqProbed = true
+            let probe = bq_probe_paths() ?? "nil"
+            diagLine("diag: bq-probe " + probe)
+        }
+
         // Step225：27.2+ 直接跳过 vendor bootstrap。
         // 现场证据（27.2.1 真机 build-224）：boot[runs=1 started=1 done=0 ret=-999] ——
         // 那个后台线程起了但永远不返回，进程随后被杀，就是「第一次进 App 闪退」的原因；
