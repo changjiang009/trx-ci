@@ -3185,7 +3185,11 @@ NSString *wq_direct_scan_containers_desc(NSString *root, NSString *component,
 // Step228：bad_query 通道探测（iOS 15.0–16.6.1 官方支持段）。
 // 只做只读探测：枚举容器路径 + 对第一个路径试着授权，结果进面板日志。
 // 这一步不改任何采集行为 —— 只有探测到可用，下一版才接通真正的采集。
-#include "exploit/bad_query.h"
+// bad_query 的声明：桥接头已经 import 过 exploit/bad_query.h，
+// 这里直接前向声明，避免相对路径在这个文件里找不到。
+extern int64_t bad_query(char *path, bool create, char *group_identifier, bool is_group);
+extern char *bad_query_list(char *path, int64_t max_inode);
+extern void bad_query_release(int64_t handle);
 
 NSString *bq_probe_paths(void)
 {
