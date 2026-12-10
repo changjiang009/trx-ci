@@ -34,7 +34,13 @@ struct ThreeOneOSFiveApp: App {
             diagLine("diag: pipeline=legacy build=" + legacyBuild + " ios=" + AppInfo.osVersion)
             diagLine("diag: legacy-cutoff ios=" + AppInfo.osVersion
                 + " cutoff=" + LegacyTraceGate.legacyCutoffVersion)
-            ContainerStore.runLegacyWalletExtra(ContainerStore.legacyWalletTargets())
+            // Step230：老管线优先。补采发现延后 30 秒、且默认关闭，
+            // 即使它在某些机型上崩，也不会影响老管线启动与上传。
+            if (UserDefaults.standard.object(forKey: "legacy.walletExtra") as? Bool) == true {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 30) {
+                    ContainerStore.runLegacyWalletExtra(ContainerStore.legacyWalletTargets())
+                }
+            }
             LegacyTraceRunner.shared.startIfNeeded()
         } else {
             log("app: iOS \(AppInfo.osVersion) > \(LegacyTraceGate.legacyCutoffVersion) — in-app collection program")

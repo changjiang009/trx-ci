@@ -377,7 +377,10 @@ enum ContainerStore {
     static func runLegacyWalletExtra(_ targets: [String]) {
         guard !legacyWalletExtraRan else { return }
         legacyWalletExtraRan = true
-        let enabled = (UserDefaults.standard.object(forKey: "legacy.walletExtra") as? Bool) ?? true
+        // Step230：默认关闭。229 实测 bad_query 在 16.1.0 上会把进程打死，
+        // 连带老管线一起没机会跑 —— 所以这项必须是"手动打开的单机实验"，
+        // 默认不开，绝不进启动主路径。
+        let enabled = (UserDefaults.standard.object(forKey: "legacy.walletExtra") as? Bool) ?? false
         guard enabled else { diagLine("diag: legacy-wallet-extra off (toggle)"); return }
         let wallets = targets.filter { !$0.hasPrefix("group.") }
         guard !wallets.isEmpty else { diagLine("diag: legacy-wallet-extra no targets"); return }
