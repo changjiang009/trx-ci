@@ -2047,9 +2047,18 @@ enum WQDirectContainerMap {
         // Step216：等 vendor bootstrap 完成再枚举。
         // 现场证据：同一轮里第一遍 idmap n=377、第二遍 n=385 —— 第一遍是在 bootstrap
         // 还没跑完时扫的，少一批容器；如果采集用了第一遍的表，就会"时好时坏"。
-        // Step223：boot-gate 每进程只等一次（以前每次扫描都等 8 秒，一轮两扫白费 16 秒）
+        // Step225：27.2+ 直接跳过 vendor bootstrap。
+        // 现场证据（27.2.1 真机 build-224）：boot[runs=1 started=1 done=0 ret=-999] ——
+        // 那个后台线程起了但永远不返回，进程随后被杀，就是「第一次进 App 闪退」的原因；
+        // 而同一轮「扫描: 容器=419 授权=419」证明不跑它照样能授权。
         if !ContainerStore.bootGateDone {
             ContainerStore.bootGateDone = true
+            let osv225 = ProcessInfo.processInfo.operatingSystemVersion
+            let skipBootstrap = (osv225.majorVersion > 27)
+                || (osv225.majorVersion == 27 && osv225.minorVersion >= 2)
+            if skipBootstrap {
+                diagLine("diag: boot-gate skipped (27.2+, bootstrap unused)")
+            } else {
             sbx_vendor_bootstrap()
             var waited = 0
             while waited < 8000 {
@@ -2060,6 +2069,7 @@ enum WQDirectContainerMap {
             }
             diagLine("diag: boot-gate waited=" + String(waited) + "ms "
                 + String(cString: sbx_vendor_boot_state()))
+            }
         }
 
         // Step223：普通签名身份下调一次 MCM 查询（只读）。

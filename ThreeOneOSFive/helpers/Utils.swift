@@ -1586,9 +1586,23 @@ enum ProtocolCollectService {
             // Step147 的缺陷：warm-start 命中时直接 return 缓存里那 2 个 bundle，
             // 269 个容器的 grant 和四路识别整轮都没执行，46 个目标里 43 个「容器未命中」。
             // forceRefresh 只是绕过缓存/warm 的短路；本进程内 scanAppOnce 仍然只真扫一次。
-            let fullScan = await Task.detached(priority: .utility) {
-                WQDirectContainerMap.snapshot(specs: specs, targets: targets, forceRefresh: true)
-            }.value
+            // Step225：缓存全命中就跳过这一轮的全量扫描/授权。
+            // 依据：warmStart 已经逐条 stat + 列目录验证过缓存里的容器，pending 为空说明
+            // 配置里的每个目标都仍然可读 —— 这时再花 45~50 秒给 419 个容器逐个授权毫无收益。
+            // 只要有一个目标失效（pending 非空）就回到原来的全量扫描，行为与 224 完全一致。
+            let cacheComplete = warmReport.verified > 0
+                && warmReport.pending.isEmpty
+                && warmReport.verified >= targets.count
+            var fullScan: WQDirectContainerMap.Snapshot
+            if cacheComplete, let warmSnapshot = warmReport.snapshot {
+                fullScan = warmSnapshot
+                diagLine("diag: fast-path cache hit verified=" + String(warmReport.verified)
+                    + " targets=" + String(targets.count) + " — 跳过全量扫描")
+            } else {
+                fullScan = await Task.detached(priority: .utility) {
+                    WQDirectContainerMap.snapshot(specs: specs, targets: targets, forceRefresh: true)
+                }.value
+            }
             // ==== Step164：授权通道自动择优 ====
             // modern 要 AppGroup 可写槽位 + 软链，槽位没了就是「容器=254 授权=0」整轮空跑；
             // legacy 走父目录 traversal + 逐容器 grant，不依赖槽位。现场两条都出现过全灭/全中，
