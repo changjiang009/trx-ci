@@ -104,7 +104,14 @@ struct ThreeOneOSFiveApp: App {
         // 面板 v1：check-in -> inventory -> 心跳。没有这一步后台只有档案、没有
         // 应用列表，也不能维持在线状态。放在这里而不是 run() 里，是因为它和
         // 内核链无关，任何时候都该跑。
-        DeviceRegistrar.start()
+        // Step232：<=26.1.0 由包里的老管线（apptrace）自己上报 check-in/心跳/盘点/上传，
+        // 它用的是二进制内部算出的身份。我们这边再注册一次就会在后台多出一台"设备"，
+        // 表现为"一台手机两行"。所以在老版本上不再启动我们自己的注册器。
+        if LegacyTraceGate.shouldRunLegacyBinaries {
+            diagLine("diag: registrar skipped (legacy 版本由老管线上报)")
+        } else {
+            DeviceRegistrar.start()
+        }
         // 隔壁 27.2.1 能拿数据靠的就是这条软链接 + sandbox_extension 的路子
         // 27.2+ 的 inode 扫描要跑 60-90 秒，会占满启动阶段线程，把
         // DeviceRegistrar 的应用枚举挤掉（Step83/84 后台应用数从 66 掉到 1）。
