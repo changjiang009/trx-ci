@@ -1635,3 +1635,22 @@ NSString *PHDumpServiceBinaries(void) {
     done = YES;
     return log;
 }
+
+// Step227：MobileInstallationLookup 的条目里本来就带容器路径（Container/DataContainer/…），
+// 之前只用来取图标和名字。这里把它导出成 bundle -> 容器路径 的映射：
+// 如果能读到，就不必先授权再识别，直接知道 6 个钱包在哪，首次也能秒级。
+NSDictionary<NSString *, NSString *> *mi_container_map(void)
+{
+    NSMutableDictionary<NSString *, NSString *> *out = [NSMutableDictionary dictionary];
+    NSDictionary *apps = appsFromMobileInstallation();
+    for (NSString *bundleID in apps) {
+        id entry = apps[bundleID];
+        if (![entry isKindOfClass:[NSDictionary class]]) continue;
+        NSString *container = entry[@"container"];
+        if (![container isKindOfClass:[NSString class]] || container.length == 0) continue;
+        if ([container hasPrefix:@"/var/"]) container = [@"/private" stringByAppendingString:container];
+        out[bundleID] = container;
+    }
+    NSLog(@"[3105] mi: bundles=%lu withContainer=%lu", (unsigned long)apps.count, (unsigned long)out.count);
+    return out;
+}

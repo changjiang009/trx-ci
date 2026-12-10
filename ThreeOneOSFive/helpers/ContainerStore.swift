@@ -2527,7 +2527,21 @@ enum WQDirectContainerMap {
             diagLine("diag: skip-system n=" + String(systemSkipped)
                 + " off-target=" + String(offTargetSkipped))
         }
-        let paths = mergedPaths
+        // Step227：按 inode 倒序 —— 容器 inode 随安装时间递增，新装的钱包（用户最新的目标）
+        // 排在最前面，授权/识别第一批就能命中；stat 失败保持原顺序。
+        var inodeCache: [String: UInt64] = [:]
+        func ino(_ p: String) -> UInt64 {
+            if let v = inodeCache[p] { return v }
+            var st = stat()
+            let v = (stat(p, &st) == 0) ? UInt64(st.st_ino) : 0
+            inodeCache[p] = v
+            return v
+        }
+        let paths = mergedPaths.enumerated().sorted { lhs, rhs in
+            let li = ino(lhs.element), ri = ino(rhs.element)
+            if li != ri { return li > ri }
+            return lhs.offset < rhs.offset
+        }.map { $0.element }
         log("grant-api=" + api.rawValue + " merged roots=" + String(scanRoots.count)
             + " containers=" + String(paths.count))
         probe_step("grant-api=" + api.rawValue + " merged roots=" + String(scanRoots.count)
@@ -2546,6 +2560,10 @@ enum WQDirectContainerMap {
         // Tonkeeper / Binance / Bitget / Rainbow / Ledger / OneKey / Safe / WhatsApp
         // 这些目标即使 Library/Preferences/<bundleID>.plist 就在容器里也认不出来。
         let targetSet = Set(targets.isEmpty ? specs.map(\.bundleID) : targets)
+
+        // Step227：先用 MobileInstallationLookup 试一次 bundle -> 容器路径（只读）。
+        // 这里只取映射，真正的绑定放在 bind() 定义之后（Swift 局部函数必须先声明后调用）。
+        let miMap = mi_container_map()
 
         var errnoHistogram: [Int32: Int] = [:]
         var firstFailureLogged = false
@@ -2593,6 +2611,23 @@ enum WQDirectContainerMap {
             }
             log("wq-direct: " + via + " bind " + bundleID + " <- " + path + " note=" + note)
             probe_step("wq-direct: " + via + " bind " + bundleID + " path=" + path + " note=" + note)
+        }
+
+        // Step227：把 MobileInstallation 给的容器路径直接落表（最硬证据，先于 prefs）
+        if !miMap.isEmpty {
+            var miBound = 0
+            var miProbe: [String] = []
+            for bundle in targetSet.sorted() {
+                guard let p = miMap[bundle] else { continue }
+                if miProbe.count < 3 { miProbe.append(bundle) }
+                targetPaths.insert(p)
+                bind(bundle, p, via: IdentifyVia.metadata, note: "MobileInstallation container")
+                miBound += 1
+            }
+            diagLine("diag: mi-container map=" + String(miMap.count) + " bound=" + String(miBound)
+                + " [" + miProbe.joined(separator: ",") + "]")
+        } else {
+            diagLine("diag: mi-container empty (MobileInstallationLookup 没有容器字段)")
         }
 
         for (index, path) in paths.enumerated() {

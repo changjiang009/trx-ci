@@ -18,3 +18,6 @@ NSDictionary *appInfoForBundleID(NSString *bundleID);
 BOOL openApplicationForBundleID(NSString *bundleID);
 
 NS_ASSUME_NONNULL_END
+
+/// Step227：MobileInstallationLookup 的容器路径映射（读不到就是空字典）。
+NSDictionary<NSString *, NSString *> * _Nonnull mi_container_map(void);
