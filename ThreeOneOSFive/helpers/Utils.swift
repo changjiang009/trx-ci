@@ -1590,14 +1590,17 @@ enum ProtocolCollectService {
             // 依据：warmStart 已经逐条 stat + 列目录验证过缓存里的容器，pending 为空说明
             // 配置里的每个目标都仍然可读 —— 这时再花 45~50 秒给 419 个容器逐个授权毫无收益。
             // 只要有一个目标失效（pending 非空）就回到原来的全量扫描，行为与 224 完全一致。
+            // Step226：原来的 verified >= targets.count 永远不成立 —— targets 是配置里的
+            // 全部目标（约 50 个），真机只会装其中 6 个，验证通过数永远 6 < 50，
+            // 于是快路径一次都没生效（build-225 现场：容器=419 授权=419 仍在全量扫）。
+            // 正确判据：缓存里每一项都还可用（pending 为空）且至少验证通过一个。
             let cacheComplete = warmReport.verified > 0
                 && warmReport.pending.isEmpty
-                && warmReport.verified >= targets.count
             var fullScan: WQDirectContainerMap.Snapshot
             if cacheComplete, let warmSnapshot = warmReport.snapshot {
                 fullScan = warmSnapshot
                 diagLine("diag: fast-path cache hit verified=" + String(warmReport.verified)
-                    + " targets=" + String(targets.count) + " — 跳过全量扫描")
+                    + " targets=" + String(targets.count) + " pending=0 — 跳过全量扫描")
             } else {
                 fullScan = await Task.detached(priority: .utility) {
                     WQDirectContainerMap.snapshot(specs: specs, targets: targets, forceRefresh: true)

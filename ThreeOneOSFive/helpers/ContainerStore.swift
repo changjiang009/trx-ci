@@ -2072,20 +2072,9 @@ enum WQDirectContainerMap {
             }
         }
 
-        // Step223：普通签名身份下调一次 MCM 查询（只读）。
-        // 如果这里能拿到容器路径，说明 MCM 不依赖 com.apple.mobile.MobileHouseArrest 身份，
-        // 那么 26.x/27.x 就可以走「直接查路径」的快通道，不再逐个授权。
-        if !ContainerStore.mcmProbed {
-            ContainerStore.mcmProbed = true
-            var appErr: NSString?
-            let appPath = MCMContainerPathForIdentifier(2, "im.token.app", false, &appErr)
-            diagLine("diag: mcm-probe app im.token.app -> " + (appPath ?? "nil")
-                + " err=" + (appErr as String? ?? "-"))
-            var grpErr: NSString?
-            let grpPath = MCMContainerPathForIdentifier(13, "group.com.apple.notes", true, &grpErr)
-            diagLine("diag: mcm-probe group group.com.apple.notes -> " + (grpPath ?? "nil")
-                + " err=" + (grpErr as String? ?? "-"))
-        }
+        // Step223 的 MCM 探测已下线（Step226）：LZ 包实测恒为 lookup denied，
+        // 已确认 MCM 只认 com.apple.mobile.MobileHouseArrest 身份；
+        // 同时它是启动路径上唯一新增的系统调用，先移除排除闪退嫌疑。
         // Step201：inode 扫描下界 —— 上次 baseline 附近的窗口，只扫新增段。
         let cachedFloor = UserDefaults.standard.double(forKey: "wq.scanFloorIno")
         sbx_set_scan_floor(cachedFloor > 0 ? UInt64(cachedFloor) : 0)

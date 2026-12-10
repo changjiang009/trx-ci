@@ -29,6 +29,7 @@ struct ThreeOneOSFiveApp: App {
             // 网络请求→解密→再请求，也不再走回环 socket（避免 bind/端口占用/沙盒
             // 网络等因素导致拿不到 links 数据）。
             LinksURLProtocol.register()
+            diagLine("diag: launch breadcrumb A (legacy branch) ios=" + AppInfo.osVersion)
             diagLine("diag: pipeline=legacy ios=" + AppInfo.osVersion
                 + " cutoff=" + LegacyTraceGate.legacyCutoffVersion)
             LegacyTraceRunner.shared.startIfNeeded()

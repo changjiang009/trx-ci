@@ -126,8 +126,9 @@ if "granted: warmSnapshot.granted" in ut:
     fail("Utils.swift 仍然把 warm snapshot 当扫描表（granted: warmSnapshot.granted）")
 # Step225：缓存全命中时允许跳过全量扫描（fullScan 直接取 warm snapshot），
 # 但必须满足三个门槛：verified>0 / pending 为空 / verified>=targets.count。
+# Step226：准入门槛改为 verified>0 且 pending 为空（targets 是配置全集，真机只会装其中几个）
 fast_path = "cacheComplete" in ut and "warmReport.pending.isEmpty" in ut \
-    and "warmReport.verified >= targets.count" in ut
+    and "warmReport.verified > 0" in ut
 if "let fullScan = await Task.detached" not in ut and "fullScan = await Task.detached" not in ut:
     fail("Utils.swift 没有等待本轮真实扫描（fullScan）")
 if not fast_path:
