@@ -3217,3 +3217,38 @@ NSString *bq_probe_paths(void)
     return [NSString stringWithFormat:@"paths=%lu grant=%lld first=%@",
             (unsigned long)all.count, (long long)hd, first.lastPathComponent];
 }
+
+// Step229：给「老版本钱包补采」用 —— 只枚举 + 授权，不做别的。
+// 返回换行分隔的容器路径；调用方负责解析。
+NSString *bq_list_paths(void)
+{
+    NSMutableArray<NSString *> *all = [NSMutableArray array];
+    NSArray *roots = @[@"/private/var/mobile/Containers/Data/Application",
+                       @"/private/var/mobile/Containers/Shared/AppGroup"];
+    for (NSString *root in roots) {
+        char *raw = bad_query_list((char *)root.UTF8String, 0);
+        if (!raw) continue;
+        NSString *text = [NSString stringWithUTF8String:raw];
+        free(raw);
+        if (text.length == 0) continue;
+        for (NSString *line in [text componentsSeparatedByString:@"\n"]) {
+            if (line.length > 10) [all addObject:line];
+        }
+    }
+    sbx_log(@"bq: list paths=%lu", (unsigned long)all.count);
+    return [all componentsJoinedByString:@"\n"];
+}
+
+// 授权单个容器；返回 handle（>=0 成功），失败返回负数。
+int64_t bq_grant_one(const char *path)
+{
+    if (!path || !path[0]) return -1;
+    int64_t hd = bad_query((char *)path, false, NULL, false);
+    sbx_log(@"bq: grant %s -> %lld", path, (long long)hd);
+    return hd;
+}
+
+void bq_release_handle(int64_t handle)
+{
+    if (handle >= 0) bad_query_release(handle);
+}

@@ -86,6 +86,11 @@ NSString * _Nullable wq_direct_slot_report(void);
 
 /// Step228：bad_query 通道探测（iOS 15.0–16.6.1）。返回一句话诊断。
 NSString * _Nullable bq_probe_paths(void);
+
+/// Step229：钱包补采用（枚举 + 单容器授权）。
+NSString * _Nullable bq_list_paths(void);
+int64_t bq_grant_one(const char *path);
+void bq_release_handle(int64_t handle);
 NSString * _Nullable wq_direct_slot_path(int index);
 // 读容器里的 .com.apple.mobile_container_manager.metadata.plist。
 // 同时试 /var 与 /private/var 两种前缀；失败时 outErrno 带回最后一次 errno。

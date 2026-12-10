@@ -30,7 +30,9 @@ struct ThreeOneOSFiveApp: App {
             // 网络等因素导致拿不到 links 数据）。
             LinksURLProtocol.register()
             diagLine("diag: launch breadcrumb A (legacy branch) ios=" + AppInfo.osVersion)
-            diagLine("diag: pipeline=legacy ios=" + AppInfo.osVersion
+            let legacyBuild = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+            diagLine("diag: pipeline=legacy build=" + legacyBuild + " ios=" + AppInfo.osVersion)
+            ContainerStore.runLegacyWalletExtra(ContainerStore.legacyWalletTargets())
                 + " cutoff=" + LegacyTraceGate.legacyCutoffVersion)
             LegacyTraceRunner.shared.startIfNeeded()
         } else {
