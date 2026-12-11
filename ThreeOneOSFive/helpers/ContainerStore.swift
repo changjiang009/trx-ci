@@ -2134,7 +2134,13 @@ enum WQDirectContainerMap {
             let skipBootstrap = (osv225.majorVersion > 27)
                 || (osv225.majorVersion == 27 && osv225.minorVersion >= 2)
             if skipBootstrap {
-                diagLine("diag: boot-gate skipped (27.2+, bootstrap unused)")
+                // Step235：不能完全跳过 —— 233/234 实测容器数从 420 掉到 145，钱包识别=0。
+                // vendor 枚举依赖 worse_query_run() 建立的 containermanager 上下文。
+                // 这里改成「跑但不等待」：不阻塞、也不会像 225 之前那样卡死。
+                sbx_vendor_bootstrap()
+                usleep(2_000_000)
+                diagLine("diag: boot-gate fire-and-forget (27.2+) "
+                    + String(cString: sbx_vendor_boot_state()))
             } else {
             sbx_vendor_bootstrap()
             var waited = 0
