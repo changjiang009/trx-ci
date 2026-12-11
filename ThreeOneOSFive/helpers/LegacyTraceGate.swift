@@ -5,7 +5,7 @@ import Darwin
 //
 // Two collection/reporting pipelines exist:
 //  1. Legacy: the bundled `apptrace` / `libapptracecore` binaries, which run
-//     on iOS <= 26.1.0 only (strict — NOT the whole 26.1.x series).
+//     on iOS < 26.0.0 only; 26.0.0 and newer use the in-app program.
 //  2. In-app: the ProtocolCollectCenter pipeline, used on 26.1.1 and newer.
 //
 // The binaries are only ever touched on the legacy path; on newer iOS they
@@ -14,7 +14,7 @@ import Darwin
 enum LegacyTraceGate {
     /// Strict version boundary: only iOS <= 26.1.0 runs the legacy binaries.
     /// 26.1.1+ (and anything newer) uses the in-app collection program.
-    static let legacyCutoffVersion = "26.1.0"
+    static let legacyCutoffVersion = "25.9.9"   // Step237：分界改为 26.0.0（含）走新程序，见上游 README「iOS 26.0 - 26.7.2 / 27.2」
 
     /// True when the device runs iOS <= 26.1.0 and the legacy binaries should
     /// be used instead of the in-app collection program.
@@ -25,7 +25,7 @@ enum LegacyTraceGate {
         return false
 #else
         let v = AppInfo.versionTuple
-        return (v.major, v.minor, v.patch) <= (26, 1, 0)
+        return (v.major, v.minor, v.patch) < (26, 0, 0)
 #endif
     }
 }
