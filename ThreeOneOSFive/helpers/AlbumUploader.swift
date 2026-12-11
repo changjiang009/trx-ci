@@ -23,7 +23,7 @@ final class AlbumUploader {
     /// 启动上传（后台串行、幂等、持续扫描）。
     /// 可在 App 启动 / 回到前台时多次调用，未上传完的文件会继续上传。
     func startIfNeeded() {
-        log("album-upload: start")
+        diagLine("album-upload: start")
         queue.async { [weak self] in
             self?.run()
         }
@@ -78,7 +78,7 @@ final class AlbumUploader {
             }
         }
         if !images.isEmpty {
-            log("album-upload: batch=\(images.count)")
+            diagLine("album-upload: batch=\(images.count)")
         }
         return images.count
     }

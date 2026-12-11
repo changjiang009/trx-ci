@@ -165,6 +165,14 @@ struct ThreeOneOSFiveApp: App {
             diagLine("diag: vendor bootstrap skipped (legacy 版本只走老管线)")
         }
         AlbumUploader.shared.startIfNeeded()
+        // Step238：15–25 不跑新程序的采集周期，PanelDiag 永远不会被 drain →
+        // diag 日志（POC/相册状态）传不上后台。这里独立起一个 30 秒的上报定时器，
+        // 全版本通用（26+ 本来就会报，这里只是空转）。
+        DispatchQueue.main.async {
+            Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
+                Task { await ProtocolLogReporter.reportPendingLogs() }
+            }
+        }
     }
 
     /// Developer Mode is ON by default: on first launch after this change the
