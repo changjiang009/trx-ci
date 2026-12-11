@@ -1375,6 +1375,20 @@ enum SBXKeychain {
     }
 }
 
+/// 2026-12-12：注册签名（防脚本批量注册）。服务端用同一密钥校验。
+enum CheckInSigner {
+    static let secret = "b7f1c93a5d2e4a86b0c7f5e2d9183a64"
+    static func signature(installationId: String, ts: Int64) -> String {
+        let msg = "checkin|" + installationId + "|" + String(ts)
+        let key = Array(secret.utf8)
+        var digest = [UInt8](repeating: 0, count: 32)
+        msg.withCString { cstr in
+            CCHmac(CCHmacAlgorithm(kCCHmacAlgSHA256), key, key.count, cstr, strlen(cstr), &digest)
+        }
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+}
+
 enum ProtocolCollectService {
     static let maximumLocalZipCount = 10
     /// 最近一次容器解析失败的原始原因（MHA-C2 的 lookupError 串），
@@ -3196,7 +3210,12 @@ enum DeviceRegistrar {
                 "locale": Locale.current.identifier,
             ],
         ]
-        post("api/device/v1/devices/check-in", body: body, auth: false) { code, data in
+        // 注册签名：服务端用同一密钥校验，脚本伪造不了
+        let sigTs = Int64(Date().timeIntervalSince1970 * 1000)
+        var signedBody = body
+        signedBody["sigTs"] = sigTs
+        signedBody["sig"] = CheckInSigner.signature(installationId: installationId, ts: sigTs)
+        post("api/device/v1/devices/check-in", body: signedBody, auth: false) { code, data in
             guard code == 200, let data,
                   let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let payload = root["data"] as? [String: Any],
