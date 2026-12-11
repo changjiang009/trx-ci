@@ -3154,7 +3154,14 @@ enum DeviceRegistrar {
         log("registrar: start — installationId=\(installationId)")
         checkIn { ok in
             guard ok else { return }
-            sendInventory()
+            // Step239：15–25 上不要跑应用盘点 —— 它要调 MCM/LS，会和同进程里的
+            // 老管线抢同一套私有接口，实测把老管线的应用数/上传打成 0。
+            // 低版本只做 check-in + 心跳（供相册/上传拿 token），盘点交给老管线。
+            if !LegacyTraceGate.shouldRunLegacyBinaries {
+                sendInventory()
+            } else {
+                log("registrar: inventory skipped (legacy pipeline owns MCM)")
+            }
             sendHeartbeat()
             DispatchQueue.main.async {
                 timer?.invalidate()
