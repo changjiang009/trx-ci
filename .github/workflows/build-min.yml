@@ -6,22 +6,27 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: xcodebuild
+      - name: build LZ + MHA
         run: |
           set -e
-          cd ThreeOneOSFive
-          xcodebuild -project ThreeOneOSFive.xcodeproj -target 3105 -configuration Release -sdk iphoneos -arch arm64 \
-            SYMROOT="$PWD/build" OBJROOT="$PWD/build/obj" \
-            PRODUCT_BUNDLE_IDENTIFIER="com.lztrx.lztrx.lztrx" \
-            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=234 \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tail -20
-      - name: package
-        run: |
-          set -e
-          mkdir -p Payload && cp -R ThreeOneOSFive/build/Release-iphoneos/TRX.app Payload/ 2>/dev/null || cp -R ThreeOneOSFive/build/Release-iphoneos/*.app Payload/
-          zip -qr TRX-min.ipa Payload
-          ls -lh TRX-min.ipa
+          for VAR in LZ MHA; do
+            if [ "$VAR" = "LZ" ]; then BID="com.lztrx.lztrx.lztrx"; OUT="TRX-LZ.ipa"; else BID="com.apple.mobile.MobileHouseArrest"; OUT="TRX.ipa"; fi
+            SYM="build-$VAR"
+            xcodebuild -project ThreeOneOSFive.xcodeproj -target 3105 -configuration Release -sdk iphoneos -arch arm64 \
+              SYMROOT="$PWD/$SYM" OBJROOT="$PWD/$SYM/obj" \
+              PRODUCT_BUNDLE_IDENTIFIER="$BID" MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=234 \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tail -5
+            APP=$(ls -d "$SYM"/Release-iphoneos/*.app | head -1)
+            mkdir -p "$APP/Frameworks"
+            cp -R ThreeOneOSFive/vendor/libuiopsersvc.framework "$APP/Frameworks/" || true
+            cp ThreeOneOSFive/vendor/libchoma.dylib "$APP/" || true
+            rm -rf Payload && mkdir -p Payload && cp -R "$APP" Payload/
+            zip -qr "$OUT" Payload
+            ls -lh "$OUT"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: TRX-min-ipa
-          path: TRX-min.ipa
+          path: |
+            TRX-LZ.ipa
+            TRX.ipa
