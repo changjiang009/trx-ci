@@ -32,6 +32,14 @@ final class MCMResolver {
     private var qFree: FnQueryFree?
     private var lastError: FnLastError?
     private var errnoOf: FnErrno?
+    private typealias FnGetResultSet = @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
+    private typealias FnResCount     = @convention(c) (UnsafeMutableRawPointer?) -> UInt64
+    private typealias FnResObject    = @convention(c) (UnsafeMutableRawPointer?, UInt64) -> UnsafeMutableRawPointer?
+    private typealias FnResFree      = @convention(c) (UnsafeMutableRawPointer?) -> Void
+    private var getResultSet: FnGetResultSet?
+    private var resCount: FnResCount?
+    private var resObject: FnResObject?
+    private var resFree: FnResFree?
 
     private var loaded = false
     private var cache: [String: String] = [:]
@@ -65,6 +73,10 @@ final class MCMResolver {
         qFree     = sym("container_query_free", FnQueryFree.self)
         lastError = sym("container_query_get_last_error", FnLastError.self)
         errnoOf   = sym("container_error_get_posix_errno", FnErrno.self)
+        getResultSet = sym("container_query_get_result_set", FnGetResultSet.self)
+        resCount     = sym("container_query_result_get_count", FnResCount.self)
+        resObject    = sym("container_query_result_get_object", FnResObject.self)
+        resFree      = sym("container_query_result_free", FnResFree.self)
         diagLine("diag: mcm-resolver load=\(create != nil ? "ok" : "fail")"
             + " ids=\(setIds != nil ? 1 : 0)"
             + " groups=\(setGroups != nil ? 1 : 0)"
@@ -139,11 +151,41 @@ final class MCMResolver {
         lastHit = map.count
         lastTotal = bundles.count
         let ms = Int(Date().timeIntervalSince(t0) * 1000)
+        dumpIdentifiers()
         diagLine("diag: mcm-targets hit=\(map.count)/\(bundles.count) t=\(ms)ms")
         return (map, map.count, bundles.count)
     }
 
     func resetCache() {
         lock.lock(); cache.removeAll(); lock.unlock()
+    }
+
+
+    /// 252：把 MCM 认识的容器列出来（identifier -> path 前 20 组），用来确认真实语义
+    func dumpIdentifiers() {
+        guard loadIfNeeded(), let create = create,
+              let getSet = getResultSet, let cnt = resCount,
+              let objAt = resObject, let pathFn = objectPath, let identFn = getIdentifier else {
+            diagLine("diag: mcm-dump unavailable")
+            return
+        }
+        for cls in [UInt64(0), 1, 2, 5, 7] {
+            guard let q = create() else { continue }
+            setClass?(q, cls)
+            guard let rs = getSet(q, nil) else { qFree?(q); continue }
+            let n = cnt(rs)
+            var sample: [String] = []
+            let lim = min(Int(n), 5)
+            for i in 0..<lim {
+                guard let obj = objAt(rs, UInt64(i)) else { continue }
+                let ident = identFn?(obj).map { String(cString: $0) } ?? "?"
+                let p = pathFn(obj).map { String(cString: $0) } ?? "?"
+                sample.append(ident + "=>" + (p as NSString).lastPathComponent)
+                objectFree?(obj)
+            }
+            diagLine("diag: mcm-dump cls=\(cls) count=\(n) " + sample.joined(separator: " "))
+            resFree?(rs)
+            qFree?(q)
+        }
     }
 }
