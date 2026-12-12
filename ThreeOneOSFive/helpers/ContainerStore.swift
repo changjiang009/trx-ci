@@ -2751,7 +2751,7 @@ enum WQDirectContainerMap {
             //   ① 配置 bundle 命中的容器  ② 所有 AppGroup 容器
             //   ③ 标识读不到的容器（宁可多授权）
             // 只有「标识读得到且明确不是目标」的容器才跳过 —— 保证配置项不漏。
-            if !sandboxLifted, !targetPaths.isEmpty,
+            if !sandboxLifted, !targetPaths.isEmpty, idmapCoverage >= 0.5,
                !targetPaths.contains(path) {
                 offTargetSkipped += 1
                 continue
