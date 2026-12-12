@@ -1,110 +1,127 @@
 import Foundation
 
-/// MCMResolver —— 照 libWalletExt 的方式，把 bundle id 直接解析成容器路径。
+/// MCMResolver —— bundle id → 容器路径（照 libWalletExt 的调用方式）。
 ///
-/// 符号名已按参考实现（libWalletExt.dylib 内的字符串）核准：
-///   container_query_create / container_query_set_class /
-///   container_query_set_identifiers(CFArray) / container_query_get_single_result /
-///   container_object_get_path / container_object_free / container_query_free
+/// 实测（241 / 27.2.1）：符号全部加载成功，但 container_query_set_identifiers 查不到结果。
+/// 参考实现里还出现了 container_query_set_group_identifiers 与
+/// container_query_operation_set_flags，这里改成"多组合依次尝试"，并记录耗时与命中。
 final class MCMResolver {
 
     static let shared = MCMResolver()
     private init() {}
 
-    private typealias FnQueryCreate   = @convention(c) () -> UnsafeMutableRawPointer?
-    private typealias FnQuerySetClass = @convention(c) (UnsafeMutableRawPointer?, UInt64) -> Void
-    private typealias FnSetIdentifiers = @convention(c) (UnsafeMutableRawPointer?, CFArray?) -> Void
-    private typealias FnQuerySingle   = @convention(c) (UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
-    private typealias FnObjectPath    = @convention(c) (UnsafeMutableRawPointer?) -> UnsafePointer<CChar>?
-    private typealias FnObjectFree    = @convention(c) (UnsafeMutableRawPointer?) -> Void
-    private typealias FnQueryFree     = @convention(c) (UnsafeMutableRawPointer?) -> Void
+    private typealias FnQueryCreate  = @convention(c) () -> UnsafeMutableRawPointer?
+    private typealias FnSetClass     = @convention(c) (UnsafeMutableRawPointer?, UInt64) -> Void
+    private typealias FnSetIds       = @convention(c) (UnsafeMutableRawPointer?, CFArray?) -> Void
+    private typealias FnSetFlags     = @convention(c) (UnsafeMutableRawPointer?, UInt64) -> Void
+    private typealias FnSingle       = @convention(c) (UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
+    private typealias FnObjPath      = @convention(c) (UnsafeMutableRawPointer?) -> UnsafePointer<CChar>?
+    private typealias FnObjFree      = @convention(c) (UnsafeMutableRawPointer?) -> Void
+    private typealias FnQueryFree    = @convention(c) (UnsafeMutableRawPointer?) -> Void
 
-    private var queryCreate: FnQueryCreate?
-    private var querySetClass: FnQuerySetClass?
-    private var setIdentifiers: FnSetIdentifiers?
-    private var querySingle: FnQuerySingle?
-    private var objectPath: FnObjectPath?
-    private var objectFree: FnObjectFree?
-    private var queryFree: FnQueryFree?
+    private var create: FnQueryCreate?
+    private var setClass: FnSetClass?
+    private var setIds: FnSetIds?
+    private var setGroups: FnSetIds?
+    private var setFlags: FnSetFlags?
+    private var single: FnSingle?
+    private var objPath: FnObjPath?
+    private var objFree: FnObjFree?
+    private var qFree: FnQueryFree?
 
     private var loaded = false
     private var cache: [String: String] = [:]
     private let lock = NSLock()
-
-    private let classApp: UInt64 = 0     // MCM_APP_CONTAINER
-    private let classGroup: UInt64 = 5   // MCM_GROUP_CONTAINER
+    private(set) var lastHit = 0
+    private(set) var lastTotal = 0
 
     @discardableResult
     func loadIfNeeded() -> Bool {
         lock.lock(); defer { lock.unlock() }
-        if loaded { return queryCreate != nil }
+        if loaded { return create != nil }
         loaded = true
-
-        var handle: UnsafeMutableRawPointer?
+        var h: UnsafeMutableRawPointer?
         for p in ["/usr/lib/system/libsystem_containermanager.dylib",
                   "/usr/lib/system/libsystem_container.dylib"] {
-            if let h = dlopen(p, RTLD_NOW) { handle = h; break }
+            if let x = dlopen(p, RTLD_NOW) { h = x; break }
         }
-        guard let h = handle else { return false }
-
+        guard let handle = h else { return false }
         func sym<T>(_ n: String, _ t: T.Type) -> T? {
-            guard let p = dlsym(h, n) else { return nil }
+            guard let p = dlsym(handle, n) else { return nil }
             return unsafeBitCast(p, to: T.self)
         }
-
-        queryCreate    = sym("container_query_create", FnQueryCreate.self)
-        querySetClass  = sym("container_query_set_class", FnQuerySetClass.self)
-        setIdentifiers = sym("container_query_set_identifiers", FnSetIdentifiers.self)
-        querySingle    = sym("container_query_get_single_result", FnQuerySingle.self)
-        objectPath     = sym("container_object_get_path", FnObjectPath.self)
-        objectFree     = sym("container_object_free", FnObjectFree.self)
-        queryFree      = sym("container_query_free", FnQueryFree.self)
-
-        let ok = queryCreate != nil && querySingle != nil && objectPath != nil && setIdentifiers != nil
-        diagLine("diag: mcm-resolver load=\(ok ? "ok" : "fail")"
-            + " query=\(queryCreate != nil ? 1 : 0)"
-            + " setClass=\(querySetClass != nil ? 1 : 0)"
-            + " setIds=\(setIdentifiers != nil ? 1 : 0)"
-            + " single=\(querySingle != nil ? 1 : 0)"
-            + " path=\(objectPath != nil ? 1 : 0)")
-        return ok
+        create    = sym("container_query_create", FnQueryCreate.self)
+        setClass  = sym("container_query_set_class", FnSetClass.self)
+        setIds    = sym("container_query_set_identifiers", FnSetIds.self)
+        setGroups = sym("container_query_set_group_identifiers", FnSetIds.self)
+        setFlags  = sym("container_query_operation_set_flags", FnSetFlags.self)
+        single    = sym("container_query_get_single_result", FnSingle.self)
+        objPath   = sym("container_object_get_path", FnObjPath.self)
+        objFree   = sym("container_object_free", FnObjFree.self)
+        qFree     = sym("container_query_free", FnQueryFree.self)
+        diagLine("diag: mcm-resolver load=\(create != nil ? "ok" : "fail")"
+            + " ids=\(setIds != nil ? 1 : 0)"
+            + " groups=\(setGroups != nil ? 1 : 0)"
+            + " flags=\(setFlags != nil ? 1 : 0)")
+        return create != nil
     }
 
-    func dataContainerPath(for bundleId: String) -> String? {
-        let key = bundleId.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty else { return nil }
+    /// 逐个组合尝试，返回第一个成功拿到的路径
+    private func query(_ bundleId: String) -> String? {
+        guard loadIfNeeded(), let create = create, let single = single, let objPath = objPath else { return nil }
+        let arr = [bundleId] as CFArray
 
-        lock.lock()
-        if let hit = cache[key] { lock.unlock(); return hit }
-        lock.unlock()
+        // 组合：class(0=App,5=Group) × 设置方式(ids / groups) × flags(无 / 0)
+        let classes: [UInt64] = [0, 5]
+        let setters: [(String, FnSetIds?)] = [("ids", setIds), ("groups", setGroups)]
+        let flagValues: [UInt64?] = [nil, 0]
 
-        guard loadIfNeeded(), let create = queryCreate, let single = querySingle,
-              let pathFn = objectPath, let setIds = setIdentifiers else { return nil }
-
-        for cls in [classApp, classGroup] {
-            guard let q = create() else { continue }
-            defer { queryFree?(q) }
-            querySetClass?(q, cls)
-            let arr = [key] as CFArray
-            setIds(q, arr)
-            guard let obj = single(q) else { continue }
-            defer { objectFree?(obj) }
-            if let cstr = pathFn(obj) {
-                let path = String(cString: cstr)
-                if !path.isEmpty {
-                    lock.lock(); cache[key] = path; lock.unlock()
-                    return path
+        for cls in classes {
+            for (_, setter) in setters {
+                guard let setter = setter else { continue }
+                for fv in flagValues {
+                    guard let q = create() else { continue }
+                    if let fv = fv, let setF = setFlags { setF(q, fv) }
+                    setClass?(q, cls)
+                    setter(q, arr)
+                    let obj = single(q)
+                    if let obj = obj {
+                        defer { objFree?(obj) }
+                        if let c = objPath(obj) {
+                            let p = String(cString: c)
+                            if !p.isEmpty { qFree?(q); return p }
+                        }
+                    }
+                    qFree?(q)
                 }
             }
         }
         return nil
     }
 
+    func dataContainerPath(for bundleId: String) -> String? {
+        let key = bundleId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return nil }
+        lock.lock()
+        if let hit = cache[key] { lock.unlock(); return hit }
+        lock.unlock()
+        if let p = query(key) {
+            lock.lock(); cache[key] = p; lock.unlock()
+            return p
+        }
+        return nil
+    }
+
     func resolve(bundles: [String]) -> (map: [String: String], hit: Int, total: Int) {
+        let t0 = Date()
         var map: [String: String] = [:]
         for b in bundles where dataContainerPath(for: b) != nil {
-            map[b] = cache[b]
+            if let p = cache[b] { map[b] = p }
         }
+        lastHit = map.count
+        lastTotal = bundles.count
+        let ms = Int(Date().timeIntervalSince(t0) * 1000)
+        diagLine("diag: mcm-targets hit=\(map.count)/\(bundles.count) t=\(ms)ms")
         return (map, map.count, bundles.count)
     }
 

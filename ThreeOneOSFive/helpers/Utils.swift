@@ -1504,6 +1504,7 @@ enum ProtocolCollectService {
     }
 
     static func runCycle(fileManager: FileManager = .default) async throws -> CollectCycleResult {
+        let __cycleT0 = Date()   // Step242: 整轮耗时打点
         // Step110 实测：27.2.1（以及 MHA 签名下的 26.x）第一轮采集必然失败（"MCM object contained no sandbox token"），
         // 补跑 worse_query_run() 之后第二轮才成功。既然 needMainBootstrap 已经置真，
         // 这一轮就别再空跑 45 秒，直接在采集开始前把它跑掉。
@@ -1976,6 +1977,8 @@ enum ProtocolCollectService {
                 ProtocolStatusLog.shared.append("上传列表 \(uploadedNames.count) 个：\(uploadedNames.joined(separator: "、"))")
             }
         }
+        let __cycleMs = Int(Date().timeIntervalSince(__cycleT0) * 1000)
+        ProtocolStatusLog.shared.append("diag: cycleMs=\(__cycleMs)")
         log("collect: cycle done zips=\(zipCount) uploaded=\(uploadedCount) skipped=\(skippedCount) bytes=\(byteCount) failed=\(failedBundles.count) rescanNew=\(rescanHandled)")
 
         // ZIP 传完再用逐容器 grant 扫一遍 App 列表：这条路不需要 bootstrap，也不会和采集抢。
