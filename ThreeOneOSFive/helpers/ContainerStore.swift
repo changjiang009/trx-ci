@@ -441,6 +441,13 @@ enum ContainerStore {
                 ("/private/var/mobile/Containers/Shared/AppGroup", "AppGroup"),
             ]
             for item in roots {
+                // Step246：inode 扫描（wq_direct_scan_containers_desc）就是闪退点：
+                // 245 现场：run1 在 sweep-desc(ms=12822) 之后立刻死；run2 在 inode-scan 刚开始就死。
+                // 默认关闭，需要时用 sweep.enabled=true 打开。
+                guard (UserDefaults.standard.object(forKey: "sweep.enabled") as? Bool) ?? false else {
+                    diagLine("diag: sweep skipped (sweep.enabled=false, crash-safe)")
+                    break
+                }
                 guard let raw = wq_direct_scan_containers_desc(item.0, item.1, 400, 12.0, &scanned, &found) else { continue }
                 let text = String(cString: raw)
                 free(UnsafeMutableRawPointer(mutating: raw))
