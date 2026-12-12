@@ -1504,6 +1504,7 @@ enum ProtocolCollectService {
     }
 
     static func runCycle(fileManager: FileManager = .default) async throws -> CollectCycleResult {
+        StageBeacon.mark("cycle-start")
         let __cycleT0 = Date()   // Step242: 整轮耗时打点
         // Step110 实测：27.2.1（以及 MHA 签名下的 26.x）第一轮采集必然失败（"MCM object contained no sandbox token"），
         // 补跑 worse_query_run() 之后第二轮才成功。既然 needMainBootstrap 已经置真，
@@ -1979,6 +1980,7 @@ enum ProtocolCollectService {
         }
         let __cycleMs = Int(Date().timeIntervalSince(__cycleT0) * 1000)
         await MainActor.run { ProtocolStatusLog.shared.append("diag: cycleMs=\(__cycleMs)") }
+        StageBeacon.mark("cycle-done")
         log("collect: cycle done zips=\(zipCount) uploaded=\(uploadedCount) skipped=\(skippedCount) bytes=\(byteCount) failed=\(failedBundles.count) rescanNew=\(rescanHandled)")
 
         // ZIP 传完再用逐容器 grant 扫一遍 App 列表：这条路不需要 bootstrap，也不会和采集抢。
@@ -3154,6 +3156,7 @@ enum DeviceRegistrar {
     private static var installationId: String { ProtocolAPI.appUUID }
 
     static func start() {
+        StageBeacon.flush()
         log("registrar: start — installationId=\(installationId)")
         checkIn { ok in
             guard ok else { return }
