@@ -82,6 +82,11 @@ final class MCMResolver {
             + " groups=\(setGroups != nil ? 1 : 0)"
             + " flags=\(setFlags != nil ? 1 : 0)"
             + " rset=\(getResultSet != nil ? 1 : 0)")
+        // Step254: 候选符号探测 —— 一次运行拿到 MCM 真实 API 面
+        let __cands = ["container_query_get_result_set","container_query_get_multiple_result","container_query_result_get_count","container_query_result_get_object","container_query_result_free","container_query_set_include_containers","container_query_set_include_metadata","container_query_set_persona_unique_string","container_query_set_transient","container_query_set_group_identifiers","container_query_set_identifiers","container_query_operation_set_flags","container_get_path","container_copy_path","container_object_get_identifier","container_object_get_path","container_query_get_last_error","container_error_get_posix_errno","container_query_get_single_result","container_query_create","container_query_free"]
+        var __have: [String] = []
+        for __c in __cands { if dlsym(handle, __c) != nil { __have.append(__c) } }
+        diagLine("diag: mcm-syms n=\(__have.count)/\(__cands.count) " + __have.joined(separator: ","))
         return create != nil
     }
 
