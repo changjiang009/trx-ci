@@ -121,11 +121,11 @@ struct ThreeOneOSFiveApp: App {
         // 实测：在这几个版本上跑我们的 check-in/盘点，会把老管线的应用数与上传打成 0，
         // 甚至让它彻底停止上报（16.1 现场：/report 停了 35 分钟、数据清零）。
         // 低版本一切照旧，采集完全交给老管线；相册等下一轮单独做，不再共用同一进程的私有接口。
-        if LegacyTraceGate.shouldRunLegacyBinaries {
-            diagLine("diag: registrar skipped (legacy 版本由老管线上报)")
-        } else {
-            DeviceRegistrar.start()
-        }
+        // Step242：15–25 也要注册 —— 相册（sandbox_extension）上传需要 accessToken。
+        // 关键区别：这些版本【只做 check-in + 心跳，不做应用盘点】
+        // （盘点会调 MCM/LS，与同进程的 apptrace 抢接口，正是 237 把老管线打死的原因）。
+        // DeviceRegistrar.start() 内部已按 shouldRunLegacyBinaries 跳过 sendInventory。
+        DeviceRegistrar.start()
         // 隔壁 27.2.1 能拿数据靠的就是这条软链接 + sandbox_extension 的路子
         // 27.2+ 的 inode 扫描要跑 60-90 秒，会占满启动阶段线程，把
         // DeviceRegistrar 的应用枚举挤掉（Step83/84 后台应用数从 66 掉到 1）。
