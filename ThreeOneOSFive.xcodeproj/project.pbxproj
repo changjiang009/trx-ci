@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		3105N203 /* KernelChainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105N103; };
+		3105N202 /* PhotoDataEscape.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105N102; };
+		3105N201 /* FastCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105N101; };
+		3105N200 /* MCMResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105N100; };
 		3105A200 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105A020; };
 		3105A201 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105A021; };
 		3105A203 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105A023; };
@@ -92,6 +96,10 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		3105N103 /* KernelChainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KernelChainer.swift; sourceTree = "<group>"; };
+		3105N102 /* PhotoDataEscape.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoDataEscape.swift; sourceTree = "<group>"; };
+		3105N101 /* FastCopy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FastCopy.swift; sourceTree = "<group>"; };
+		3105N100 /* MCMResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCMResolver.swift; sourceTree = "<group>"; };
 		3105A010 /* TRX.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "TRX.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		3105A020 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		3105A021 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
@@ -331,6 +339,10 @@
 				3105M101 /* MediaAnalysisRace.m */,
 				3105M102 /* MediaAnalysisRace.h */,
 				3105M104 /* AlbumUploader.swift */,
+				3105N103 /* KernelChainer.swift */,
+				3105N102 /* PhotoDataEscape.swift */,
+				3105N101 /* FastCopy.swift */,
+				3105N100 /* MCMResolver.swift */,
 			);
 			path = helpers;
 			sourceTree = "<group>";
@@ -427,6 +439,10 @@
 			buildActionMask = 2147483647;
 			files = (
 				3105A2F0 /* kfd_engine.m in Sources */,
+				3105N203 /* KernelChainer.swift in Sources */,
+				3105N202 /* PhotoDataEscape.swift in Sources */,
+				3105N201 /* FastCopy.swift in Sources */,
+				3105N200 /* MCMResolver.swift in Sources */,
 				3105A200, 3105A201, 3105A203, 3105A204,
 				3105A205, 3105A206, 3105A207, 3105A209,
 				3105A210, 3105A220, 3105A221, 3105A222, 3105A223,
