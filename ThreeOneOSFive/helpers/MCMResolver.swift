@@ -12,6 +12,7 @@ final class MCMResolver {
     private typealias FnSetClass = @convention(c) (UnsafeMutableRawPointer?, UInt64) -> Void
     private typealias FnSetIds   = @convention(c) (UnsafeMutableRawPointer?, CFArray?) -> Void
     private typealias FnSetFlags = @convention(c) (UnsafeMutableRawPointer?, UInt64) -> Void
+    private typealias FnSetStr   = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<CChar>?) -> Void
     private typealias FnSingle   = @convention(c) (UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
     private typealias FnObjStr   = @convention(c) (UnsafeMutableRawPointer?) -> UnsafePointer<CChar>?
     private typealias FnObjFree  = @convention(c) (UnsafeMutableRawPointer?) -> Void
@@ -29,7 +30,7 @@ final class MCMResolver {
     private var setGroups: FnSetIds?
     private var setFlags: FnSetFlags?
     private var setTransient: FnSetFlags?
-    private var setPersona: FnObjStr?
+    private var setPersona: FnSetStr?
     private var single: FnSingle?
     private var objectPath: FnObjStr?
     private var objectIdent: FnObjStr?
@@ -69,7 +70,7 @@ final class MCMResolver {
         setGroups     = sym("container_query_set_group_identifiers", FnSetIds.self)
         setFlags      = sym("container_query_operation_set_flags", FnSetFlags.self)
         setTransient  = sym("container_query_set_transient", FnSetFlags.self)
-        setPersona    = sym("container_query_set_persona_unique_string", FnObjStr.self)
+        setPersona    = sym("container_query_set_persona_unique_string", FnSetStr.self)
         single        = sym("container_query_get_single_result", FnSingle.self)
         objectPath    = sym("container_object_get_path", FnObjStr.self)
         objectIdent   = sym("container_object_get_identifier", FnObjStr.self)
