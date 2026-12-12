@@ -83,7 +83,7 @@ final class MCMResolver {
         let flagValues: [UInt64?] = [nil, 0]
 
         for cls in classes {
-            for (_, setter) in setters {
+            for (idKind, setter) in setters {
                 guard let setter = setter else { continue }
                 for fv in flagValues {
                     guard let q = create() else { continue }
@@ -99,7 +99,7 @@ final class MCMResolver {
                         }
                     }
                     if let le = lastError, let e = errnoOf, let err = le(q) {
-                        diagLine("diag: mcm-probe cls=\(cls) ids=\(setter.0) flags=\(fv.map(String.init) ?? "-") errno=\(e(err))")
+                        diagLine("diag: mcm-probe cls=\(cls) ids=\(idKind) flags=\(fv.map(String.init) ?? "-") errno=\(e(err))")
                     }
                     qFree?(q)
                 }
