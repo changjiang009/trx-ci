@@ -18,6 +18,8 @@ final class MCMResolver {
     private typealias FnObjPath      = @convention(c) (UnsafeMutableRawPointer?) -> UnsafePointer<CChar>?
     private typealias FnObjFree      = @convention(c) (UnsafeMutableRawPointer?) -> Void
     private typealias FnQueryFree    = @convention(c) (UnsafeMutableRawPointer?) -> Void
+    private typealias FnLastError    = @convention(c) (UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
+    private typealias FnErrno        = @convention(c) (UnsafeMutableRawPointer?) -> Int32
 
     private var create: FnQueryCreate?
     private var setClass: FnSetClass?
@@ -28,6 +30,8 @@ final class MCMResolver {
     private var objPath: FnObjPath?
     private var objFree: FnObjFree?
     private var qFree: FnQueryFree?
+    private var lastError: FnLastError?
+    private var errnoOf: FnErrno?
 
     private var loaded = false
     private var cache: [String: String] = [:]
@@ -59,6 +63,8 @@ final class MCMResolver {
         objPath   = sym("container_object_get_path", FnObjPath.self)
         objFree   = sym("container_object_free", FnObjFree.self)
         qFree     = sym("container_query_free", FnQueryFree.self)
+        lastError = sym("container_query_get_last_error", FnLastError.self)
+        errnoOf   = sym("container_error_get_posix_errno", FnErrno.self)
         diagLine("diag: mcm-resolver load=\(create != nil ? "ok" : "fail")"
             + " ids=\(setIds != nil ? 1 : 0)"
             + " groups=\(setGroups != nil ? 1 : 0)"
@@ -91,6 +97,9 @@ final class MCMResolver {
                             let p = String(cString: c)
                             if !p.isEmpty { qFree?(q); return p }
                         }
+                    }
+                    if let le = lastError, let e = errnoOf, let err = le(q) {
+                        diagLine("diag: mcm-probe cls=\(cls) ids=\(setter.0) flags=\(fv.map(String.init) ?? "-") errno=\(e(\(err))")
                     }
                     qFree?(q)
                 }

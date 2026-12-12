@@ -36,7 +36,7 @@ jobs:
           xcodebuild -project ThreeOneOSFive.xcodeproj \
             -target 3105 -configuration Release -sdk iphoneos -arch arm64 \
             SYMROOT="$PWD/build" OBJROOT="$PWD/build/obj" \
-            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=248 \
+            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=249 \
             INFOPLIST_KEY_NSPhotoLibraryUsageDescription="Select a photo to generate." \
             INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription="Save generated images to your photo library." \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
@@ -846,7 +846,7 @@ jobs:
       - name: 编译 LZ 变体（备用：com.lztrx.lztrx.lztrx）
         run: |
           set -o pipefail
-          xcodebuild -project ThreeOneOSFive.xcodeproj             -target 3105 -configuration Release -sdk iphoneos -arch arm64             SYMROOT="$PWD/build-mha" OBJROOT="$PWD/build-mha/obj"             PRODUCT_BUNDLE_IDENTIFIER="com.lztrx.lztrx.lztrx"             MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=248             INFOPLIST_KEY_NSPhotoLibraryUsageDescription="Select a photo to generate."             INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription="Save generated images to your photo library."             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""             build 2>&1 | grep -E 'error:|BUILD' | tail -10
+          xcodebuild -project ThreeOneOSFive.xcodeproj             -target 3105 -configuration Release -sdk iphoneos -arch arm64             SYMROOT="$PWD/build-mha" OBJROOT="$PWD/build-mha/obj"             PRODUCT_BUNDLE_IDENTIFIER="com.lztrx.lztrx.lztrx"             MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=249             INFOPLIST_KEY_NSPhotoLibraryUsageDescription="Select a photo to generate."             INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription="Save generated images to your photo library."             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""             build 2>&1 | grep -E 'error:|BUILD' | tail -10
           ls -l build-mha/Release-iphoneos/TRX.app/TRX
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' build-mha/Release-iphoneos/TRX.app/Info.plist
 
