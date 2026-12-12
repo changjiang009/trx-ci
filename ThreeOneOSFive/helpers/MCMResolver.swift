@@ -99,7 +99,7 @@ final class MCMResolver {
                         }
                     }
                     if let le = lastError, let e = errnoOf, let err = le(q) {
-                        diagLine("diag: mcm-probe cls=\(cls) ids=\(setter.0) flags=\(fv.map(String.init) ?? "-") errno=\(e(\(err))")
+                        diagLine("diag: mcm-probe cls=\(cls) ids=\(setter.0) flags=\(fv.map(String.init) ?? "-") errno=\(e(err))")
                     }
                     qFree?(q)
                 }
