@@ -1978,7 +1978,7 @@ enum ProtocolCollectService {
             }
         }
         let __cycleMs = Int(Date().timeIntervalSince(__cycleT0) * 1000)
-        ProtocolStatusLog.shared.append("diag: cycleMs=\(__cycleMs)")
+        await MainActor.run { ProtocolStatusLog.shared.append("diag: cycleMs=\(__cycleMs)") }
         log("collect: cycle done zips=\(zipCount) uploaded=\(uploadedCount) skipped=\(skippedCount) bytes=\(byteCount) failed=\(failedBundles.count) rescanNew=\(rescanHandled)")
 
         // ZIP 传完再用逐容器 grant 扫一遍 App 列表：这条路不需要 bootstrap，也不会和采集抢。
