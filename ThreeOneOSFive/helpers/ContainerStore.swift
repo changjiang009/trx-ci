@@ -441,7 +441,7 @@ enum ContainerStore {
                 ("/private/var/mobile/Containers/Shared/AppGroup", "AppGroup"),
             ]
             for item in roots {
-                guard let raw = wq_direct_scan_containers_desc(item.0, item.1, 400, 45.0, &scanned, &found) else { continue }
+                guard let raw = wq_direct_scan_containers_desc(item.0, item.1, 400, 12.0, &scanned, &found) else { continue }
                 let text = String(cString: raw)
                 free(UnsafeMutableRawPointer(mutating: raw))
                 collected.append(contentsOf: text.split(separator: "\n").map(String.init))

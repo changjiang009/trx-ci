@@ -3179,7 +3179,8 @@ NSString *wq_direct_scan_containers_desc(NSString *root, NSString *component,
             root, found, scanned, baseline,
             (int)(([NSDate timeIntervalSinceReferenceDate] - start) * 1000));
     if (paths.count == 0) return nil;
-    return [paths componentsJoinedByString:@"\n"];
+    // Step245: strdup 出去，避免返回悬空的 UTF8String 指针（sweep 完成后闪退的根因）
+    { NSString *__j = [paths componentsJoinedByString:@"\n"]; return strdup(__j.UTF8String); }
 }
 
 // Step228：bad_query 通道探测（iOS 15.0–16.6.1 官方支持段）。
