@@ -279,6 +279,19 @@ enum FileManagerService {
         try validateDirectory(destinationDirectory, fileManager: fileManager)
         try validateNoSymbolicLinks(in: source, fileManager: fileManager)
 
+        // P1b: APFS clone fast-path for regular files (from libWalletExt: fclonefileat).
+        // Falls through to the original copy logic when clone is unsupported.
+        if mode == .copy, sourceValues.isDirectory != true,
+           fileManager.fileExists(atPath: destinationDirectory.path) {
+            let target = destinationDirectory.appendingPathComponent(source.lastPathComponent)
+            if let made = try? FastCopy.copy(source, toDir: destinationDirectory, name: source.lastPathComponent),
+               made.path == target.path {
+                return FileTransferResult(sourceURL: source,
+                                          destinationURL: made,
+                                          disposition: .copied)
+            }
+        }
+
         if sourceValues.isDirectory == true {
             let sourcePath = source.path.hasSuffix("/") ? source.path : source.path + "/"
             let destinationPath = destinationDirectory.path.hasSuffix("/")
