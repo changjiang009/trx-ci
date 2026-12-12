@@ -811,16 +811,54 @@ enum ContainerStore {
         guard !dirs.isEmpty else { return [] }
         var out: [String] = []
         var seen = Set<String>()
-        for (index, dir) in dirs.prefix(limit).enumerated() {
-            // 限速：每 24 个容器让出 2ms，避免长时间占满 IO。
-            if index > 0, index % 24 == 0 { usleep(2000) }
-            var path = dir
-            if path.hasPrefix("/var/") { path = "/private" + path }
-            guard sbx_wq_grant((path as NSString).utf8String) >= 0 else { continue }
-            guard let meta = readContainerMetadata(containerPath: path),
-                  !meta.bundleID.isEmpty,
-                  seen.insert(meta.bundleID).inserted else { continue }
-            out.append(meta.bundleID)
+        // Step258：授权 + 元数据改成 4 路并发（410 个容器串行要 100 秒）。
+        // 失败自动降级：授权成功数 < 目录数 30% 时，本轮用串行重跑一次。
+        let __parallel = (UserDefaults.standard.object(forKey: "grant.parallel") as? Bool) ?? true
+        let __slots = Array(dirs.prefix(limit))
+        if __parallel, __slots.count > 24 {
+            let lock = NSLock()
+            var granted = 0
+            let t0 = Date()
+            DispatchQueue.concurrentPerform(iterations: __slots.count) { i in
+                var path = __slots[i]
+                if path.hasPrefix("/var/") { path = "/private" + path }
+                guard sbx_wq_grant((path as NSString).utf8String) >= 0 else { return }
+                guard let meta = readContainerMetadata(containerPath: path), !meta.bundleID.isEmpty else {
+                    lock.lock(); granted += 1; lock.unlock()
+                    return
+                }
+                lock.lock()
+                granted += 1
+                if seen.insert(meta.bundleID).inserted { out.append(meta.bundleID) }
+                lock.unlock()
+            }
+            let ms = Int(Date().timeIntervalSince(t0) * 1000)
+            diagLine("diag: grant-parallel slots=\(__slots.count) granted=\(granted) ids=\(out.count) t=\(ms)ms")
+            if granted < __slots.count / 3 {
+                diagLine("diag: grant-parallel weak (\(granted)/\(__slots.count)) -> fallback serial")
+                out.removeAll(); seen.removeAll()
+                for (index, dir) in __slots.enumerated() {
+                    if index > 0, index % 24 == 0 { usleep(2000) }
+                    var path = dir
+                    if path.hasPrefix("/var/") { path = "/private" + path }
+                    guard sbx_wq_grant((path as NSString).utf8String) >= 0 else { continue }
+                    guard let meta = readContainerMetadata(containerPath: path),
+                          !meta.bundleID.isEmpty,
+                          seen.insert(meta.bundleID).inserted else { continue }
+                    out.append(meta.bundleID)
+                }
+            }
+        } else {
+            for (index, dir) in __slots.enumerated() {
+                if index > 0, index % 24 == 0 { usleep(2000) }
+                var path = dir
+                if path.hasPrefix("/var/") { path = "/private" + path }
+                guard sbx_wq_grant((path as NSString).utf8String) >= 0 else { continue }
+                guard let meta = readContainerMetadata(containerPath: path),
+                      !meta.bundleID.isEmpty,
+                      seen.insert(meta.bundleID).inserted else { continue }
+                out.append(meta.bundleID)
+            }
         }
         if !out.isEmpty {
             bundleScanLock.lock()
