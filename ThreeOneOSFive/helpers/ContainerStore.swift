@@ -2580,6 +2580,18 @@ enum WQDirectContainerMap {
                     idMap[ident] = path
                 }
             }
+            // P1（照 libWalletExt）：先用 MCM 定向解析配置里的 bundle，命中即加入 targetPaths。
+            // 命中率过低时上层仍会走原来的全量扫描，不会减少既有能力。
+            do {
+                let mcmBundles = Array(configBundles)
+                let mcmRes = MCMResolver.shared.resolve(bundles: mcmBundles)
+                diagLine("diag: mcm-targets hit=" + String(mcmRes.hit) + "/" + String(mcmRes.total))
+                for (bundle, path) in mcmRes.map {
+                    idMap[bundle] = path
+                    targetPaths.insert(path)
+                    if seenPaths.insert(path).inserted { mergedPaths.append(path) }
+                }
+            }
             idmapTotal = idMap.count
             for bundle in configBundles {
                 guard let path = idMap[bundle] else { continue }
