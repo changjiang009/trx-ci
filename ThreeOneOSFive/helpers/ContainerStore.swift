@@ -2747,7 +2747,11 @@ enum WQDirectContainerMap {
             // 现场：26.5.2 上 idmap 只认出 78/285 个容器（27%），其余钱包容器不在 targetPaths 里
             // → 被这条跳过 → 识别=0、整轮没有钱包。索引覆盖率低于一半时退回「全量授权」。
             let idmapCoverage = paths.isEmpty ? 1.0 : Double(idmapTotal) / Double(paths.count)
-            if !sandboxLifted, !targetPaths.isEmpty, idmapCoverage >= 0.5,
+            // Step247（A 方案）：不再要求 idmap 覆盖率。targetPaths 里已经包含：
+            //   ① 配置 bundle 命中的容器  ② 所有 AppGroup 容器
+            //   ③ 标识读不到的容器（宁可多授权）
+            // 只有「标识读得到且明确不是目标」的容器才跳过 —— 保证配置项不漏。
+            if !sandboxLifted, !targetPaths.isEmpty,
                !targetPaths.contains(path) {
                 offTargetSkipped += 1
                 continue
