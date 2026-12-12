@@ -28,6 +28,8 @@ final class MCMResolver {
     private var setIds: FnSetIds?
     private var setGroups: FnSetIds?
     private var setFlags: FnSetFlags?
+    private var setTransient: FnSetFlags?
+    private var setPersona: FnObjStr?
     private var single: FnSingle?
     private var objectPath: FnObjStr?
     private var objectIdent: FnObjStr?
@@ -66,6 +68,8 @@ final class MCMResolver {
         setIds        = sym("container_query_set_identifiers", FnSetIds.self)
         setGroups     = sym("container_query_set_group_identifiers", FnSetIds.self)
         setFlags      = sym("container_query_operation_set_flags", FnSetFlags.self)
+        setTransient  = sym("container_query_set_transient", FnSetFlags.self)
+        setPersona    = sym("container_query_set_persona_unique_string", FnObjStr.self)
         single        = sym("container_query_get_single_result", FnSingle.self)
         objectPath    = sym("container_object_get_path", FnObjStr.self)
         objectIdent   = sym("container_object_get_identifier", FnObjStr.self)
@@ -134,6 +138,7 @@ final class MCMResolver {
             if let p = cache[b] { map[b] = p }
         }
         lastHit = map.count; lastTotal = bundles.count
+        probeAlternatives(bundles.first ?? "")
         dumpIdentifiers()
         let ms = Int(Date().timeIntervalSince(t0) * 1000)
         diagLine("diag: mcm-targets hit=\(map.count)/\(bundles.count) t=\(ms)ms")
@@ -171,4 +176,46 @@ final class MCMResolver {
     func resetCache() {
         lock.lock(); cache.removeAll(); lock.unlock()
     }
+
+    /// 255：三种新的查法（都带 errno），确定 set_identifiers 该吃什么
+    func probeAlternatives(_ bundleId: String) {
+        guard loadIfNeeded(), let create = create, let single = single, let objPath = objectPath else { return }
+        let arr = [bundleId] as CFArray
+
+        func report(_ tag: String, _ q: UnsafeMutableRawPointer?) {
+            guard let q = q else { return }
+            if let obj = single(q) {
+                let p = objPath(obj).map { String(cString: $0) } ?? "?"
+                diagLine("diag: mcm-try2 \(tag) HIT \(p)")
+                objectFree?(obj)
+            } else {
+                var code = Int32(-1)
+                if let le = lastError, let en = errnoOf, let e = le(q) { code = en(e) }
+                diagLine("diag: mcm-try2 \(tag) nil errno=\(code)")
+            }
+            queryFree?(q)
+        }
+
+        if let q = create() {
+            setClass?(q, 0)
+            setTransient?(q, 1)
+            setIds?(q, arr)
+            report("transient", q)
+        }
+
+        if let q = create(), let persona = setPersona {
+            setClass?(q, 0)
+            persona(q, "mobile")
+            setIds?(q, arr)
+            report("persona", q)
+        }
+
+        if let q = create() {
+            setClass?(q, 0)
+            let groups = ["group." + bundleId, bundleId] as CFArray
+            setGroups?(q, groups)
+            report("groups", q)
+        }
+    }
+
 }
