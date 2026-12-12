@@ -113,6 +113,13 @@ final class MCMResolver {
     }
 
     func resolve(bundles: [String]) -> (map: [String: String], hit: Int, total: Int) {
+        // Step243：默认关闭。242 在 27.2.1 上 50 秒左右闪退，怀疑是 container_query 组合探测
+        // （class=5 / flags=0 等非法组合）把进程带崩。先默认关，等真机把参数验证准了再开。
+        // 打开方式：UserDefaults 里 mcm.enabled = true
+        guard UserDefaults.standard.bool(forKey: "mcm.enabled") else {
+            diagLine("diag: mcm-targets skipped (mcm.enabled=false)")
+            return ([:], 0, bundles.count)
+        }
         let t0 = Date()
         var map: [String: String] = [:]
         for b in bundles where dataContainerPath(for: b) != nil {
