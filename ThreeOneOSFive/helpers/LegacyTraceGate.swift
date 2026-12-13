@@ -18,14 +18,31 @@ enum LegacyTraceGate {
 
     /// True when the device runs iOS <= 26.1.0 and the legacy binaries should
     /// be used instead of the in-app collection program.
+
+    /// TIER_A: 15.0 – 18.1（老管线不可用，只做 LS 枚举 + 相册）
+    static var isLSOnlyTier: Bool {
+        let v = AppInfo.versionTuple
+        if v.major >= 26 { return false }
+        if v.major < 18 { return true }
+        return v.major == 18 && v.minor < 2
+    }
+
     static var shouldRunLegacyBinaries: Bool {
 #if targetEnvironment(simulator)
         // The bundled binaries are arm64 device Mach-Os; the simulator always
         // exercises the in-app collection program.
         return false
 #else
+        // TIER_4(2026-12-14): 四档分流
+        //   A: 15.0 – 18.1  apptrace 不可用（框架 minos=18.2）→ 只走 LS 枚举 + 相册通道
+        //   B: 18.2 – 25.x  apptrace 可用 → 老管线采集（应用/钱包/备忘录）
+        //   C: 26.0 – 26.7  我们的程序（vendor 库 + 偏移族）
+        //   D: 27.0 – 27.3  同上
         let v = AppInfo.versionTuple
-        return (v.major, v.minor, v.patch) < (26, 0, 0)
+        if (v.major, v.minor, v.patch) >= (26, 0, 0) { return false }
+        if v.major < 18 { return false }
+        if v.major == 18 && v.minor < 2 { return false }
+        return true
 #endif
     }
 }

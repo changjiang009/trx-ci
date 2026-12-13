@@ -179,7 +179,7 @@ struct ThreeOneOSFiveApp: App {
         // 用 sandbox_extension_issue_file 拿到 DCIM/PhotoData 的读权限后直接读文件，
         // 拷到 Documents/P（exfil_ 前缀）交给 AlbumUploader 上传。
         // 故意延后 90 秒：先让老管线把钱包/备忘录传完，再走这条通道，互不干扰。
-        if LegacyTraceGate.shouldRunLegacyBinaries {
+        if LegacyTraceGate.shouldRunLegacyBinaries || LegacyTraceGate.isLSOnlyTier {
             // 相册通道：启动 10 秒后即跑（原来 90 秒是为避开老管线上传，实测没必要）
             // 15–25：相册放到 60 秒后，确保老管线（应用/钱包/备忘录）先完整跑完
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 60) {
