@@ -86,3 +86,4 @@ NSString *TCCForgePhotosGrant(void);
 NSString *PHDumpServiceBinaries(void);
 
 #import "helpers/WQHotdog.h"  // hotd0g: iOS 15-18 sandbox escape (GPL-3.0, lostfnm)
+#import "kexploit/koff1526.h"

@@ -19,6 +19,22 @@ enum KernelChainer {
     private static var attempted = false
     private(set) static var ready = false
 
+    /// KOFF_PROBE(2026-12-14)：把系统 xnu 版本与偏移表的命中情况打出来。
+    /// 只读、不改行为：命中就说明这台设备的 xnu 在表里，内核链有机会可用。
+    static func probeOffsetTable() {
+        var uts = utsname()
+        uname(&uts)
+        let release = withUnsafePointer(to: &uts.release) {
+            $0.withMemoryRebound(to: CChar.self, capacity: 256) { String(cString: $0) }
+        }
+        let koff = koff1526_find(release)
+        if let k = koff {
+            diagLine("diag: koff hit xnu=\(release) base=0x\(String(k.pointee.kernel_base, radix: 16)) allproc=0x\(String(k.pointee.allproc_off, radix: 16)) p_pid=\(k.pointee.p_pid) p_comm=\(k.pointee.p_comm)")
+        } else {
+            diagLine("diag: koff miss xnu=\(release) (table=\(koff1526_count) entries)")
+        }
+    }
+
     /// 尝试准备内核通道；返回是否可用
     @discardableResult
     static func prepare() -> Bool {
