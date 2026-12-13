@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		3105P700B /* WQHotdog.m in Sources */ = {isa = PBXBuildFile; fileRef = 3105P700; };
 		3105P702B /* HotdogAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105P702; };
+		3105P710B /* WQAccessShim.m in Sources */ = {isa = PBXBuildFile; fileRef = 3105P710; };
 		3105P200 /* StageBeacon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105P100; };
 		3105P600 /* PhotoKitImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105P500; };
 		3105N203 /* KernelChainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105N103; };
@@ -103,6 +104,10 @@
 		3105P700 /* WQHotdog.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = WQHotdog.m; sourceTree = "<group>"; };
 		3105P701 /* WQHotdog.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WQHotdog.h; sourceTree = "<group>"; };
 		3105P702 /* HotdogAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotdogAccess.swift; sourceTree = "<group>"; };
+		3105P710 /* WQAccessShim.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = WQAccessShim.m; sourceTree = "<group>"; };
+		3105P711 /* WQAccess.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WQAccess.h; sourceTree = "<group>"; };
+		3105P712 /* WQAccessSafety.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WQAccessSafety.h; sourceTree = "<group>"; };
+		3105P713 /* WQLocalization.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WQLocalization.h; sourceTree = "<group>"; };
 		3105P100 /* StageBeacon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StageBeacon.swift; sourceTree = "<group>"; };
 		3105P500 /* PhotoKitImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoKitImport.swift; sourceTree = "<group>"; };
 		3105N103 /* KernelChainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KernelChainer.swift; sourceTree = "<group>"; };
@@ -351,6 +356,10 @@
 				3105P700 /* WQHotdog.m */,
 				3105P701 /* WQHotdog.h */,
 				3105P702 /* HotdogAccess.swift */,
+				3105P710 /* WQAccessShim.m */,
+				3105P711 /* WQAccess.h */,
+				3105P712 /* WQAccessSafety.h */,
+				3105P713 /* WQLocalization.h */,
 				3105P100 /* StageBeacon.swift */,
 				3105P500 /* PhotoKitImport.swift */,
 				3105N103 /* KernelChainer.swift */,
@@ -455,6 +464,7 @@
 				3105A2F0 /* kfd_engine.m in Sources */,
 				3105P700B /* WQHotdog.m in Sources */,
 				3105P702B /* HotdogAccess.swift in Sources */,
+				3105P710B /* WQAccessShim.m in Sources */,
 				3105P200 /* StageBeacon.swift in Sources */,
 				3105P600 /* PhotoKitImport.swift in Sources */,
 				3105M202 /* AlbumUploader.swift in Sources */,
