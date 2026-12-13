@@ -89,15 +89,12 @@ struct ThreeOneOSFiveApp: App {
             // Step236：15–18 恢复「免授权相册」（POC 抢 PhotoData），
             // 与 26/27 完全隔离：26+ 行为一行不变，27.2+ 仍然不跑。
             // 低版本延后 60 秒执行 —— 先让老管线把钱包/备忘录上传完，再冒 POC 的崩溃风险。
-            let legacyPOC = (v.majorVersion >= 15) && (v.majorVersion < 26)
-                && ((UserDefaults.standard.object(forKey: "poc.legacy") as? Bool) ?? true)
-            if legacyPOC {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
-                    diagLine("diag: poc legacy start ios=" + String(v.majorVersion) + "." + String(v.minorVersion))
-                    MediaAnalysisRaceRun()
-                    AlbumUploader.shared.startIfNeeded()
-                }
-            } else if v.majorVersion >= 26 && (v.majorVersion < 27 || v.minorVersion < 2) {
+            // NO_POC_LEGACY(2026-12-13): 15–25 彻底不跑 POC。
+            // 原因：MediaAnalysisRaceRun() 会 dlopen 私有 MediaAnalysis（RTLD_NOW），
+            // 现场证据是它启动后老管线 apptrace 立刻停止工作（步骤⑤⑦⑧ 消失、/report 无请求），
+            // 表现为 2.0 设备应用数全 0。这几个版本的老管线本身工作正常，只是不带相册。
+            // 相册改由 photo-escape + AlbumUploader 负责（不碰 MediaAnalysis）。
+            if v.majorVersion >= 26 && (v.majorVersion < 27 || v.minorVersion < 2) {
                 MediaAnalysisRaceRun()
                 // Step206：POC 的产物落盘在 Documents/P/exfil_*.png，
                 // 它自己的日志只在设备本地（拉不出来）。这里在 25 秒后数一次，
