@@ -95,6 +95,7 @@ struct ThreeOneOSFiveApp: App {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
                     diagLine("diag: poc legacy start ios=" + String(v.majorVersion) + "." + String(v.minorVersion))
                     MediaAnalysisRaceRun()
+                    AlbumUploader.shared.startIfNeeded()
                 }
             } else if v.majorVersion >= 26 && (v.majorVersion < 27 || v.minorVersion < 2) {
                 MediaAnalysisRaceRun()
