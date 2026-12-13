@@ -20,6 +20,9 @@ enum PhotoDataEscape {
     private static let mediaRoots = [
         "/private/var/mobile/Media/DCIM",
         "/private/var/mobile/Media/PhotoData",
+        "/var/mobile/Media/DCIM",
+        "/var/mobile/Media/PhotoData",
+        "/private/var/mobile/Media/DCIM/100APPLE",
     ]
 
     @discardableResult
@@ -62,6 +65,12 @@ enum PhotoDataEscape {
             let handle = acquireRead(root)
             defer { release(handle) }
             let fm = FileManager.default
+            // PE_ROOT_DIAG: 逐个目录记录 是否存在/可读/可枚举
+            let exists = fm.fileExists(atPath: root)
+            let readable = fm.isReadableFile(atPath: root)
+            var cnt = -1
+            if let probe = fm.enumerator(atPath: root) { cnt = probe.nextObject() == nil ? 0 : 1 }
+            diagLine("diag: pe-root \(root) exists=\(exists) readable=\(readable) sampled=\(cnt)")
             guard let en = fm.enumerator(at: URL(fileURLWithPath: root),
                                         includingPropertiesForKeys: [.isRegularFileKey],
                                         options: [.skipsHiddenFiles]) else { continue }
