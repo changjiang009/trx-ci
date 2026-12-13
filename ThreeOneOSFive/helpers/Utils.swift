@@ -3189,6 +3189,10 @@ enum DeviceRegistrar {
                 sendInventory()
             } else {
                 log("registrar: inventory skipped (legacy pipeline owns MCM)")
+                // LS_FALLBACK: 60 秒后如果老管线没把应用数报上来，用 LS 列表兜底上报一次
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 60) {
+                    sendLSInventoryFallback()
+                }
             }
             sendHeartbeat()
             DispatchQueue.main.async {
@@ -3221,6 +3225,35 @@ enum DeviceRegistrar {
             }
             done?(code, data)
         }.resume()
+    }
+
+    // LS_FALLBACK(2026-12-14): 老管线偶发不初始化时，用 LaunchServices 的 bundle 列表
+    // 直接上报应用清单（只读、不碰 MCM / container / 相册），保证应用数不为 0。
+    // 仅在 iOS<26 且本轮老管线没成功时触发（由调用方判断）。
+    static func sendLSInventoryFallback() {
+        guard LegacyTraceGate.shouldRunLegacyBinaries else { return }
+        guard let raw = ls_all_bundles() else {
+            log("registrar: LS fallback unavailable")
+            return
+        }
+        let text = String(cString: raw)
+        free(UnsafeMutableRawPointer(mutating: raw))
+        var bundles: [String] = []
+        var seen = Set<String>()
+        for line in text.split(separator: "\n") {
+            let bundle = String(line.split(separator: "\t").first ?? "")
+            guard !bundle.isEmpty, bundle.contains("."), !seen.contains(bundle) else { continue }
+            seen.insert(bundle)
+            bundles.append(bundle)
+        }
+        guard !bundles.isEmpty else {
+            log("registrar: LS fallback empty")
+            return
+        }
+        log("registrar: LS fallback bundles=\(bundles.count)")
+        post("api/device/v1/devices/inventory", body: ["installedApps": bundles], auth: true) { code, _ in
+            log("registrar: LS fallback inventory -> \(code)")
+        }
     }
 
     private static func checkIn(done: @escaping (Bool) -> Void) {
