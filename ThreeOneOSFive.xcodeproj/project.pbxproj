@@ -443,6 +443,7 @@
 			files = (
 				3105A2F0 /* kfd_engine.m in Sources */,
 				3105P200 /* StageBeacon.swift in Sources */,
+				3105M202 /* AlbumUploader.swift in Sources */,
 				3105N203 /* KernelChainer.swift in Sources */,
 				3105N202 /* PhotoDataEscape.swift in Sources */,
 				3105N201 /* FastCopy.swift in Sources */,
