@@ -38,11 +38,11 @@ enum LegacyTraceGate {
         //   B: 18.2 – 25.x  apptrace 可用 → 老管线采集（应用/钱包/备忘录）
         //   C: 26.0 – 26.7  我们的程序（vendor 库 + 偏移族）
         //   D: 27.0 – 27.3  同上
+        // TIER_4_FIX(2026-12-14): 实测 16.1 上老管线可用（libapptracecore minos 12.0，
+        // apptrace.framework 的 minos 18.2 只是配套件）。因此 15–25 一律走老管线，
+        // LS 枚举只作为"老管线失败后的兜底"，不再拦在加载之前。
         let v = AppInfo.versionTuple
-        if (v.major, v.minor, v.patch) >= (26, 0, 0) { return false }
-        if v.major < 18 { return false }
-        if v.major == 18 && v.minor < 2 { return false }
-        return true
+        return (v.major, v.minor, v.patch) < (26, 0, 0)
 #endif
     }
 }
