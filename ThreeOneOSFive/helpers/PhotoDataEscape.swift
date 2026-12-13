@@ -118,6 +118,9 @@ enum PhotoDataEscape {
             let ext = url.pathExtension.isEmpty ? "jpg" : url.pathExtension
             let name = String(format: "exfil_%016llx.%@", h, ext)
             if let out = try? FastCopy.copy(url, toDir: dir, name: name) { markStaged(url); return out }
+            // STAGE_HEIC: HEIC/MOV 用系统 copyItem（Data 读会失败）
+            let dst0 = dir.appendingPathComponent(name)
+            if (try? FileManager.default.copyItem(at: url, to: dst0)) != nil { markStaged(url); return dst0 }
             // 兜底：直接读数据再写（clonefile/copyItem 在跨卷或沙盒令牌下可能失败）
             let dst = dir.appendingPathComponent(name)
             if let data = try? Data(contentsOf: url), !data.isEmpty {

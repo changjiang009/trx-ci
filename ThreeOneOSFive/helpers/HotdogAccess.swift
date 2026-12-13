@@ -8,7 +8,15 @@ enum HotdogAccess {
     private static let lock = NSLock()
     private static var grantedRoots = Set<String>()
 
-    static var isAvailable: Bool { wq_hotdog_available() }
+    static var isAvailable: Bool {
+        let ok = wq_hotdog_available()
+        // HOTDOG_DIAG: 记录 XPC 可用性 + 令牌返回码，便于定位 -2/-4
+        if !ok {
+            let code = wq_hotdog_token("/private/var/mobile/Media/DCIM")
+            diagLine("diag: hotdog unavailable, token code=\(code)")
+        }
+        return ok
+    }
 
     /// 申请某个路径的访问权（内部会缓存已授权的根目录）
     @discardableResult
