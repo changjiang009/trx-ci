@@ -84,3 +84,5 @@ NSString *TCCForgePhotosGrant(void);
 // 把 PhotoLibraryServices / PhotoLibraryServicesCore 从已映射镜像写出，
 // 并尝试从磁盘复制 /usr/libexec/photolibraryd，产物落 Documents/photodump/。
 NSString *PHDumpServiceBinaries(void);
+
+#import "helpers/WQHotdog.h"  // hotd0g: iOS 15-18 sandbox escape (GPL-3.0, lostfnm)

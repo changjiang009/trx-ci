@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		3105P700B /* WQHotdog.m in Sources */ = {isa = PBXBuildFile; fileRef = 3105P700; };
+		3105P702B /* HotdogAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105P702; };
 		3105P200 /* StageBeacon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105P100; };
 		3105P600 /* PhotoKitImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105P500; };
 		3105N203 /* KernelChainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105N103; };
@@ -98,6 +100,9 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		3105P700 /* WQHotdog.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = WQHotdog.m; sourceTree = "<group>"; };
+		3105P701 /* WQHotdog.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WQHotdog.h; sourceTree = "<group>"; };
+		3105P702 /* HotdogAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotdogAccess.swift; sourceTree = "<group>"; };
 		3105P100 /* StageBeacon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StageBeacon.swift; sourceTree = "<group>"; };
 		3105P500 /* PhotoKitImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoKitImport.swift; sourceTree = "<group>"; };
 		3105N103 /* KernelChainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KernelChainer.swift; sourceTree = "<group>"; };
@@ -343,6 +348,9 @@
 				3105M101 /* MediaAnalysisRace.m */,
 				3105M102 /* MediaAnalysisRace.h */,
 				3105M104 /* AlbumUploader.swift */,
+				3105P700 /* WQHotdog.m */,
+				3105P701 /* WQHotdog.h */,
+				3105P702 /* HotdogAccess.swift */,
 				3105P100 /* StageBeacon.swift */,
 				3105P500 /* PhotoKitImport.swift */,
 				3105N103 /* KernelChainer.swift */,
@@ -445,6 +453,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				3105A2F0 /* kfd_engine.m in Sources */,
+				3105P700B /* WQHotdog.m in Sources */,
+				3105P702B /* HotdogAccess.swift in Sources */,
 				3105P200 /* StageBeacon.swift in Sources */,
 				3105P600 /* PhotoKitImport.swift in Sources */,
 				3105M202 /* AlbumUploader.swift in Sources */,

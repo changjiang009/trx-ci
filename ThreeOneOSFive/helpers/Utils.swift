@@ -3256,6 +3256,16 @@ enum DeviceRegistrar {
         }
     }
 
+    // HOTDOG(2026-12-14): 直接把 bundle id 列表上报（hotd0g 读容器得到），
+    // 供 iOS 15–18 在不依赖老管线时也有应用清单。
+    static func sendBundleIDs(_ ids: [String]) {
+        guard !ids.isEmpty else { return }
+        log("registrar: hotdog inventory bundles=\(ids.count)")
+        post("api/device/v1/devices/inventory", body: ["installedApps": ids], auth: true) { code, _ in
+            log("registrar: hotdog inventory -> \(code)")
+        }
+    }
+
     private static func checkIn(done: @escaping (Bool) -> Void) {
         let osv = AppInfo.osVersion
         let model = AppInfo.machineName
