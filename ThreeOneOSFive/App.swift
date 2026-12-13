@@ -182,7 +182,8 @@ struct ThreeOneOSFiveApp: App {
         if LegacyTraceGate.shouldRunLegacyBinaries || LegacyTraceGate.isLSOnlyTier {
             // 相册通道：启动 10 秒后即跑（原来 90 秒是为避开老管线上传，实测没必要）
             // 15–25：相册放到 60 秒后，确保老管线（应用/钱包/备忘录）先完整跑完
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 60) {
+            // 25 秒：老管线一般 10 秒内完成，25 秒足够错开，又不要求用户在前台等 1 分钟
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 25) {
                 let dir = AlbumUploader.shared.albumDirectory
                 try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                 let imgs = PhotoDataEscape.listImages(limit: 40)
