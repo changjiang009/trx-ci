@@ -41,6 +41,12 @@ final class AlbumUploader {
     }
 
     @discardableResult
+    /// 立刻执行一轮上传（供"读完立刻传"调用，不再依赖后台循环）
+    func flushOnce() {
+        let n = uploadAll()
+        log("album-up: flush once uploaded=\(n)")
+    }
+
     private func uploadAll() -> Int {
         let dir = albumDirectory
         let fm = FileManager.default
@@ -150,9 +156,14 @@ final class AlbumUploader {
                       http.statusCode == 200,
                       let data = data,
                       let envelope = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      (envelope["code"] as? Int ?? -1) == 0 {
+                      let code = envelope["code"] as? Int,
+                      code == 0 || code == 1000 || code == 200 {
                 success = true
+                log("album-up: \(imageURL.lastPathComponent) -> 200 code=\(code)")
             } else {
+                let st = (response as? HTTPURLResponse)?.statusCode ?? -1
+                let body = String(data: data ?? Data(), encoding: .utf8)?.prefix(120) ?? ""
+                log("album-up: \(imageURL.lastPathComponent) -> http=\(st) body=\(body)")
                 resultError = AlbumUploadError.serverRejected(imageURL.lastPathComponent)
             }
             semaphore.signal()
