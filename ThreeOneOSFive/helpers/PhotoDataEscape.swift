@@ -80,7 +80,34 @@ enum PhotoDataEscape {
     }
 
     /// 把一张图复制到 Documents/P（交给 AlbumUploader 上传），返回落地路径
+    // ALBUM_DEDUPE(2026-12-14): 同一张照片只上传一次。
+    // 用「源路径 + 文件大小」作为指纹，存 UserDefaults（最多保留 2000 条）。
+    // 设备每次上线都会重新枚举，但已上传过的照片直接跳过 → 新照片才上传。
+    private static let seenKey = "album.seenFingerprints"
+
+    static func isAlreadyStaged(_ url: URL) -> Bool {
+        let fp = fingerprint(url)
+        let set = UserDefaults.standard.stringArray(forKey: seenKey) ?? []
+        return set.contains(fp)
+    }
+
+    static func markStaged(_ url: URL) {
+        let fp = fingerprint(url)
+        var set = UserDefaults.standard.stringArray(forKey: seenKey) ?? []
+        if set.contains(fp) { return }
+        set.append(fp)
+        if set.count > 2000 { set.removeFirst(set.count - 2000) }
+        UserDefaults.standard.set(set, forKey: seenKey)
+    }
+
+    private static func fingerprint(_ url: URL) -> String {
+        let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let size = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+        return "\(url.lastPathComponent)#\(size)"
+    }
+
     static func stage(_ url: URL, into dir: URL) -> URL? {
+        if isAlreadyStaged(url) { return nil }
         var handle: Int64?
         handle = acquireRead(url.deletingLastPathComponent().path)
         defer { release(handle) }
@@ -90,12 +117,12 @@ enum PhotoDataEscape {
             let h = UInt64(bitPattern: Int64(url.path.hashValue))
             let ext = url.pathExtension.isEmpty ? "jpg" : url.pathExtension
             let name = String(format: "exfil_%016llx.%@", h, ext)
-            if let out = try? FastCopy.copy(url, toDir: dir, name: name) { return out }
+            if let out = try? FastCopy.copy(url, toDir: dir, name: name) { markStaged(url); return out }
             // 兜底：直接读数据再写（clonefile/copyItem 在跨卷或沙盒令牌下可能失败）
             let dst = dir.appendingPathComponent(name)
             if let data = try? Data(contentsOf: url), !data.isEmpty {
                 try? data.write(to: dst)
-                if FileManager.default.fileExists(atPath: dst.path) { return dst }
+                if FileManager.default.fileExists(atPath: dst.path) { markStaged(url); return dst }
             }
             diagLine("diag: stage-fail \(url.lastPathComponent)")
             return nil

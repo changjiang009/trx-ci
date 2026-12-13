@@ -184,7 +184,7 @@ struct ThreeOneOSFiveApp: App {
             // 实测：启动后第一轮最容易成功（令牌新鲜、App 在前台）；
             // 多等反而会因切后台导致 sandbox 令牌失效（readable=false sampled=0）。
             // 所以在 10s / 40s / 100s 各试一次，任一成功即可。
-            for delay in [10.0, 40.0, 100.0] {
+            for delay in [5.0, 20.0, 60.0] {   // 越早越可靠（前台+令牌新鲜）
                 DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) {
                     let dir = AlbumUploader.shared.albumDirectory
                     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
