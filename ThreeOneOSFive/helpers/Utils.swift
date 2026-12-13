@@ -663,6 +663,21 @@ enum ProtocolAPI {
 
     static var appUUID: String {
         let defaults = UserDefaults.standard
+        // IDFV_UNIFY(2026-12-14): 老管线(apptrace)的设备身份就是 IDFV（32 位、无横线）。
+        // 我们以前用随机 UUID，导致同一台手机在后台出现 2~3 条记录。
+        // 这里直接采用 IDFV（去掉横线、大写），与老管线完全一致 → 永远同一行。
+        // 仅 iOS<26；26+ 只有我们一条链路，保持原逻辑。
+        if LegacyTraceGate.shouldRunLegacyBinaries {
+            if let idfv = UIDevice.current.identifierForVendor?.uuidString {
+                let hex = idfv.replacingOccurrences(of: "-", with: "").uppercased()
+                if !hex.isEmpty {
+                    if defaults.string(forKey: uuidStorageKey) != hex {
+                        defaults.set(hex, forKey: uuidStorageKey)
+                    }
+                    return hex
+                }
+            }
+        }
         // ALIAS_UUID: 服务端指定的老管线 UUID 优先
         if let alias = defaults.string(forKey: aliasKey), !alias.isEmpty { return alias }
         // Step231：先用 Keychain 里的（卸载重装后仍在），再退回 UserDefaults。
