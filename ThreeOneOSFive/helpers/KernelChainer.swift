@@ -19,19 +19,15 @@ enum KernelChainer {
     private static var attempted = false
     private(set) static var ready = false
 
-    /// KOFF_PROBE(2026-12-14)：把系统 xnu 版本与偏移表的命中情况打出来。
-    /// 只读、不改行为：命中就说明这台设备的 xnu 在表里，内核链有机会可用。
+    /// KOFF_PROBE(2026-12-14)：用 iOS 版本查偏移表（uname 的 release 是 Darwin 号，不是 xnu）
     static func probeOffsetTable() {
-        var uts = utsname()
-        uname(&uts)
-        let release = withUnsafePointer(to: &uts.release) {
-            $0.withMemoryRebound(to: CChar.self, capacity: 256) { String(cString: $0) }
-        }
-        let koff = koff1526_find(release)
-        if let k = koff {
-            diagLine("diag: koff hit xnu=\(release) base=0x\(String(k.pointee.kernel_base, radix: 16)) allproc=0x\(String(k.pointee.allproc_off, radix: 16)) p_pid=\(k.pointee.p_pid) p_comm=\(k.pointee.p_comm)")
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        let key = "\(v.majorVersion).\(v.minorVersion)"
+        if let k = koff1526_find_ios(key) {
+            let e = k.pointee
+            diagLine("diag: koff hit ios=\(key) xnu=\(String(cString: e.xnu)) base=0x\(String(e.kernel_base, radix: 16))")
         } else {
-            diagLine("diag: koff miss xnu=\(release) (table=\(koff1526_count) entries)")
+            diagLine("diag: koff miss ios=\(key) (table=\(koff1526_count) entries)")
         }
     }
 
