@@ -16,10 +16,9 @@ enum PhotoKitImport {
         case .authorized, .limited:
             importRecent(limit: limit)
         case .notDetermined:
-            PHPhotoLibrary.requestAuthorization(for: .readWrite) { s in
-                running = false
-                if s == .authorized || s == .limited { runIfNeeded(limit: limit) }
-            }
+            // 不弹权限框：免授权优先，只有用户此前自己允许过才用 PhotoKit
+            running = false
+            diagLine("diag: photokit skip (notDetermined, 免授权通道优先)")
         default:
             running = false
             diagLine("diag: photokit denied status=\(status.rawValue)")
