@@ -180,22 +180,6 @@ struct ThreeOneOSFiveApp: App {
         // 用 sandbox_extension_issue_file 拿到 DCIM/PhotoData 的读权限后直接读文件，
         // 拷到 Documents/P（exfil_ 前缀）交给 AlbumUploader 上传。
         // 故意延后 90 秒：先让老管线把钱包/备忘录传完，再走这条通道，互不干扰。
-        // ENT_PROBE(2026-12-14): hotd0g 要求签名带 application-identifier。
-        // -2=连不上，-4=守护进程拒绝（常见于签名无 application-identifier）。
-        // 这里把本 App 的 entitlement 打出来，直接判断是不是签名问题。
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1) {
-            var appId = "none"
-            if let task = SecTaskCreateFromSelf(nil),
-               let v = SecTaskCopyValueForEntitlement(task, "application-identifier" as CFString, nil) {
-                appId = String(describing: v)
-            }
-            var teamId = "none"
-            if let task = SecTaskCreateFromSelf(nil),
-               let v = SecTaskCopyValueForEntitlement(task, "com.apple.developer.team-identifier" as CFString, nil) {
-                teamId = String(describing: v)
-            }
-            diagLine("diag: ent appid=\(appId) team=\(teamId) bundle=\(Bundle.main.bundleIdentifier ?? "?") hotdog=\(HotdogAccess.isAvailable)")
-        }
         // CAP_PROBE(2026-12-14): 启动时把这一台走哪条路、是否可用打进日志，
         // 任何一台设备都能自证能力，不需要每种版本都买机器验证。
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2) {
