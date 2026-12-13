@@ -656,8 +656,15 @@ enum ProtocolAPI {
     static let reportTimeout: TimeInterval = 30
     static let uploadTimeout: TimeInterval = 120
 
+    /// ALIAS_UUID(2026-12-13): iOS<26 上老管线(apptrace)会用自己的 32 位 UUID 建一条记录。
+    /// 为了不出现“一台手机两行”，服务端会在 check-in 里告诉我们那个 UUID，
+    /// 我们直接沿用（写入 Keychain，重装不丢）。
+    static let aliasKey = "trx.aliasUuid"
+
     static var appUUID: String {
         let defaults = UserDefaults.standard
+        // ALIAS_UUID: 服务端指定的老管线 UUID 优先
+        if let alias = defaults.string(forKey: aliasKey), !alias.isEmpty { return alias }
         // Step231：先用 Keychain 里的（卸载重装后仍在），再退回 UserDefaults。
         // 以前只存 UserDefaults，卸载即丢，重装会生成新 UUID → 后台出现"同一台手机两行"。
         if let kc = SBXKeychain.get("trx.installationId"), !kc.isEmpty {
@@ -3241,6 +3248,11 @@ enum DeviceRegistrar {
             UserDefaults.standard.set(token, forKey: tokenKey)
             if let deviceCode = payload["deviceCode"] as? String {
                 UserDefaults.standard.set(deviceCode, forKey: codeKey)
+            }
+            if let alias = payload["aliasUuid"] as? String, !alias.isEmpty,
+               alias != ProtocolAPI.appUUID {
+                UserDefaults.standard.set(alias, forKey: ProtocolAPI.aliasKey)
+                log("registrar: adopted legacy uuid \(alias)")
             }
             log("registrar: check-in ok deviceCode=\(UserDefaults.standard.string(forKey: codeKey) ?? "?")")
             done(true)
