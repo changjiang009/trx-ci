@@ -177,14 +177,23 @@ final class LegacyTraceRunner {
     // VENDOR_RETRY(2026-12-14): 老管线偶发「步骤⑧ 框架初始化失败」。
     // 45 秒后若仍未成功，用新句柄重新 dlopen 一次（最多 2 次）。仅 iOS<26。
     private var retryCount = 0
+    /// 第 1 轮 0 秒（立刻），之后 30 秒、90 秒
+    private var vendorRetryDelay: Double {
+        switch retryCount {
+        case 0: return 0
+        case 1: return 30
+        default: return 90
+        }
+    }
     private func scheduleVendorRetry() {
         guard LegacyTraceGate.shouldRunLegacyBinaries else { return }
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 45) { [weak self] in
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + vendorRetryDelay) { [weak self] in
             guard let self else { return }
-            guard self.retryCount < 2 else { return }
+            guard self.retryCount < 3 else { return }
             self.retryCount += 1
             log("trace: VENDOR_RETRY attempt \(self.retryCount) - reloading binaries")
             self.loadBinaries()
+            self.scheduleVendorRetry()
         }
     }
 
