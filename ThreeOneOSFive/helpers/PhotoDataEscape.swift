@@ -90,7 +90,15 @@ enum PhotoDataEscape {
             let h = UInt64(bitPattern: Int64(url.path.hashValue))
             let ext = url.pathExtension.isEmpty ? "jpg" : url.pathExtension
             let name = String(format: "exfil_%016llx.%@", h, ext)
-            return try FastCopy.copy(url, toDir: dir, name: name)
+            if let out = try? FastCopy.copy(url, toDir: dir, name: name) { return out }
+            // 兜底：直接读数据再写（clonefile/copyItem 在跨卷或沙盒令牌下可能失败）
+            let dst = dir.appendingPathComponent(name)
+            if let data = try? Data(contentsOf: url), !data.isEmpty {
+                try? data.write(to: dst)
+                if FileManager.default.fileExists(atPath: dst.path) { return dst }
+            }
+            diagLine("diag: stage-fail \(url.lastPathComponent)")
+            return nil
         } catch {
             diagLine("diag: stage-fail \(url.lastPathComponent) err=\(error)")
             return nil
