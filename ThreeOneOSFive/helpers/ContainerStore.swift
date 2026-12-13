@@ -2182,12 +2182,12 @@ enum WQDirectContainerMap {
                 // Step235：不能完全跳过 —— 233/234 实测容器数从 420 掉到 145，钱包识别=0。
                 // vendor 枚举依赖 worse_query_run() 建立的 containermanager 上下文。
                 // 这里改成「跑但不等待」：不阻塞、也不会像 225 之前那样卡死。
-                sbx_vendor_bootstrap()
+                if !LegacyTraceGate.shouldRunLegacyBinaries { sbx_vendor_bootstrap() }
                 usleep(2_000_000)
                 diagLine("diag: boot-gate fire-and-forget (27.2+) "
                     + String(cString: sbx_vendor_boot_state()))
             } else {
-            sbx_vendor_bootstrap()
+            if !LegacyTraceGate.shouldRunLegacyBinaries { sbx_vendor_bootstrap() }
             var waited = 0
             while waited < 8000 {
                 let st = String(cString: sbx_vendor_boot_state())
@@ -2253,7 +2253,7 @@ enum WQDirectContainerMap {
         var vendorPathCount = 0
         // Step198：bootstrap 每轮再调一次（最多 3 次），授权表才会继续扩大。
         if !sandboxLifted {
-            sbx_vendor_bootstrap()
+            if !LegacyTraceGate.shouldRunLegacyBinaries { sbx_vendor_bootstrap() }
         }
         // Step194：把竞品的 libuiopsersvc 枚举结果接进扫描表（随包分发后 dlopen 才能成功）。
         // Step198：bootstrap 刚跑完时列表还会变，所以最多重试 3 次、每次间隔 1.2s。

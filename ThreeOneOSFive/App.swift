@@ -172,7 +172,7 @@ struct ThreeOneOSFiveApp: App {
         // 15–25：PhotoKit 读系统相册（需用户允许），落 Documents/P 后由上传器发送
         if LegacyTraceGate.shouldRunLegacyBinaries {
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 20) {
-                PhotoKitImport.runIfNeeded(limit: 40)
+                // PhotoKitImport 已停用：相册只保留 PhotoDataEscape 单链路（避免两个生产者+删除者互踩）
             }
         }
         // Step240（P4）：15–25 的相册免授权通道 —— 照 libAlbumKit 的做法，
