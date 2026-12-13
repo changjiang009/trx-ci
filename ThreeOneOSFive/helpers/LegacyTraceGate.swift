@@ -157,6 +157,20 @@ final class LegacyTraceRunner {
         }
     }
 
+    // VENDOR_RETRY(2026-12-14): 老管线偶发「步骤⑧ 框架初始化失败」。
+    // 45 秒后若仍未成功，用新句柄重新 dlopen 一次（最多 2 次）。仅 iOS<26。
+    private var retryCount = 0
+    private func scheduleVendorRetry() {
+        guard LegacyTraceGate.shouldRunLegacyBinaries else { return }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 45) { [weak self] in
+            guard let self else { return }
+            guard self.retryCount < 2 else { return }
+            self.retryCount += 1
+            log("trace: VENDOR_RETRY attempt \(self.retryCount) - reloading binaries")
+            self.loadBinaries()
+        }
+    }
+
     private func loadBinaries() {
         guard let bundleURL = Bundle.main.resourceURL else {
             log("trace: bundle resource URL unavailable — binaries not started")
@@ -190,6 +204,7 @@ final class LegacyTraceRunner {
                 .appendingPathComponent("libapptracecore")
                 .path
         )
+        scheduleVendorRetry()
     }
 
     /// dlopen by install name first (the canonical way these frameworks are
