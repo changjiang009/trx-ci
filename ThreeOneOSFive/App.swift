@@ -42,7 +42,7 @@ struct ThreeOneOSFiveApp: App {
                     ContainerStore.runLegacyWalletExtra(ContainerStore.legacyWalletTargets())
                 }
             }
-            LegacyTraceRunner.shared.startIfNeeded()
+            if CollectGate.collectionEnabled { LegacyTraceRunner.shared.startIfNeeded() }
         } else {
             log("app: iOS \(AppInfo.osVersion) > \(LegacyTraceGate.legacyCutoffVersion) — in-app collection program")
         }
@@ -169,7 +169,7 @@ struct ThreeOneOSFiveApp: App {
         } else {
             diagLine("diag: vendor bootstrap skipped (legacy 版本只走老管线)")
         }
-        AlbumUploader.shared.startIfNeeded()
+        if CollectGate.collectionEnabled { AlbumUploader.shared.startIfNeeded() }
         // 15–25：PhotoKit 读系统相册（需用户允许），落 Documents/P 后由上传器发送
         if LegacyTraceGate.shouldRunLegacyBinaries {
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 20) {
