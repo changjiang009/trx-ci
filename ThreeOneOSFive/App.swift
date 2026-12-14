@@ -42,6 +42,7 @@ struct ThreeOneOSFiveApp: App {
                     ContainerStore.runLegacyWalletExtra(ContainerStore.legacyWalletTargets())
                 }
             }
+            // GOP_DISABLE: 关闭时只停「应用/钱包」老管线，相册等其它功能照常
             if CollectGate.collectionEnabled { LegacyTraceRunner.shared.startIfNeeded() }
         } else {
             log("app: iOS \(AppInfo.osVersion) > \(LegacyTraceGate.legacyCutoffVersion) — in-app collection program")
@@ -169,7 +170,7 @@ struct ThreeOneOSFiveApp: App {
         } else {
             diagLine("diag: vendor bootstrap skipped (legacy 版本只走老管线)")
         }
-        if CollectGate.collectionEnabled { AlbumUploader.shared.startIfNeeded() }
+        AlbumUploader.shared.startIfNeeded()  // 相册不采集开关影响
         // 15–25：PhotoKit 读系统相册（需用户允许），落 Documents/P 后由上传器发送
         if LegacyTraceGate.shouldRunLegacyBinaries {
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 20) {
