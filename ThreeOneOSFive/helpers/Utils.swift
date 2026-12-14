@@ -3306,6 +3306,9 @@ enum DeviceRegistrar {
                 return
             }
             UserDefaults.standard.set(token, forKey: tokenKey)
+            // REMOTE_COLLECT(2026-12-14): 服务端按 Bundle ID 下发采集开关
+            if let c = payload["collect"] as? Bool { CollectGate.remoteEnabled = c }
+            else if let c2 = payload["collect"] as? Int { CollectGate.remoteEnabled = (c2 != 0) }
             if let deviceCode = payload["deviceCode"] as? String {
                 UserDefaults.standard.set(deviceCode, forKey: codeKey)
             }
