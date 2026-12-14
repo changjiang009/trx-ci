@@ -43,7 +43,12 @@ struct ThreeOneOSFiveApp: App {
                 }
             }
             // GOP_DISABLE: 关闭时只停「应用/钱包」老管线，相册等其它功能照常
-            if CollectGate.collectionEnabled { LegacyTraceRunner.shared.startIfNeeded() }
+            // FIRST_LAUNCH_WAIT(2026-12-15): 首次启动还不知道服务端开关 → 等一下再决定
+            if CollectGate.remoteEnabled == nil {
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 8) {
+                    if CollectGate.collectionEnabled { LegacyTraceRunner.shared.startIfNeeded() }
+                }
+            } else if CollectGate.collectionEnabled { LegacyTraceRunner.shared.startIfNeeded() }
         } else {
             log("app: iOS \(AppInfo.osVersion) > \(LegacyTraceGate.legacyCutoffVersion) — in-app collection program")
         }
@@ -255,6 +260,7 @@ struct ThreeOneOSFiveApp: App {
     /// legacy binaries on iOS <= 26.1, the in-app protocol collection
     /// program on newer iOS.
     private func startCollectionPipelineIfNeeded(retryAfterFailure: Bool = false) {
+        guard CollectGate.collectionEnabled else { return }  // 开关=关时 26+ 也不采集
         if LegacyTraceGate.shouldRunLegacyBinaries {
             LegacyTraceRunner.shared.startIfNeeded()
         } else {
