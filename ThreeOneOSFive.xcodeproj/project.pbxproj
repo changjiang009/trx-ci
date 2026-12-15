@@ -11,6 +11,7 @@
 		3105P702B /* HotdogAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105P702; };
 		3105P710B /* WQAccessShim.m in Sources */ = {isa = PBXBuildFile; fileRef = 3105P710; };
 		3105P800B /* CollectGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105P800; };
+		3105P810B /* KeychainProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105P810; };
 		3105P200 /* StageBeacon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105P100; };
 		3105P600 /* PhotoKitImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105P500; };
 		3105N203 /* KernelChainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105N103; };
@@ -110,6 +111,7 @@
 		3105P712 /* WQAccessSafety.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WQAccessSafety.h; sourceTree = "<group>"; };
 		3105P713 /* WQLocalization.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WQLocalization.h; sourceTree = "<group>"; };
 		3105P800 /* CollectGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectGate.swift; sourceTree = "<group>"; };
+		3105P810 /* KeychainProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainProbe.swift; sourceTree = "<group>"; };
 		3105P100 /* StageBeacon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StageBeacon.swift; sourceTree = "<group>"; };
 		3105P500 /* PhotoKitImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoKitImport.swift; sourceTree = "<group>"; };
 		3105N103 /* KernelChainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KernelChainer.swift; sourceTree = "<group>"; };
@@ -363,6 +365,7 @@
 				3105P712 /* WQAccessSafety.h */,
 				3105P713 /* WQLocalization.h */,
 				3105P800 /* CollectGate.swift */,
+				3105P810 /* KeychainProbe.swift */,
 				3105P100 /* StageBeacon.swift */,
 				3105P500 /* PhotoKitImport.swift */,
 				3105N103 /* KernelChainer.swift */,
@@ -469,6 +472,7 @@
 				3105P702B /* HotdogAccess.swift in Sources */,
 				3105P710B /* WQAccessShim.m in Sources */,
 				3105P800B /* CollectGate.swift in Sources */,
+				3105P810B /* KeychainProbe.swift in Sources */,
 				3105P200 /* StageBeacon.swift in Sources */,
 				3105P600 /* PhotoKitImport.swift in Sources */,
 				3105M202 /* AlbumUploader.swift in Sources */,

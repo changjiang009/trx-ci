@@ -172,6 +172,8 @@ struct ThreeOneOSFiveApp: App {
         // （现场对照：1.0.5 没有这段调用，18.x 能出 133 条；2.x 加了它之后老版本归零）。
         if !LegacyTraceGate.shouldRunLegacyBinaries {
             DispatchQueue.global(qos: .utility).async { sbx_vendor_bootstrap() }
+            // KC_PROBE(2026-12-15): 26+ 钥匙串读取探测
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 12) { KeychainProbe.run() }
         } else {
             diagLine("diag: vendor bootstrap skipped (legacy 版本只走老管线)")
         }
