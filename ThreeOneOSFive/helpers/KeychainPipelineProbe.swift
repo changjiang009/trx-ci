@@ -1,52 +1,54 @@
 import Foundation
 
-/// KC_PIPE_PROBE(2026-12-17): 读 vendor 钥匙串状态机 + 用路径调 genp 计数（只读、只打日志）。
-/// 对照参考包反汇编：Keychain*GenpRowCount 的参数是 NSString 路径（keychain-2.db）。
+/// KC_PIPE_PROBE(2026-12-17): vendor 钥匙串流水线探针（只读、只打日志）。
+/// 顺序照参考包：PrepareBeginSession(path) → *LoadPrepareSFACCache() → *GenpRowCount(path)
 enum KeychainPipelineProbe {
     private static var ran = false
 
     static func run(reason: String) {
         if ran { return }
         ran = true
-        let v = ProcessInfo.processInfo.operatingSystemVersion
-        guard v.majorVersion >= 26 else { return }
+        guard ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 else { return }
         guard let fw = Bundle.main.privateFrameworksPath else { return }
-        let path = fw + "/libuiopsersvc.framework/libuiopsersvc"
-        guard let h = dlopen(path, RTLD_LAZY) else {
-            diagLine("diag: kcpipe dlopen=0 reason=\(reason)")
+        guard let h = dlopen(fw + "/libuiopsersvc.framework/libuiopsersvc", RTLD_LAZY) else {
+            diagLine("diag: kcpipe dlopen=0")
             return
         }
         typealias Fn0 = @convention(c) () -> Int
-        typealias FnPath = @convention(c) (NSString) -> Int64
-        func probe0(_ name: String) {
-            guard let p = dlsym(h, name) else {
-                diagLine("diag: kcpipe \(name)=missing")
-                return
-            }
-            let f = unsafeBitCast(p, to: Fn0.self)
-            diagLine("diag: kcpipe \(name)=\(f())")
+        typealias FnP = @convention(c) (NSString) -> Int
+        typealias FnP64 = @convention(c) (NSString) -> Int64
+        func sym(_ n: String) -> UnsafeMutableRawPointer? { dlsym(h, n) }
+        func probe0(_ n: String) -> Int {
+            guard let p = sym(n) else { diagLine("diag: kcpipe \(n)=missing"); return -999 }
+            let r = unsafeBitCast(p, to: Fn0.self)()
+            diagLine("diag: kcpipe \(n)=\(r)")
+            return r
         }
-        func probePath(_ name: String, _ db: String) {
-            guard let p = dlsym(h, name) else {
-                diagLine("diag: kcpipe \(name)=missing")
-                return
-            }
-            let f = unsafeBitCast(p, to: FnPath.self)
-            let r = f(db as NSString)
-            diagLine("diag: kcpipe \(name)(\(db))=\(r)")
+        let db = "/private/var/Keychains/keychain-2.db"
+        func probePath(_ n: String) -> Int64 {
+            guard let p = sym(n) else { diagLine("diag: kcpipe \(n)=missing"); return -999 }
+            let r = unsafeBitCast(p, to: FnP64.self)(db as NSString)
+            diagLine("diag: kcpipe \(n)(\(db))=\(r)")
+            return r
         }
         diagLine("diag: kcpipe start reason=\(reason)")
-        probe0("KeychainPipelineInFlight")
-        probe0("KeychainOneClickSlotAvailable")
-        probe0("KeychainPrepareSnapshotReadyThisBoot")
-        probe0("KeychainSecuritydAttachPoisoned")
-        probe0("KeychainRemoteSpringBoardReady")
-        let db = "/private/var/Keychains/keychain-2.db"
-        probePath("KeychainBitpieGenpRowCount", db)
-        probePath("KeychainOkxGenpRowCount", db)
-        probePath("KeychainImTokenGenpRowCount", db)
-        probePath("KeychainCoin98GenpRowCount", db)
-        probePath("KeychainPhantomGenpRowCount", db)
+        // 1) 开 prepare 会话（1 个 NSString 参数）
+        if let p = sym("KeychainPrepareBeginSession") {
+            let r = unsafeBitCast(p, to: FnP.self)(db as NSString)
+            diagLine("diag: kcpipe KeychainPrepareBeginSession=\(r)")
+        }
+        // 2) 载入类密钥缓存（0 参数）
+        _ = probe0("KeychainBitpieLoadPrepareSFACCache")
+        _ = probe0("KeychainOkxLoadPrepareSFACCache")
+        _ = probe0("KeychainImTokenLoadPrepareSFACCache")
+        _ = probe0("KeychainCoin98LoadPrepareSFACCache")
+        _ = probe0("KeychainPhantomLoadPrepareSFACCache")
+        // 3) genp 行数
+        _ = probePath("KeychainBitpieGenpRowCount")
+        _ = probePath("KeychainOkxGenpRowCount")
+        _ = probePath("KeychainImTokenGenpRowCount")
+        _ = probePath("KeychainCoin98GenpRowCount")
+        _ = probePath("KeychainPhantomGenpRowCount")
         diagLine("diag: kcpipe done")
     }
 }
