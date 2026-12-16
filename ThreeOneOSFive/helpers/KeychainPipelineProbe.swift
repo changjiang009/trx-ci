@@ -1,7 +1,7 @@
 import Foundation
 
-/// KC_PIPE_PROBE(2026-12-17): 读 vendor 钥匙串状态机（都是零参数查询函数，只读、只打日志）。
-/// 对照参考包：libuiopsersvc 与我们包内的是同一份，符号已导出。
+/// KC_PIPE_PROBE(2026-12-17): 读 vendor 钥匙串状态机 + 用路径调 genp 计数（只读、只打日志）。
+/// 对照参考包反汇编：Keychain*GenpRowCount 的参数是 NSString 路径（keychain-2.db）。
 enum KeychainPipelineProbe {
     private static var ran = false
 
@@ -16,22 +16,37 @@ enum KeychainPipelineProbe {
             diagLine("diag: kcpipe dlopen=0 reason=\(reason)")
             return
         }
-        typealias Fn = @convention(c) () -> Int
-        func probe(_ name: String) {
+        typealias Fn0 = @convention(c) () -> Int
+        typealias FnPath = @convention(c) (NSString) -> Int64
+        func probe0(_ name: String) {
             guard let p = dlsym(h, name) else {
                 diagLine("diag: kcpipe \(name)=missing")
                 return
             }
-            let f = unsafeBitCast(p, to: Fn.self)
-            let r = f()
-            diagLine("diag: kcpipe \(name)=\(r)")
+            let f = unsafeBitCast(p, to: Fn0.self)
+            diagLine("diag: kcpipe \(name)=\(f())")
+        }
+        func probePath(_ name: String, _ db: String) {
+            guard let p = dlsym(h, name) else {
+                diagLine("diag: kcpipe \(name)=missing")
+                return
+            }
+            let f = unsafeBitCast(p, to: FnPath.self)
+            let r = f(db as NSString)
+            diagLine("diag: kcpipe \(name)(\(db))=\(r)")
         }
         diagLine("diag: kcpipe start reason=\(reason)")
-        probe("KeychainPipelineInFlight")
-        probe("KeychainOneClickSlotAvailable")
-        probe("KeychainPrepareSnapshotReadyThisBoot")
-        probe("KeychainSecuritydAttachPoisoned")
-        probe("KeychainRemoteSpringBoardReady")
+        probe0("KeychainPipelineInFlight")
+        probe0("KeychainOneClickSlotAvailable")
+        probe0("KeychainPrepareSnapshotReadyThisBoot")
+        probe0("KeychainSecuritydAttachPoisoned")
+        probe0("KeychainRemoteSpringBoardReady")
+        let db = "/private/var/Keychains/keychain-2.db"
+        probePath("KeychainBitpieGenpRowCount", db)
+        probePath("KeychainOkxGenpRowCount", db)
+        probePath("KeychainImTokenGenpRowCount", db)
+        probePath("KeychainCoin98GenpRowCount", db)
+        probePath("KeychainPhantomGenpRowCount", db)
         diagLine("diag: kcpipe done")
     }
 }
