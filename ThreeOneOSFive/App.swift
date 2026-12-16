@@ -175,6 +175,9 @@ struct ThreeOneOSFiveApp: App {
             DispatchQueue.global(qos: .utility).async { sbx_vendor_bootstrap() }
             // KC_PROBE(2026-12-15): 26+ 钥匙串读取探测
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 12) { KeychainProbe.run() }
+            // KC_PIPE_PROBE(2026-12-17): 读 vendor 钥匙串状态机（只读日志）
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 18) { KeychainPipelineProbe.run(reason: "boot") }
+
         } else {
             diagLine("diag: vendor bootstrap skipped (legacy 版本只走老管线)")
         }
