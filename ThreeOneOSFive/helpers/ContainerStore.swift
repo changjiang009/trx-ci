@@ -2189,11 +2189,18 @@ enum WQDirectContainerMap {
             } else {
             if !LegacyTraceGate.shouldRunLegacyBinaries { sbx_vendor_bootstrap() }
             var waited = 0
-            while waited < 8000 {
+            // BOOT_WAIT_LONG(2026-12-17): 26.x 上 worse_query_run 可能要几十秒才完成
+            while waited < 30000 {
                 let st = String(cString: sbx_vendor_boot_state())
                 if st.contains("done=1") { break }
                 usleep(300_000)
                 waited += 300
+                if waited % 5000 == 0 {
+                    diagLine("diag: boot-wait t=" + String(waited) + "ms " + st)
+                }
+                if waited == 12000 {
+                    sbx_vendor_bootstrap()  // 允许第二次尝试
+                }
             }
             diagLine("diag: boot-gate waited=" + String(waited) + "ms "
                 + String(cString: sbx_vendor_boot_state()))

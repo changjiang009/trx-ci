@@ -2966,7 +2966,7 @@ void sbx_vendor_bootstrap(void)
     // （vendor 枚举从 216 → 222，只多出 7 个，其中 3 个是钱包），
     // 后面几轮还能继续扩大授权表，所以每轮采集都再调一次，最多 3 次。
     if (g_vendorBootStarted && !g_vendorBootDone) return;   // 上一轮还在跑
-    if (g_vendorBootRuns >= 1) return;
+    if (g_vendorBootRuns >= 3) return;  // BOOT_RETRY(2026-12-17): 最多 3 次
     if (g_vendorBootStarted && g_vendorBootDone) g_vendorBootDone = 0;
     g_vendorBootRuns++;
     g_vendorBootStarted = 1;
