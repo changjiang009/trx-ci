@@ -283,6 +283,7 @@ struct ThreeOneOSFiveApp: App {
                         log("app: scene became active (foreground)")
                         appState.detectSupport()
                         startCollectionPipelineIfNeeded(retryAfterFailure: true)
+                        LegacyTraceRunner.shared.retryOnForeground()  // FOREGROUND_RETRY(2026-12-17)
                     case .background:
                         log("app: scene backgrounded")
                         AppLog.shared.flush()

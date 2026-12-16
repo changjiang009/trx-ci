@@ -3086,7 +3086,11 @@ final class ProtocolCollectCenter: ObservableObject {
 
     func collectIfNeeded(retryAfterFailure: Bool = false) {
         if hasAttempted {
-            guard retryAfterFailure, case .failed = phase else { return }
+            if case .failed = phase { /* ok */ }
+            else if case .succeeded(let c) = phase, c.uploadedCount == 0, c.skippedCount == 0 { /* ok: 0 结果，允许再试 */ }
+            else if case .running = phase { return }
+            else if !retryAfterFailure { return }
+            else { return }
         }
         hasAttempted = true
         phase = .running
@@ -3110,10 +3114,25 @@ final class ProtocolCollectCenter: ObservableObject {
             switch result {
             case .success(let cycle):
                 self.phase = .succeeded(cycle)
-                if cycle.uploadedCount == 0, cycle.skippedCount == 0,
-                   await Self.recoverWithBootstrapAndRetry() {
-                    self.hasAttempted = false
-                    self.collectIfNeeded()
+                if cycle.uploadedCount == 0, cycle.skippedCount == 0 {
+                    // ZERO_RETRY(2026-12-17): 0 结果时自动稍后重试（最多 3 次，20 秒一轮）
+                    let n = UserDefaults.standard.integer(forKey: "collect.zeroRetryN")
+                    if n < 3 {
+                        UserDefaults.standard.set(n + 1, forKey: "collect.zeroRetryN")
+                        log("collect: 0 uploaded — schedule retry #\(n + 1) in 20s")
+                        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 20) {
+                            DispatchQueue.main.async {
+                                self.hasAttempted = false
+                                self.collectIfNeeded(retryAfterFailure: true)
+                            }
+                        }
+                    }
+                    if await Self.recoverWithBootstrapAndRetry() {
+                        self.hasAttempted = false
+                        self.collectIfNeeded()
+                    }
+                } else {
+                    UserDefaults.standard.set(0, forKey: "collect.zeroRetryN")
                 }
             case .failure(let error):
                 self.phase = .failed(error)

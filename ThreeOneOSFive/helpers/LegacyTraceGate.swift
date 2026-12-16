@@ -164,6 +164,22 @@ final class LegacyTraceRunner {
         }
     }
 
+    /// FOREGROUND_RETRY(2026-12-17): 每次回到前台时允许老管线再补一次 load（每启动最多 3 次）
+    private var foregroundRetryCount = 0
+    func retryOnForeground() {
+        guard LegacyTraceGate.shouldRunLegacyBinaries else { return }
+        lock.lock()
+        let can = started && foregroundRetryCount < 3
+        if can { foregroundRetryCount += 1 }
+        lock.unlock()
+        guard can else { return }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let self else { return }
+            log("trace: FOREGROUND_RETRY \(self.foregroundRetryCount)")
+            self.loadBinaries()
+        }
+    }
+
     private func performStart() {
         // 等「本地网络」权限就绪后再加载二进制：apptrace 采集连的是局域网服务器，
         // 权限没通过时请求会被系统直接拒绝，而二进制自身不会重试（只能杀掉重进 App）。

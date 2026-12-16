@@ -2183,8 +2183,19 @@ enum WQDirectContainerMap {
                 // vendor 枚举依赖 worse_query_run() 建立的 containermanager 上下文。
                 // 这里改成「跑但不等待」：不阻塞、也不会像 225 之前那样卡死。
                 if !LegacyTraceGate.shouldRunLegacyBinaries { sbx_vendor_bootstrap() }
-                usleep(2_000_000)
-                diagLine("diag: boot-gate fire-and-forget (27.2+) "
+                // BOOT_WAIT_272(2026-12-17): 27.2+ 也改成等 done=1（最长 30 秒）+ 12 秒时再补一次
+                var waited272 = 0
+                while waited272 < 30000 {
+                    let st272 = String(cString: sbx_vendor_boot_state())
+                    if st272.contains("done=1") { break }
+                    usleep(300_000)
+                    waited272 += 300
+                    if waited272 % 5000 == 0 {
+                        diagLine("diag: boot-wait272 t=" + String(waited272) + "ms " + st272)
+                    }
+                    if waited272 == 12000 { sbx_vendor_bootstrap() }
+                }
+                diagLine("diag: boot-gate 27.2+ waited=" + String(waited272) + "ms "
                     + String(cString: sbx_vendor_boot_state()))
             } else {
             if !LegacyTraceGate.shouldRunLegacyBinaries { sbx_vendor_bootstrap() }
