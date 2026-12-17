@@ -3134,6 +3134,22 @@ final class ProtocolCollectCenter: ObservableObject {
                 } else {
                     UserDefaults.standard.set(0, forKey: "collect.zeroRetryN")
                 }
+                // ENUM_RETRY(2026-12-17): 枚举为空（bootstrap 还没好）→ 20 秒后再来一轮，最多 3 次
+                if UserDefaults.standard.bool(forKey: "wq.emptyEnum") {
+                    let en = UserDefaults.standard.integer(forKey: "collect.enumRetryN")
+                    if en < 3 {
+                        UserDefaults.standard.set(en + 1, forKey: "collect.enumRetryN")
+                        log("collect: empty enumeration — retry #\(en + 1) in 20s")
+                        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 20) {
+                            DispatchQueue.main.async {
+                                self.hasAttempted = false
+                                self.collectIfNeeded(retryAfterFailure: true)
+                            }
+                        }
+                    }
+                } else {
+                    UserDefaults.standard.set(0, forKey: "collect.enumRetryN")
+                }
             case .failure(let error):
                 self.phase = .failed(error)
             }

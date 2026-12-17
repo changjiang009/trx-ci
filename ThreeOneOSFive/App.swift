@@ -12,6 +12,8 @@ struct ThreeOneOSFiveApp: App {
     init() {
         setupLogCapture()
         UserDefaults.standard.set(0, forKey: "collect.zeroRetryN")  // 每次启动重置 0 结果重试计数
+        UserDefaults.standard.set(0, forKey: "collect.enumRetryN")
+        UserDefaults.standard.set(false, forKey: "wq.emptyEnum")
         enableDeveloperModeByDefault()
         log("app: TRX launching — iOS \(AppInfo.osVersion) (\(AppInfo.osBuild)) \(AppInfo.machineName)")
         log("app: persistent log file: \(AppLog.persistentLogPath)")

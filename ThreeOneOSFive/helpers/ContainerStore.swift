@@ -2276,6 +2276,7 @@ enum WQDirectContainerMap {
                 usleep(2_000_000)
             }
             if !vendorText.isEmpty {
+                UserDefaults.standard.set(false, forKey: "wq.emptyEnum")
                 vendorPathCount = 1
                 var vendorAdded = 0
                 for line in vendorText.split(separator: "
@@ -2302,6 +2303,7 @@ enum WQDirectContainerMap {
                 diagLine("diag: vendor-new [" + newIDs.prefix(14).joined(separator: ",") + "]")
             } else {
                 diagLine("diag: vendor-wait gave up after 30s")
+                UserDefaults.standard.set(true, forKey: "wq.emptyEnum")
             }
         }
 
