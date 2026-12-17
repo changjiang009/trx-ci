@@ -1,23 +1,13 @@
 import Foundation
 
-/// 采集路由选择器：按 iOS 分支决定容器采集路径的尝试顺序。
-/// 参考包 libWalletExt 的版本分支键（容器数据库布局）：26.5 / 27.0 / 27.2 / 27.3
-/// （没有 26.0–26.4 键 → 同一档；27.0–27.1 也同档）
-/// 我们的实际走法：<26 apptrace；26.x MCM class-2 lease；27.x wq-direct（现代）。
-/// 真机验证按“分支代表机”：26.x / 27.0-27.1 / 27.2 / 27.3 / 15–18，不用逐个小版本测。
-enum CollectRoute: String {
-    case mha = "mha"
-    case wq = "wq"
-    case mcm = "mcm"
-    case layout = "layout"
-}
-
-struct CollectRoutePlan {
-    let iOS: String
-    let order: [CollectRoute]
-    let note: String
-}
-
+/// 采集路由（按机制，与参考包 worse_query 的口径一致）：
+///   <=15/16.x  内核（kfd）
+///   17/18.x    App Group + sandbox_extension_issue_file
+///   26.x        worse_query（flags 1<<35 + geod）
+///   27.x        worse_query（flags 1<<39；27.0–27.3 同一份代码）
+///   MHA 包名 <=27.1 → MCM（仅 MHA 包）；非 MHA 包 15–25 走 apptrace。
+/// 注意：libWalletExt 的 26.5 / 27.0 / 27.2 / 27.3 是容器数据库布局键，不是采集路由；
+///       之前把它当路由档位写错过（见 commit b2c100c 回退）。
 enum CollectRouteSelector {
 
     static func plan(ios: String, hostIsMHA: Bool) -> CollectRoutePlan {
