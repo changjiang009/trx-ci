@@ -859,6 +859,8 @@ jobs:
             cp -R ThreeOneOSFive/vendor/libuiopsersvc.framework "$APP/Frameworks/" || true
             cp ThreeOneOSFive/vendor/libchoma.dylib "$APP/" || true
             cp ThreeOneOSFive/vendor/libWalletExt.dylib "$APP/Frameworks/" || true
+            cp ThreeOneOSFive/kfdhelper/trxkfdhelper "$APP/Frameworks/" || true
+            chmod +x "$APP/Frameworks/trxkfdhelper" || true
             ls -la "$APP/Frameworks" | head -5
           done
           bash scripts/package-ipa.sh
