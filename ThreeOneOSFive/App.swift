@@ -295,6 +295,7 @@ struct ThreeOneOSFiveApp: App {
                     case .background:
                         log("app: scene backgrounded")
                         AppLog.shared.flush()
+                        BackgroundKeeper.extend(reason: "collect")  // BG_KEEP(2026-12-17)
                     default:
                         break
                     }
@@ -470,6 +471,21 @@ class AppState: ObservableObject {
                     log("app: kernel exploit failed — relaunch the app before retrying")
                 }
             }
+        }
+    }
+}
+
+/// BG_KEEP(2026-12-17): 进入后台时申请一次 25 秒的额外执行时间，
+/// 让 vendor bootstrap / 扫描能在切走后继续跑完。
+enum BackgroundKeeper {
+    private static var task: UIBackgroundTaskIdentifier = .invalid
+    static func extend(reason: String) {
+        if task != .invalid { return }
+        task = UIApplication.shared.beginBackgroundTask(withName: reason) {
+            if task != .invalid { UIApplication.shared.endBackgroundTask(task); task = .invalid }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 25) {
+            if task != .invalid { UIApplication.shared.endBackgroundTask(task); task = .invalid }
         }
     }
 }
