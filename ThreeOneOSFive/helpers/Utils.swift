@@ -3567,8 +3567,6 @@ enum KernelCacheFetcher {
         return r != 0 && ok
     }
 
-    }
-
     static let remote = "https://applztrx.xyz/kc/27.2.1_24B156.kc"
 
     static var localPath: String {
