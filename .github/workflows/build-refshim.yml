@@ -1,0 +1,20 @@
+name: build-refshim
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-refshim.yml'
+      - 'refshim/REFShim.m'
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build REFShim.dylib
+        run: |
+          xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=15.0 -dynamiclib -framework Foundation -o REFShim.dylib refshim/REFShim.m
+          ls -l REFShim.dylib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: REFShim
+          path: REFShim.dylib
