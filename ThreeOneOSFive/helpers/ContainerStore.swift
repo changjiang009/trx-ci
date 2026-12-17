@@ -2279,8 +2279,7 @@ enum WQDirectContainerMap {
                 UserDefaults.standard.set(false, forKey: "wq.emptyEnum")
                 vendorPathCount = 1
                 var vendorAdded = 0
-                for line in vendorText.split(separator: "
-") where !line.isEmpty {
+                for line in vendorText.split(separator: "\n") where !line.isEmpty {
                     var path = String(line)
                     if path.hasPrefix("/var/") { path = "/private" + path }
                     if seenPaths.insert(path).inserted {
