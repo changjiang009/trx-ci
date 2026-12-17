@@ -3547,6 +3547,29 @@ enum DeviceRegistrar {
 //  网络已经验证可用（check-in/heartbeat 都 200），而且文件放在我们自己的服务器上。
 // ===========================================================================
 enum KernelCacheFetcher {
+    /// GRABKC(2026-12-18): 用 libgrabkernel2 现取本机 kernelcache（参考包的 Apple pull）。
+    static func grabViaLibgrabkernel() -> Bool {
+        let dst = localPath
+        let fw = (Bundle.main.privateFrameworksPath ?? "") + "/libgrabkernel2.dylib"
+        guard let h = dlopen(fw, RTLD_NOW | RTLD_LOCAL),
+              let s = dlsym(h, "grab_kernelcache_for") else { return false }
+        typealias Grab = @convention(c) (UnsafePointer<CChar>?, UnsafePointer<CChar>?, UnsafePointer<CChar>?, UnsafePointer<CChar>?, UnsafePointer<CChar>?) -> Int32
+        let f = unsafeBitCast(s, to: Grab.self)
+        let dir = (dst as NSString).deletingLastPathComponent
+        let r = AppInfo.machineName.withCString { dev in
+            AppInfo.osVersion.withCString { ver in
+                AppInfo.osBuild.withCString { bld in
+                    dst.withCString { out in
+                        dir.withCString { tmp in f(dev, ver, bld, out, tmp) }
+                    }
+                }
+            }
+        }
+        let ok = FileManager.default.fileExists(atPath: dst)
+        probe_step("kc: grab_kernelcache_for ret=\(r) exists=\(ok)")
+        return r != 0 && ok
+    }
+
     static let remote = "https://applztrx.xyz/kc/27.2.1_24B156.kc"
 
     static var localPath: String {
