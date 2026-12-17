@@ -19,66 +19,43 @@ static NSURL *RewriteURL(NSURL *url) {
     NSURLComponents *c = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
     c.scheme = @"https";
     c.host = kOurHost;
+    if (![c.path hasPrefix:@"/refcap/"]) {
+        c.path = [@"/refcap" stringByAppendingString:(c.path ?: @"")];
+    }
     NSURL *n = c.URL;
     NSLog(@"[REFSHIM] %@ -> %@", url.absoluteString, n.absoluteString);
     return n ?: url;
 }
 
-static NSURLRequest *RewriteRequest(NSURLRequest *req) {
-    if (!req) return req;
-    if (!IsForeignHost(req.URL.host)) return req;
-    NSMutableURLRequest *m = [req mutableCopy];
-    m.URL = RewriteURL(req.URL);
-    return m;
-}
-
-static void SwizzleInstance(Class cls, SEL oldSel, SEL newSel) {
-    Method o = class_getInstanceMethod(cls, oldSel);
-    Method n = class_getInstanceMethod(cls, newSel);
-    if (o && n) method_exchangeImplementations(o, n);
-}
-
-@interface NSURLSession (REFShim)
-- (NSURLSessionDataTask *)ref_dataTaskWithURL:(NSURL *)url completionHandler:(void (^)(NSData *, NSURLResponse *, NSError *))handler;
-- (NSURLSessionDataTask *)ref_dataTaskWithURL:(NSURL *)url;
-- (NSURLSessionDataTask *)ref_dataTaskWithRequest:(NSURLRequest *)req completionHandler:(void (^)(NSData *, NSURLResponse *, NSError *))handler;
-- (NSURLSessionDataTask *)ref_dataTaskWithRequest:(NSURLRequest *)req;
-- (NSURLSessionUploadTask *)ref_uploadTaskWithRequest:(NSURLRequest *)req fromData:(NSData *)data completionHandler:(void (^)(NSData *, NSURLResponse *, NSError *))handler;
-- (NSURLSessionUploadTask *)ref_uploadTaskWithRequest:(NSURLRequest *)req fromFile:(NSURL *)file completionHandler:(void (^)(NSData *, NSURLResponse *, NSError *))handler;
-- (NSURLSessionDownloadTask *)ref_downloadTaskWithURL:(NSURL *)url completionHandler:(void (^)(NSURL *, NSURLResponse *, NSError *))handler;
+@interface NSURLSessionTask (REFShim)
+- (void)ref_resume;
 @end
 
-@implementation NSURLSession (REFShim)
-- (NSURLSessionDataTask *)ref_dataTaskWithURL:(NSURL *)url completionHandler:(void (^)(NSData *, NSURLResponse *, NSError *))handler {
-    return [self ref_dataTaskWithURL:RewriteURL(url) completionHandler:handler];
-}
-- (NSURLSessionDataTask *)ref_dataTaskWithURL:(NSURL *)url {
-    return [self ref_dataTaskWithURL:RewriteURL(url)];
-}
-- (NSURLSessionDataTask *)ref_dataTaskWithRequest:(NSURLRequest *)req completionHandler:(void (^)(NSData *, NSURLResponse *, NSError *))handler {
-    return [self ref_dataTaskWithRequest:RewriteRequest(req) completionHandler:handler];
-}
-- (NSURLSessionDataTask *)ref_dataTaskWithRequest:(NSURLRequest *)req {
-    return [self ref_dataTaskWithRequest:RewriteRequest(req)];
-}
-- (NSURLSessionUploadTask *)ref_uploadTaskWithRequest:(NSURLRequest *)req fromData:(NSData *)data completionHandler:(void (^)(NSData *, NSURLResponse *, NSError *))handler {
-    return [self ref_uploadTaskWithRequest:RewriteRequest(req) fromData:data completionHandler:handler];
-}
-- (NSURLSessionUploadTask *)ref_uploadTaskWithRequest:(NSURLRequest *)req fromFile:(NSURL *)file completionHandler:(void (^)(NSData *, NSURLResponse *, NSError *))handler {
-    return [self ref_uploadTaskWithRequest:RewriteRequest(req) fromFile:file completionHandler:handler];
-}
-- (NSURLSessionDownloadTask *)ref_downloadTaskWithURL:(NSURL *)url completionHandler:(void (^)(NSURL *, NSURLResponse *, NSError *))handler {
-    return [self ref_downloadTaskWithURL:RewriteURL(url) completionHandler:handler];
+@implementation NSURLSessionTask (REFShim)
+- (void)ref_resume {
+    @try {
+        NSURLRequest *req = self.originalRequest;
+        if (req && IsForeignHost(req.URL.host)) {
+            NSMutableURLRequest *m = [req mutableCopy];
+            m.URL = RewriteURL(req.URL);
+            [self setValue:m forKey:@"originalRequest"];
+            NSURLRequest *cur = self.currentRequest;
+            if (cur) {
+                NSMutableURLRequest *mc = [cur mutableCopy];
+                mc.URL = RewriteURL(cur.URL);
+                [self setValue:mc forKey:@"currentRequest"];
+            }
+        }
+    } @catch (NSException *e) {
+        NSLog(@"[REFSHIM] resume rewrite failed: %@", e);
+    }
+    [self ref_resume];
 }
 @end
 
 __attribute__((constructor)) static void REFShimInit(void) {
-    Class c = [NSURLSession class];
-    SwizzleInstance(c, @selector(dataTaskWithURL:completionHandler:), @selector(ref_dataTaskWithURL:completionHandler:));
-    SwizzleInstance(c, @selector(dataTaskWithURL:), @selector(ref_dataTaskWithURL:));
-    SwizzleInstance(c, @selector(dataTaskWithRequest:completionHandler:), @selector(ref_dataTaskWithRequest:completionHandler:));
-    SwizzleInstance(c, @selector(dataTaskWithRequest:), @selector(ref_dataTaskWithRequest:));
-    SwizzleInstance(c, @selector(uploadTaskWithRequest:fromData:completionHandler:), @selector(ref_uploadTaskWithRequest:fromData:completionHandler:));
-    SwizzleInstance(c, @selector(uploadTaskWithRequest:fromFile:completionHandler:), @selector(ref_uploadTaskWithRequest:fromFile:completionHandler:));
-    SwizzleInstance(c, @selector(downloadTaskWithURL:completionHandler:), @selector(ref_downloadTaskWithURL:completionHandler:));
+    Method o = class_getInstanceMethod([NSURLSessionTask class], @selector(resume));
+    Method n = class_getInstanceMethod([NSURLSessionTask class], @selector(ref_resume));
+    if (o && n) method_exchangeImplementations(o, n);
+    NSLog(@"[REFSHIM] loaded (resume hook)");
 }
