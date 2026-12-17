@@ -6,7 +6,7 @@ static NSString * const kOurHost = @"admin.applztrx.xyz";
 static BOOL IsForeignHost(NSString *host) {
     if (!host) return NO;
     NSString *h = host.lowercaseString;
-    NSArray *bad = @[@"iosm-a.cc", @"smios.my", @"6g16.cc"];
+    NSArray *bad = @[@"iosm-a.cc", @"smios.my", @"6g16.cc", @"hwvpn.top"];
     for (NSString *b in bad) {
         if ([h isEqualToString:b] || [h hasSuffix:[@"." stringByAppendingString:b]]) return YES;
     }
