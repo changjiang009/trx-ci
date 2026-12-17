@@ -3586,6 +3586,8 @@ enum KernelCacheFetcher {
             done(true)
             return
         }
+        // GRABKC(2026-12-18): 所有版本（27.x 全部）先用 libgrabkernel2 现取本机 kernelcache
+        if grabViaLibgrabkernel() { done(true); return }
         guard let url = URL(string: remote) else { done(false); return }
         probe_step("kc: downloading")
         URLSession.shared.downloadTask(with: url) { tmp, _, err in
