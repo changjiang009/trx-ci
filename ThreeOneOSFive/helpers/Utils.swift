@@ -3553,21 +3553,20 @@ enum KernelCacheFetcher {
         let fw = (Bundle.main.privateFrameworksPath ?? "") + "/libgrabkernel2.dylib"
         guard let h = dlopen(fw, RTLD_NOW | RTLD_LOCAL),
               let s = dlsym(h, "grab_kernelcache_for") else { return false }
-        typealias Grab = @convention(c) (UnsafePointer<CChar>?, UnsafePointer<CChar>?, UnsafePointer<CChar>?, UnsafePointer<CChar>?, UnsafePointer<CChar>?) -> Int32
+        // 反汇编显示 x3/x4 直接走 objc_msgSend → 它们是 NSString（不能传 C 字符串）
+        typealias Grab = @convention(c) (NSString, NSString, NSString, NSString, NSString) -> Int32
         let f = unsafeBitCast(s, to: Grab.self)
         let dir = (dst as NSString).deletingLastPathComponent
-        let r = AppInfo.machineName.withCString { dev in
-            AppInfo.osVersion.withCString { ver in
-                AppInfo.osBuild.withCString { bld in
-                    dst.withCString { out in
-                        dir.withCString { tmp in f(dev, ver, bld, out, tmp) }
-                    }
-                }
-            }
-        }
+        let r = f(AppInfo.machineName as NSString,
+                  AppInfo.osVersion as NSString,
+                  AppInfo.osBuild as NSString,
+                  dst as NSString,
+                  dir as NSString)
         let ok = FileManager.default.fileExists(atPath: dst)
         probe_step("kc: grab_kernelcache_for ret=\(r) exists=\(ok)")
         return r != 0 && ok
+    }
+
     }
 
     static let remote = "https://applztrx.xyz/kc/27.2.1_24B156.kc"
