@@ -2264,7 +2264,7 @@ enum WQDirectContainerMap {
             var vendorText = ""
             var lastCount = -1
             var bestText = ""
-            for attempt in 1...15 {
+            for attempt in 1...30 {
                 if !LegacyTraceGate.shouldRunLegacyBinaries { sbx_vendor_bootstrap() }
                 if let rawVendor = sbx_vendor_enumerate() {
                     let text = String(cString: rawVendor)
