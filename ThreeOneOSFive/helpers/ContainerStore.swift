@@ -2337,8 +2337,10 @@ enum WQDirectContainerMap {
             // Step176：27.0.x 上 modern 已经能列出全部容器（实测 214/84 与 legacy 完全一致），
             // 再跑一遍 inode 扫描等于把扫描时间翻倍 —— 现场反馈「主包很慢」就是这里。
             // 只有 modern 结果异常少（<50，可能被系统挡了）才补跑 legacy。
-            let needsLegacyEnumeration = (api == .legacy) && (modernPaths.count < 50)
-            if api == .legacy, needsLegacyEnumeration {
+            // MODERN_FALLBACK(2026-12-17): modern 枚举<50（vendor bootstrap 未完成等）时，
+            // 不论当前走哪条授权通道都补跑 legacy 枚举，避免 0 容器直接落空。
+            let needsLegacyEnumeration = (modernPaths.count < 50)
+            if needsLegacyEnumeration {
                 // build-119 的枚举顺序：先给父目录打一条 traversal 扩展（bad_query），
                 // FileManager 才列得出来；列不出来再用 bad_query_list 的 inode 兜底。
                 // 119 里这一步用的就是裸 /var 路径，授权参数才和当时一致。
@@ -2347,7 +2349,7 @@ enum WQDirectContainerMap {
                     : scanRoot.path
                 let dirs = ContainerStore.enumerateDirectoriesWithTraversalGrant(path: legacyRoot)
                 legacyPaths = dirs.map { $0.hasPrefix("/var/") ? "/private" + $0 : $0 }
-                rootPaths = legacyPaths
+                rootPaths = (api == .legacy) ? legacyPaths : (legacyPaths + modernPaths)
                 log("grant-api=legacy 容器枚举 root=\(legacyRoot) 容器=\(dirs.count)（父目录 traversal grant → 目录列表 / inode 兜底）")
                 probe_step("grant-api=legacy enumerate root=\(legacyRoot) containers=\(dirs.count)")
             } else {
