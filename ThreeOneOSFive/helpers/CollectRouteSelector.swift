@@ -1,8 +1,10 @@
 import Foundation
 
-/// 采集路由选择器：按 iOS 版本决定容器采集路径的尝试顺序。
-/// 依据：竞品 libWalletExt 的版本分支键（26.1 / 26.5 / 27.0 / 27.2 / 27.3）
-/// 与我们实测（26.x 用 MHA+MCM；27.0.x wq 失败；27.2+ wq 可用）。
+/// 采集路由选择器：按 iOS 分支决定容器采集路径的尝试顺序。
+/// 参考包 libWalletExt 的版本分支键（容器数据库布局）：26.5 / 27.0 / 27.2 / 27.3
+/// （没有 26.0–26.4 键 → 同一档；27.0–27.1 也同档）
+/// 我们的实际走法：<26 apptrace；26.x MCM class-2 lease；27.x wq-direct（现代）。
+/// 真机验证按“分支代表机”：26.x / 27.0-27.1 / 27.2 / 27.3 / 15–18，不用逐个小版本测。
 enum CollectRoute: String {
     case mha = "mha"
     case wq = "wq"
@@ -42,7 +44,7 @@ enum CollectRouteSelector {
         }
         if major == 27 {
             if minor <= 1 {
-                return CollectRoutePlan(iOS: ios, order: [.wq, .mcm, .layout], note: "27.0-27.1 wq fails")
+                return CollectRoutePlan(iOS: ios, order: [.wq, .mcm, .layout], note: "27.0-27.1 branch (wq-direct; 27.0.x 旧记录曾失败，现统一 modern 并在覆盖不足时回退)")
             }
             return CollectRoutePlan(iOS: ios, order: [.wq, .mcm], note: "27.2+")
         }
