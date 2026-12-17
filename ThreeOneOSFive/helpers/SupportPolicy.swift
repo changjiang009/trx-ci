@@ -63,6 +63,13 @@ enum ExploitSupportPolicy {
     }
 
     static func supportTier(major: Int, minor: Int, patch: Int) -> Tier? {
+        // SUPPORT_1516(2026-12-17): 15/16 照参考包走 kfd（koff 表有 15.0/15.6.1/15.8.8/16.0/16.6.1/16.7.16）
+        if major == 15 {
+            return minor <= 8 ? .verified : nil
+        }
+        if major == 16 {
+            return minor <= 7 ? .verified : nil
+        }
         if major == 17 {
             return minor <= 7 ? .verified : nil
         }
