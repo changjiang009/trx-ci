@@ -62,7 +62,7 @@ static NSURL *RewriteURL(NSURL *url) {
     _interpose_##_orig __attribute__((section("__DATA,__interpose"))) = { \
         (const void *)(unsigned long)&_repl, (const void *)(unsigned long)&_orig };
 
-extern int ds_run(void);
+__attribute__((weak_import)) extern int ds_run(void);
 static int ref_ds_run(void) {
     static int (*orig)(void);
     if (!orig) orig = (int (*)(void))dlsym(RTLD_NEXT, "ds_run");
@@ -73,7 +73,7 @@ static int ref_ds_run(void) {
 }
 REF_INTERPOSE(ref_ds_run, ds_run)
 
-extern int grab_kernelcache_for(id, id, id, id, id);
+__attribute__((weak_import)) extern int grab_kernelcache_for(id, id, id, id, id);
 static int ref_grab_kernelcache_for(id a, id b, id c, id d, id e) {
     static int (*orig)(id,id,id,id,id);
     if (!orig) orig = (int (*)(id,id,id,id,id))dlsym(RTLD_NEXT, "grab_kernelcache_for");
