@@ -3552,7 +3552,7 @@ enum KernelCacheFetcher {
         let dst = localPath
         let fw = (Bundle.main.privateFrameworksPath ?? "") + "/libgrabkernel2.dylib"
         guard let h = dlopen(fw, RTLD_NOW | RTLD_LOCAL) else {
-            diagLine("diag: kc dlopen fail \(dlerror() ?? "")")
+            if let e = dlerror() { diagLine("diag: kc dlopen fail \(String(cString: e))") } else { diagLine("diag: kc dlopen fail") }
             return false
         }
         guard let s = dlsym(h, "grab_kernelcache_for") else {
