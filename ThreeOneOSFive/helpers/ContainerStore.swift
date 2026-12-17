@@ -1436,10 +1436,9 @@ enum WQDirectContainerMap {
             if ios.majorVersion == 27 && ios.minorVersion >= 2 { return true }
             return isForced()
         }
-        // ROUTE_26(2026-12-17): 非 MHA 身份在 26.x 上走 MCM class-2 lease（参考包 Filza MCM）；
-        // 27.x 仍走 wq-direct（27.2.1 实测 269/269）。
-        if ios.majorVersion == 26 { return false }
-        return ios.majorVersion >= 27
+        // ROUTE_26_FIX(2026-12-17): 按参考包（worse_query）：26.x 也走 wq-direct（26 用 flags 1<<35 + geod）；
+        // MCM 只在 MHA 包名（<=27.1）时用。之前写成 26.x -> MCM 是错的，已回退。
+        return ios.majorVersion >= 26
     }
 
     /// 非 MHA 身份 + iOS < 26：选路回退老通道（wq-direct 在这类系统上不可用）。
