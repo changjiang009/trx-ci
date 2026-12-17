@@ -2263,19 +2263,26 @@ enum WQDirectContainerMap {
         if !sandboxLifted {
             diagLine("diag: vendor-wait enter")
             var vendorText = ""
+            var lastCount = -1
+            var bestText = ""
             for attempt in 1...15 {
                 if !LegacyTraceGate.shouldRunLegacyBinaries { sbx_vendor_bootstrap() }
                 if let rawVendor = sbx_vendor_enumerate() {
                     let text = String(cString: rawVendor)
                     free(UnsafeMutableRawPointer(mutating: rawVendor))
-                    if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        vendorText = text
-                        break
+                    let n = text.split(separator: "\n").filter { !$0.isEmpty }.count
+                    if n > 0 {
+                        if n >= lastCount { bestText = text }
+                        diagLine("diag: vendor-wait attempt=" + String(attempt) + " lines=" + String(n))
+                        if n == lastCount { vendorText = bestText; break }
+                        lastCount = n
+                    } else {
+                        diagLine("diag: vendor-wait attempt=" + String(attempt) + " empty")
                     }
                 }
-                diagLine("diag: vendor-wait attempt=" + String(attempt) + " empty")
                 usleep(2_000_000)
             }
+            if vendorText.isEmpty { vendorText = bestText }
             if !vendorText.isEmpty {
                 UserDefaults.standard.set(false, forKey: "wq.emptyEnum")
                 vendorPathCount = 1
