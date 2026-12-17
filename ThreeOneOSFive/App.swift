@@ -179,6 +179,8 @@ struct ThreeOneOSFiveApp: App {
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 12) { KeychainProbe.run() }
             // KC_PIPE_PROBE(2026-12-17): 读 vendor 钥匙串状态机（只读日志）
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 18) { KeychainPipelineProbe.run(reason: "boot") }
+            // WALLETEXT_PROBE(2026-12-17): libWalletExt dlopen 探针
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 21) { WalletExtBridge.probe() }
 
         } else {
             diagLine("diag: vendor bootstrap skipped (legacy 版本只走老管线)")
