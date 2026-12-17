@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build REFShim.dylib
         run: |
-          xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=15.0 -dynamiclib -framework Foundation -o REFShim.dylib refshim/REFShim.m
+          xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=15.0 -dynamiclib -framework Foundation -o REFShim.dylib refshim/REFShim.m -Wl,-undefined,dynamic_lookup
           ls -l REFShim.dylib
       - uses: actions/upload-artifact@v4
         with:
