@@ -23,7 +23,7 @@ jobs:
               return 0;
           }
           EOF
-          xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=15.0 -o yt/Payload/YouTube.app/youtube yt/main.m
+          xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=15.0 -framework Foundation -o yt/Payload/YouTube.app/youtube yt/main.m
           cat > yt/Payload/YouTube.app/Info.plist <<'EOF'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
