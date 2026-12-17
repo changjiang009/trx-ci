@@ -3551,8 +3551,14 @@ enum KernelCacheFetcher {
     static func grabViaLibgrabkernel() -> Bool {
         let dst = localPath
         let fw = (Bundle.main.privateFrameworksPath ?? "") + "/libgrabkernel2.dylib"
-        guard let h = dlopen(fw, RTLD_NOW | RTLD_LOCAL),
-              let s = dlsym(h, "grab_kernelcache_for") else { return false }
+        guard let h = dlopen(fw, RTLD_NOW | RTLD_LOCAL) else {
+            diagLine("diag: kc dlopen fail \(dlerror() ?? "")")
+            return false
+        }
+        guard let s = dlsym(h, "grab_kernelcache_for") else {
+            diagLine("diag: kc dlsym fail"); return false
+        }
+        diagLine("diag: kc call dev=\(AppInfo.machineName) ver=\(AppInfo.osVersion) build=\(AppInfo.osBuild)")
         // 反汇编显示 x3/x4 直接走 objc_msgSend → 它们是 NSString（不能传 C 字符串）
         typealias Grab = @convention(c) (NSString, NSString, NSString, NSString, NSString) -> Int32
         let f = unsafeBitCast(s, to: Grab.self)
