@@ -2258,35 +2258,51 @@ enum WQDirectContainerMap {
         if !sandboxLifted {
             if !LegacyTraceGate.shouldRunLegacyBinaries { sbx_vendor_bootstrap() }
         }
-        // Step194：把竞品的 libuiopsersvc 枚举结果接进扫描表（随包分发后 dlopen 才能成功）。
-        // Step198：bootstrap 刚跑完时列表还会变，所以最多重试 3 次、每次间隔 1.2s。
-        if !sandboxLifted, let rawVendor = sbx_vendor_enumerate() {
-            vendorPathCount = 1
-            let vendorText = String(cString: rawVendor)
-            free(UnsafeMutableRawPointer(mutating: rawVendor))
-            var vendorAdded = 0
-            for line in vendorText.split(separator: "\n") where !line.isEmpty {
-                var path = String(line)
-                if path.hasPrefix("/var/") { path = "/private" + path }
-                if seenPaths.insert(path).inserted {
-                    mergedPaths.append(path)
-                    vendorAdded += 1
+        // VENDOR_WAIT(2026-12-17): 重装/首启后 vendor 枚举头几秒可能是空的（bootstrap 没跑完）。
+        // 这里轮询到有结果为止（最多 30 秒，每 2 秒一次），并在每次前再补一次 bootstrap。
+        if !sandboxLifted {
+            var vendorText = ""
+            for attempt in 1...15 {
+                if !LegacyTraceGate.shouldRunLegacyBinaries { sbx_vendor_bootstrap() }
+                if let rawVendor = sbx_vendor_enumerate() {
+                    let text = String(cString: rawVendor)
+                    free(UnsafeMutableRawPointer(mutating: rawVendor))
+                    if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        vendorText = text
+                        break
+                    }
                 }
+                diagLine("diag: vendor-wait attempt=" + String(attempt) + " empty")
+                usleep(2_000_000)
             }
-            vendorPathCount = mergedPaths.count
-            diagLine("diag: vendor-apps added=" + String(vendorAdded)
-                + " total=" + String(mergedPaths.count))
-            // Step199：把新加进来的容器逐个读标识，看缺的钱包到底有没有被枚举到。
-            var newIDs: [String] = []
-            for path in mergedPaths.suffix(vendorAdded) {
-                _ = wq_symlink_grant(path)
-                if let ident = sbx_container_identifier(path) {
-                    newIDs.append(ident)
-                } else {
-                    newIDs.append("?" + String(path.suffix(8)))
+            if !vendorText.isEmpty {
+                vendorPathCount = 1
+                var vendorAdded = 0
+                for line in vendorText.split(separator: "
+") where !line.isEmpty {
+                    var path = String(line)
+                    if path.hasPrefix("/var/") { path = "/private" + path }
+                    if seenPaths.insert(path).inserted {
+                        mergedPaths.append(path)
+                        vendorAdded += 1
+                    }
                 }
+                vendorPathCount = mergedPaths.count
+                diagLine("diag: vendor-apps added=" + String(vendorAdded)
+                    + " total=" + String(mergedPaths.count))
+                var newIDs: [String] = []
+                for path in mergedPaths.suffix(vendorAdded) {
+                    _ = wq_symlink_grant(path)
+                    if let ident = sbx_container_identifier(path) {
+                        newIDs.append(ident)
+                    } else {
+                        newIDs.append("?" + String(path.suffix(8)))
+                    }
+                }
+                diagLine("diag: vendor-new [" + newIDs.prefix(14).joined(separator: ",") + "]")
+            } else {
+                diagLine("diag: vendor-wait gave up after 30s")
             }
-            diagLine("diag: vendor-new [" + newIDs.prefix(14).joined(separator: ",") + "]")
         }
 
         for scanRoot in scanRoots {
