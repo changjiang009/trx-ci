@@ -1,7 +1,6 @@
 import Foundation
 
-/// WALLETEXT_PROBE(2026-12-17): 参考包的钱包采集扩展 libWalletExt.dylib 接入探针。
-/// 只 dlopen + dlsym 记录符号（不调用），崩溃保护沿用 kcpipe 的面包屑+自禁。
+/// WALLETEXT_PROBE(2026-12-17): libWalletExt 接入探针（只 dlopen + dlsym，不调用）。
 enum WalletExtBridge {
     private static var ran = false
     private static let stageKey = "walletext.stage"
@@ -31,12 +30,12 @@ enum WalletExtBridge {
             return
         }
         diagLine("diag: walletext dlopen=1")
-        let syms = ["_WalletExtInit", "_WECollectFile", "_WECopyExternalFile",
-                    "_WECopyIntKeyTable", "_wq_bundle_containers_locked",
-                    "_wq_bundle_id_for_container", "_wq_copy_contents"]
+        let syms = ["WalletExtInit", "WECollectFile", "WECopyExternalFile",
+                    "WECopyIntKeyTable", "wq_bundle_containers_locked",
+                    "wq_bundle_id_for_container", "wq_copy_contents"]
         for s in syms {
             if let p = dlsym(h, s) {
-                diagLine("diag: walletext sym \(s)=1 addr=\(String(UInt(bitPattern: p), radix: 16))")
+                diagLine("diag: walletext sym \(s)=1")
             } else {
                 diagLine("diag: walletext sym \(s)=0")
             }

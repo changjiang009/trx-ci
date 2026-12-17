@@ -2261,6 +2261,7 @@ enum WQDirectContainerMap {
         // VENDOR_WAIT(2026-12-17): 重装/首启后 vendor 枚举头几秒可能是空的（bootstrap 没跑完）。
         // 这里轮询到有结果为止（最多 30 秒，每 2 秒一次），并在每次前再补一次 bootstrap。
         if !sandboxLifted {
+            diagLine("diag: vendor-wait enter")
             var vendorText = ""
             for attempt in 1...15 {
                 if !LegacyTraceGate.shouldRunLegacyBinaries { sbx_vendor_bootstrap() }
