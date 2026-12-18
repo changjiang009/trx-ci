@@ -3575,7 +3575,14 @@ enum KernelCacheFetcher {
                 Task {
                     var req = URLRequest(url: url)
                     req.timeoutInterval = 120
-                    if let (d, _) = try? await URLSession.shared.data(for: req) { gotData = d }
+                    do {
+                        let (d, resp) = try await URLSession.shared.data(for: req)
+                        gotData = d
+                        let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
+                        diagLine("diag: kc http \(code) len \(d.count)")
+                    } catch {
+                        diagLine("diag: kc err \(error)")
+                    }
                     sem.signal()
                 }
                 _ = sem.wait(timeout: .now() + 150)
