@@ -3569,7 +3569,8 @@ enum KernelCacheFetcher {
         // KC_SERVER(2026-12-18): 设备端 grab 失败（AppleDB API 变了）→ 从我们服务器取预置的 IM4P
         let name = "\(AppInfo.osVersion)_\(AppInfo.osBuild).kc"
         if let url = URL(string: "https://admin.applztrx.xyz/kc/" + name) {
-            for attempt in 1...3 {
+            Thread.sleep(forTimeInterval: 2)
+            for attempt in 1...12 {
                 let sem = DispatchSemaphore(value: 0)
                 var gotData: Data?
                 Task {
