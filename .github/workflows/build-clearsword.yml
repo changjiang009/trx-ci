@@ -1,0 +1,25 @@
+name: build-clearsword
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: TheRealClarity/ClearSword
+      - name: Build
+        run: |
+          set -u
+          xcodebuild -list -project clearsword.xcodeproj || true
+          xcodebuild -project clearsword.xcodeproj -scheme clearsword -configuration Release -sdk iphoneos -arch arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ONLY_ACTIVE_ARCH=NO build 2>&1 | tail -20
+          APP=$(find "$HOME/Library/Developer/Xcode/DerivedData" -name "clearsword.app" -type d | head -1)
+          echo "APP=$APP"
+          rm -rf Payload ClearSword.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/ || true
+          zip -q -r ClearSword.ipa Payload || true
+          ls -lh ClearSword.ipa || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClearSword-ipa
+          path: ClearSword.ipa
