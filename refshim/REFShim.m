@@ -1160,15 +1160,6 @@ static uintptr_t trx_w_ds_legacy1516_try_stage_kernelcache(uintptr_t a, uintptr_
     return r;
 }
 REF_INTERPOSE(trx_w_ds_legacy1516_try_stage_kernelcache, ds_legacy1516_try_stage_kernelcache)
-extern void ds_run(void);
-static uintptr_t trx_w_ds_run(uintptr_t a, uintptr_t b, uintptr_t c, uintptr_t d) {
-    static trx_fn4 f; if (!f) f = (trx_fn4)dlsym(RTLD_DEFAULT, "ds_run");
-    RSLog(@"call ds_run(%lx,%lx,%lx,%lx)", a, b, c, d);
-    uintptr_t r = f ? f(a, b, c, d) : 0;
-    RSLog(@"ret ds_run=%lx", r);
-    return r;
-}
-REF_INTERPOSE(trx_w_ds_run, ds_run)
 extern void ds_run_legacy1516(void);
 static uintptr_t trx_w_ds_run_legacy1516(uintptr_t a, uintptr_t b, uintptr_t c, uintptr_t d) {
     static trx_fn4 f; if (!f) f = (trx_fn4)dlsym(RTLD_DEFAULT, "ds_run_legacy1516");
