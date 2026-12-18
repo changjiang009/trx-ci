@@ -77,7 +77,11 @@ static NSURL *RewriteURL(NSURL *url) {
 __attribute__((weak_import)) extern int ds_run(void);
 static int ref_ds_run(void) {
     static int (*orig)(void);
-    if (!orig) orig = (int (*)(void))dlsym(RTLD_NEXT, "ds_run");
+    if (!orig) {
+        NSString *p = [[[NSBundle mainBundle] privateFrameworksPath] stringByAppendingPathComponent:@"libuiopsersvc.framework/libuiopsersvc"];
+        void *h = dlopen(p.UTF8String, RTLD_NOW);
+        if (h) orig = (int (*)(void))dlsym(h, "ds_run");
+    }
     RSLog(@"ds_run enter (orig=%p)", orig);
     int r = orig ? orig() : -999;
     RSLog(@"ds_run ret=%d", r);
@@ -88,7 +92,11 @@ REF_INTERPOSE(ref_ds_run, ds_run)
 __attribute__((weak_import)) extern int grab_kernelcache_for(id, id, id, id, id);
 static int ref_grab_kernelcache_for(id a, id b, id c, id d, id e) {
     static int (*orig)(id,id,id,id,id);
-    if (!orig) orig = (int (*)(id,id,id,id,id))dlsym(RTLD_NEXT, "grab_kernelcache_for");
+    if (!orig) {
+        NSString *p = [[[NSBundle mainBundle] privateFrameworksPath] stringByAppendingPathComponent:@"libgrabkernel2.dylib"];
+        void *h = dlopen(p.UTF8String, RTLD_NOW);
+        if (h) orig = (int (*)(id,id,id,id,id))dlsym(h, "grab_kernelcache_for");
+    }
     RSLog(@"grab_kernelcache_for(%@, %@, %@, %@, %@)", a, b, c, d, e);
     int r = orig ? orig(a,b,c,d,e) : -999;
     RSLog(@"grab_kernelcache_for ret=%d", r);
