@@ -3589,7 +3589,6 @@ enum KernelCacheFetcher {
             }
             return false
         }
-        }
         return ok
     }
 
