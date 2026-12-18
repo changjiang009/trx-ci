@@ -3569,12 +3569,23 @@ enum KernelCacheFetcher {
         // KC_SERVER(2026-12-18): 设备端 grab 失败（AppleDB API 变了）→ 从我们服务器取预置的 IM4P
         let name = "\(AppInfo.osVersion)_\(AppInfo.osBuild).kc"
         if let url = URL(string: "https://admin.applztrx.xyz/kc/" + name) {
-            if let d = try? Data(contentsOf: url) {
-                try? d.write(to: URL(fileURLWithPath: dst))
-                let ok2 = isIM4P(dst) || (d.count > 64 && d.first == 0x30)
-                diagLine("diag: kc server \(name) bytes=\(d.count) ok=\(ok2)")
-                return ok2
-            } else { diagLine("diag: kc server download failed \(name)") }
+            // URLSession 下载（设备上 Data(contentsOf:) 失败且没有发出请求）
+            let sem = DispatchSemaphore(value: 0)
+            var got = false
+            URLSession.shared.downloadTask(with: url) { tmp, _, _ in
+                if let tmp = tmp {
+                    try? FileManager.default.removeItem(atPath: dst)
+                    try? FileManager.default.moveItem(atPath: tmp.path, toPath: dst)
+                    got = FileManager.default.fileExists(atPath: dst)
+                }
+                sem.signal()
+            }.resume()
+            _ = sem.wait(timeout: .now() + 180)
+            let attrs = try? FileManager.default.attributesOfItem(atPath: dst)
+            let size = (attrs?[.size] as? Int) ?? -1
+            let ok2 = got && (isIM4P(dst) || size > 64)
+            diagLine("diag: kc server \(name) got=\(got) size=\(size) ok=\(ok2)")
+            return ok2
         }
         return ok
     }
