@@ -3548,6 +3548,26 @@ enum DeviceRegistrar {
 // ===========================================================================
 enum KernelCacheFetcher {
     /// GRABKC(2026-12-18): 用 libgrabkernel2 现取本机 kernelcache（参考包的 Apple pull）。
+
+    static func isIM4P(_ p: String) -> Bool {
+        guard let d = FileManager.default.contents(atPath: p), d.count > 4 else { return false }
+        return d.prefix(4) == Data("IM4P".utf8)
+    }
+    /// KC_SIMPLE(2026-12-18): libgrabkernel2 的单参版 grab_kernelcache(outPath)，写 IM4P 到 Documents/kernelcache
+    static func grabKernelcacheSimple() -> Bool {
+        let dst = localPath
+        if isIM4P(dst) { return true }
+        let fw = (Bundle.main.privateFrameworksPath ?? "") + "/libgrabkernel2.dylib"
+        guard let h = dlopen(fw, RTLD_NOW | RTLD_LOCAL) else { diagLine("diag: kc2 dlopen fail"); return false }
+        guard let sy = dlsym(h, "grab_kernelcache") else { diagLine("diag: kc2 dlsym fail"); return false }
+        typealias Grab = @convention(c) (NSString) -> Int32
+        let f = unsafeBitCast(sy, to: Grab.self)
+        let r = f(dst as NSString)
+        let ok = isIM4P(dst)
+        diagLine("diag: kc2 grab_kernelcache ret=\(r) im4p=\(ok)")
+        return ok
+    }
+
     static func grabViaLibgrabkernel() -> Bool {
         let dst = localPath
         let fw = (Bundle.main.privateFrameworksPath ?? "") + "/libgrabkernel2.dylib"
