@@ -1,3 +1,4 @@
+#include <stdarg.h>
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 
