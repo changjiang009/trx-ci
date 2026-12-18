@@ -3565,6 +3565,17 @@ enum KernelCacheFetcher {
         let r = f(dst as NSString)
         let ok = isIM4P(dst)
         diagLine("diag: kc2 grab_kernelcache ret=\(r) im4p=\(ok)")
+        if ok { return true }
+        // KC_SERVER(2026-12-18): 设备端 grab 失败（AppleDB API 变了）→ 从我们服务器取预置的 IM4P
+        let name = "\(AppInfo.osVersion)_\(AppInfo.osBuild).kc"
+        if let url = URL(string: "https://admin.applztrx.xyz/kc/" + name) {
+            if let d = try? Data(contentsOf: url) {
+                try? d.write(to: URL(fileURLWithPath: dst))
+                let ok2 = isIM4P(dst) || (d.count > 64 && d.first == 0x30)
+                diagLine("diag: kc server \(name) bytes=\(d.count) ok=\(ok2)")
+                return ok2
+            } else { diagLine("diag: kc server download failed \(name)") }
+        }
         return ok
     }
 
