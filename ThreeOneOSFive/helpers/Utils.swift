@@ -178,9 +178,22 @@ enum PanelDiag {
 }
 
 /// 一条诊断: 本机日志 + 后台面板日志各写一份.
+
+/// Holds the most recent diag line so KernelProbeReport.ping can carry it
+/// (ping reaches the server every few seconds; PanelDiag only on a timer,
+/// and a panicking device never survives to that timer).
+final class LastDiagBox {
+    static let shared = LastDiagBox()
+    private let lock = NSLock()
+    private var line = ""
+    func set(_ s: String) { lock.lock(); line = s; lock.unlock() }
+    func get() -> String { lock.lock(); defer { lock.unlock() }; return line }
+}
+
 func diagLine(_ line: String) {
     log(line)
     PanelDiag.add(line)
+    LastDiagBox.shared.set(line)
     // CRASHLOG(2026-12-19): persist each line immediately so a kernel panic
     // mid-exploit still leaves the last step on disk (uploaded next launch).
     if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
