@@ -2325,13 +2325,10 @@ enum WQDirectContainerMap {
         }
 
         for scanRoot in scanRoots {
-            // SPEED_373/374: group 扫描只在「app 轮已经识别到东西」时才跳过 Application 根
-            // （省掉一遍 123 个容器的重复枚举+授权）；27.0.x 上 app 轮可能识别不到第三方容器，
-            // 那时 group 轮照旧两个根都扫，避免把钱包漏掉。
-            if cacheName == "group" && scanRoot.component == "Application" {
-                let appIDs = currentAppScan()?.bundleToPath.count ?? 0
-                if appIDs > 0 { continue }
-            }
+            // SPEED_375: 27.0.1（4d0fbf10…）实测 app 轮正常（cont 439 / granted 166 / identified 6，
+            // cycleMs=27.5s），group 轮不再需要替 app 轮兜底；group 轮固定只扫 AppGroup 根。
+            // 26.5 上 374 的“读 currentAppScan”守卫在 group 先跑时永远为 nil → 又退回双根、慢了 60 秒。
+            if cacheName == "group" && scanRoot.component == "Application" { continue }
             var rootPaths: [String] = []
             // Step173：枚举与授权解耦。
             // 27.0.x 上 legacy 的 inode 枚举看不到第三方容器（fsgetpath 对别人的容器返回空），
