@@ -2816,7 +2816,12 @@ enum WQDirectContainerMap {
             //   ① 配置 bundle 命中的容器  ② 所有 AppGroup 容器
             //   ③ 标识读不到的容器（宁可多授权）
             // 只有「标识读得到且明确不是目标」的容器才跳过 —— 保证配置项不漏。
+            // ROUTE_26_GRANTALL(2026-12-20): iOS 26.x 上 getxattr 能建出 374 条 idmap（27.2.1 是 0），
+            // 于是这条定向跳过生效、只授权 123 个容器，prefs 识别只剩 1 个，钱包全漏。
+            // 26.x 跟 27.2.1 一样全量授权（429 个容器 5 秒内），识别再走 prefs。
+            let osv26 = ProcessInfo.processInfo.operatingSystemVersion
             if !sandboxLifted, !targetPaths.isEmpty, idmapCoverage >= 0.5,
+               osv26.majorVersion != 26,
                !targetPaths.contains(path) {
                 offTargetSkipped += 1
                 continue
