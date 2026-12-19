@@ -1183,6 +1183,8 @@ enum WQDirectContainerMap {
         var bundleToPath: [String: String] = [:]
         var containers = 0
         var granted = 0
+        /// SPEED_372：定向授权跳过的非目标容器数（授权覆盖率分母要减掉它）
+        var offTargetSkipped = 0
         /// Step147：识别成功的 bundle 数 = bundleToPath.count（调用方日志里的「识别=」）。
         var identified = 0
         /// 特征文件探测命中的 bundle 数（metadata 读不到时的识别来源之一）。
