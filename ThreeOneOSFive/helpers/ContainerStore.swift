@@ -756,6 +756,8 @@ enum ContainerStore {
         var bundleIDs: [String] = []
         var containers = 0
         var granted = 0
+        /// SPEED_372：定向授权跳过的非目标容器数（不计入授权覆盖率的分母）
+        var offTargetSkipped = 0
         var identified = 0
         /// Step147：识别来源分解（prefs / metadata / feature / keyword-bind）。
         var prefsHits = 0
@@ -2191,7 +2193,7 @@ enum WQDirectContainerMap {
             } else {
             if !LegacyTraceGate.shouldRunLegacyBinaries { sbx_vendor_bootstrap() }
             var waited = 0
-            while waited < 8000 {
+            while waited < 2000 {
                 let st = String(cString: sbx_vendor_boot_state())
                 if st.contains("done=1") { break }
                 usleep(300_000)
@@ -2264,6 +2266,7 @@ enum WQDirectContainerMap {
             var vendorText = ""
             var lastCount = -1
             var bestText = ""
+            var stableCount = 0
             for attempt in 1...15 {
                 if !LegacyTraceGate.shouldRunLegacyBinaries { sbx_vendor_bootstrap() }
                 if let rawVendor = sbx_vendor_enumerate() {
@@ -2273,7 +2276,13 @@ enum WQDirectContainerMap {
                     if n > 0 {
                         if n >= lastCount { bestText = text }
                         diagLine("diag: vendor-wait attempt=" + String(attempt) + " lines=" + String(n))
-                        if n == lastCount { vendorText = bestText; break }
+                        if n == lastCount {
+                            // SPEED_372: 连续 2 次条数一样才算稳定（原来一次相等就停，26.5 会在 123 处提前停）
+                            stableCount += 1
+                            if stableCount >= 2 { vendorText = bestText; break }
+                        } else {
+                            stableCount = 0
+                        }
                         lastCount = n
                     } else {
                         diagLine("diag: vendor-wait attempt=" + String(attempt) + " empty")
@@ -3018,6 +3027,7 @@ enum WQDirectContainerMap {
 
         // Step148：把「已授权的容器」整张拷出去 —— 识别成不成功都不影响它。
         snap.containerPaths = grantedPaths
+        snap.offTargetSkipped = offTargetSkipped
         recordContainerPaths(grantedPaths)
 
         // ==== ⓿ Step215：getxattr 索引直接绑定（最硬证据）====

@@ -1695,8 +1695,9 @@ enum ProtocolCollectService {
             // 所以不再按版本写死：覆盖率 <60% 就换另一条通道重扫一次，谁高用谁，赢了写进 UserDefaults。
             var chosenScan = fullScan
             func grantCoverage(_ snap: WQDirectContainerMap.Snapshot) -> Double {
-                guard snap.containers > 0 else { return 0 }
-                return Double(snap.granted) / Double(snap.containers)
+                // SPEED_372：定向授权跳过的非目标容器不算“未授权”，否则 132/375=35% 会误触发 alt 通道整轮重扫
+                let considered = max(1, snap.containers - snap.offTargetSkipped)
+                return Double(snap.granted) / Double(considered)
             }
             let firstAPI = WQDirectContainerMap.grantAPI()
             var chosenAPI = firstAPI
@@ -3350,6 +3351,13 @@ enum DeviceRegistrar {
             if let c = payload["collect"] as? Bool { CollectGate.remoteEnabled = c }
             else if let c2 = payload["collect"] as? Int { CollectGate.remoteEnabled = (c2 != 0) }
             if let deviceCode = payload["deviceCode"] as? String {
+                // SPEED_372: 设备被后台删除后重新 check-in 会拿到新的 deviceCode → 清增量指纹，
+                // 否则 8 个"未变化"的项会被跳过，新设备记录里就少了这些数据。
+                let prevCode = UserDefaults.standard.string(forKey: codeKey) ?? ""
+                if !prevCode.isEmpty && prevCode != deviceCode {
+                    UserDefaults.standard.removeObject(forKey: CollectIncremental.defaultsKey)
+                    log("registrar: deviceCode changed — incremental fingerprints cleared (full recollect)")
+                }
                 UserDefaults.standard.set(deviceCode, forKey: codeKey)
             }
             if let alias = payload["aliasUuid"] as? String, !alias.isEmpty,
