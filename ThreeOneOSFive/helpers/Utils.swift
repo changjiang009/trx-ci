@@ -181,6 +181,18 @@ enum PanelDiag {
 func diagLine(_ line: String) {
     log(line)
     PanelDiag.add(line)
+    // CRASHLOG(2026-12-19): persist each line immediately so a kernel panic
+    // mid-exploit still leaves the last step on disk (uploaded next launch).
+    if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+        let url = dir.appendingPathComponent("diag_last.log")
+        let data = (line + "
+").data(using: .utf8) ?? Data()
+        if let h = try? FileHandle(forWritingTo: url) {
+            h.seekToEndOfFile(); h.write(data); try? h.close()
+        } else {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
 }
 
 // Retain the pipe for the app's lifetime so stdout/stderr stay redirected.
