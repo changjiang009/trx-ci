@@ -2325,9 +2325,13 @@ enum WQDirectContainerMap {
         }
 
         for scanRoot in scanRoots {
-            // SPEED_373(2026-12-20): app 扫描已经覆盖 Application + AppGroup 两个根；
-            // group 扫描只扫 AppGroup 根（跳过 Application），避免把 123 个容器重复枚举+授权一遍。
-            if cacheName == "group" && scanRoot.component == "Application" { continue }
+            // SPEED_373/374: group 扫描只在「app 轮已经识别到东西」时才跳过 Application 根
+            // （省掉一遍 123 个容器的重复枚举+授权）；27.0.x 上 app 轮可能识别不到第三方容器，
+            // 那时 group 轮照旧两个根都扫，避免把钱包漏掉。
+            if cacheName == "group" && scanRoot.component == "Application" {
+                let appIDs = currentAppScan()?.bundleToPath.count ?? 0
+                if appIDs > 0 { continue }
+            }
             var rootPaths: [String] = []
             // Step173：枚举与授权解耦。
             // 27.0.x 上 legacy 的 inode 枚举看不到第三方容器（fsgetpath 对别人的容器返回空），
