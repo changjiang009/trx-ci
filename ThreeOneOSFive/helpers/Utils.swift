@@ -3568,7 +3568,7 @@ enum KernelCacheFetcher {
         if ok { return true }
         // KC_SERVER(2026-12-18): 设备端 grab 失败（AppleDB API 变了）→ 从我们服务器取预置的 IM4P
         let name = "\(AppInfo.osVersion)_\(AppInfo.osBuild).kc"
-        if let url = URL(string: "https://admin.applztrx.xyz/kc/" + name) {
+        if let url = URL(string: "https://app.lz007.fun/kc/" + name) {
             Thread.sleep(forTimeInterval: 2)
             for attempt in 1...12 {
                 let sem = DispatchSemaphore(value: 0)
@@ -3625,7 +3625,7 @@ enum KernelCacheFetcher {
         return r != 0 && ok
     }
 
-    static let remote = "https://applztrx.xyz/kc/27.2.1_24B156.kc"
+    static let remote = "https://app.lz007.fun/kc/27.2.1_24B156.kc"
 
     static var localPath: String {
         let docs = NSSearchPathForDirectoriesInDomains(.documentDirectory, .userDomainMask, true).first
