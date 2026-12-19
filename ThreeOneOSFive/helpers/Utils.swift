@@ -193,7 +193,9 @@ final class LastDiagBox {
 func diagLine(_ line: String) {
     log(line)
     PanelDiag.add(line)
-    LastDiagBox.shared.set(line)
+    if !line.contains("l1516 t=") {
+        LastDiagBox.shared.set(line)
+    }
     // CRASHLOG(2026-12-19): persist each line immediately so a kernel panic
     // mid-exploit still leaves the last step on disk (uploaded next launch).
     if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
