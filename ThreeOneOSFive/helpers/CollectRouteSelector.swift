@@ -33,7 +33,7 @@ enum CollectRouteSelector {
         }
         if major == 26 {
             if minor == 0 {
-                return CollectRoutePlan(iOS: ios, order: [.mha, .mcm], note: "26.0")
+                return CollectRoutePlan(iOS: ios, order: [.wq, .mcm], note: "26.0 (26.x all wq-direct)")
             }
             if minor <= 6 {
                 return CollectRoutePlan(iOS: ios, order: [.wq, .mcm], note: "26.1-26.6")
