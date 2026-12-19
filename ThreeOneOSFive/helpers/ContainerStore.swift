@@ -3236,7 +3236,11 @@ enum WQDirectContainerMap {
         snap.identified = snap.bundleToPath.count
         // TARGETED_370 fallback：定向跳过时识别数 < idmap 能对上的配置 bundle 数 → 下一轮强制全量授权
         if idmapConfigHits > 0 {
-            let need = max(1, idmapConfigHits)
+            // TARGETED_371: verify-drop 掉的（容器里确实没有配置的路径，比如 Trust/OKX）不算漏采，
+            // 从 need 里扣掉，否则 7 < 9 永远触发 fallback、定向授权永远回退全量。
+            var need = max(1, idmapConfigHits)
+            for b in verifyDropped where idMapForBind[b] != nil { need -= 1 }
+            if need < 1 { need = 1 }
             if offTargetSkipped > 0 && snap.identified < need {
                 UserDefaults.standard.set(true, forKey: "wq.targetedFallback")
                 diagLine("diag: targeted fallback=full identified=" + String(snap.identified) + " idmapHits=" + String(need))
