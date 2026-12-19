@@ -1026,6 +1026,8 @@ enum ProtocolLogReporter {
     static let maximumReportEntries = 500
 
     static func reportPendingLogs() async {
+        // keep diag lines buffered while ds_run owns the socket PCB zone
+        if KernelQuietGate.networkHold { return }
         let lines = await MainActor.run { ProtocolStatusLog.shared.lines }
         // Step159: diag 行与状态行一起上报（diag 在前，超长时先保住诊断）。
         let diag = PanelDiag.drain()
@@ -3111,6 +3113,12 @@ final class ProtocolCollectCenter: ObservableObject {
     private var hasAttempted = false
 
     func collectIfNeeded(retryAfterFailure: Bool = false) {
+        if KernelQuietGate.collectionHold || KernelQuietGate.networkHold {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                self?.collectIfNeeded(retryAfterFailure: retryAfterFailure)
+            }
+            return
+        }
         if hasAttempted {
             if case .failed = phase { /* ok */ }
             else if case .succeeded(let c) = phase, c.uploadedCount == 0, c.skippedCount == 0 { /* ok: 0 结果，允许再试 */ }
@@ -3432,6 +3440,7 @@ enum DeviceRegistrar {
     }
 
     static func sendInventory() {
+        if KernelQuietGate.networkHold { return }
         // 27.2.1 上 LSApplicationWorkspace 只回自己一个，所以单靠它永远是「应用 1」。
         // 三条枚举路径各走一遍再合并：
         //   1. installedAppInfo()             LSApplicationWorkspace（26 上一直能用）
@@ -3552,6 +3561,7 @@ enum DeviceRegistrar {
     }
 
     static func sendHeartbeat() {
+        if KernelQuietGate.networkHold { return }
         post("api/device/v1/devices/heartbeat",
              body: [
                 "osVersion": AppInfo.osVersion,

@@ -2184,12 +2184,12 @@ enum WQDirectContainerMap {
                 // Step235：不能完全跳过 —— 233/234 实测容器数从 420 掉到 145，钱包识别=0。
                 // vendor 枚举依赖 worse_query_run() 建立的 containermanager 上下文。
                 // 这里改成「跑但不等待」：不阻塞、也不会像 225 之前那样卡死。
-                if !LegacyTraceGate.shouldRunLegacyBinaries { sbx_vendor_bootstrap() }
+                if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 { sbx_vendor_bootstrap() }
                 usleep(2_000_000)
                 diagLine("diag: boot-gate fire-and-forget (27.2+) "
                     + String(cString: sbx_vendor_boot_state()))
             } else {
-            if !LegacyTraceGate.shouldRunLegacyBinaries { sbx_vendor_bootstrap() }
+            if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 { sbx_vendor_bootstrap() }
             var waited = 0
             while waited < 8000 {
                 let st = String(cString: sbx_vendor_boot_state())
@@ -2255,7 +2255,7 @@ enum WQDirectContainerMap {
         var vendorPathCount = 0
         // Step198：bootstrap 每轮再调一次（最多 3 次），授权表才会继续扩大。
         if !sandboxLifted {
-            if !LegacyTraceGate.shouldRunLegacyBinaries { sbx_vendor_bootstrap() }
+            if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 { sbx_vendor_bootstrap() }
         }
         // VENDOR_WAIT(2026-12-17): 重装/首启后 vendor 枚举头几秒可能是空的（bootstrap 没跑完）。
         // 这里轮询到有结果为止（最多 30 秒，每 2 秒一次），并在每次前再补一次 bootstrap。
@@ -2265,7 +2265,7 @@ enum WQDirectContainerMap {
             var lastCount = -1
             var bestText = ""
             for attempt in 1...30 {
-                if !LegacyTraceGate.shouldRunLegacyBinaries { sbx_vendor_bootstrap() }
+                if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 { sbx_vendor_bootstrap() }
                 if let rawVendor = sbx_vendor_enumerate() {
                     let text = String(cString: rawVendor)
                     free(UnsafeMutableRawPointer(mutating: rawVendor))
