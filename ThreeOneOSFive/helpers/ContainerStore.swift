@@ -2234,10 +2234,12 @@ enum WQDirectContainerMap {
         // 群组根 → 钱包全部 "container miss"。这里两个根都枚举、各自先做父目录 traversal grant，
         // 合并去重后再逐条授权；modern 通道同样覆盖两个根，27.2+ 也一起补齐。
         // app / group 两轮都覆盖 App 容器 + 群组容器：27.0.x 上 group 轮只扫 AppGroup 会让钱包全部 miss。
-        let scanRoots: [(path: String, component: String)] = [
-            (appRoot, "Application"),
-            (groupRoot, "AppGroup"),
-        ]
+        // SPEED_373(2026-12-20): app 扫描已经覆盖 Application + AppGroup 两个根（并且授权了 132 个容器）；
+        // group 扫描再扫两个根 = 把 123 个容器重复枚举+授权一遍（上一轮多了 ~80 秒）。
+        // 这里 group 扫描只扫 AppGroup 根；app 扫描保持两根本身不变，不漏。
+        let scanRoots: [(path: String, component: String)] = (cacheName == "group")
+            ? [(groupRoot, "AppGroup")]
+            : [(appRoot, "Application"), (groupRoot, "AppGroup")]
         probe_step("wq-direct: scan start cacheName=" + cacheName
             + " api=" + api.rawValue + " roots=" + String(scanRoots.count))
 
