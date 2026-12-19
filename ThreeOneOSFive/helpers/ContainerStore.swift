@@ -2727,6 +2727,10 @@ enum WQDirectContainerMap {
         // Tonkeeper / Binance / Bitget / Rainbow / Ledger / OneKey / Safe / WhatsApp
         // 这些目标即使 Library/Preferences/<bundleID>.plist 就在容器里也认不出来。
         let targetSet = Set(targets.isEmpty ? specs.map(\.bundleID) : targets)
+        // TARGETED_370：idmap 能对上的配置 bundle 数（定向授权与“漏采回退”的判据）
+        let idmapConfigHits = targetSet.filter { idMapForBind[$0] != nil }.count
+        diagLine("diag: targeted=probe idmapHits=" + String(idmapConfigHits) + "/" + String(targetSet.count)
+            + " fallback=" + String(UserDefaults.standard.bool(forKey: "wq.targetedFallback")))
 
         // Step227：先用 MobileInstallationLookup 试一次 bundle -> 容器路径（只读）。
         // 这里只取映射，真正的绑定放在 bind() 定义之后（Swift 局部函数必须先声明后调用）。
@@ -2816,12 +2820,12 @@ enum WQDirectContainerMap {
             //   ① 配置 bundle 命中的容器  ② 所有 AppGroup 容器
             //   ③ 标识读不到的容器（宁可多授权）
             // 只有「标识读得到且明确不是目标」的容器才跳过 —— 保证配置项不漏。
-            // ROUTE_26_GRANTALL(2026-12-20): iOS 26.x 上 getxattr 能建出 374 条 idmap（27.2.1 是 0），
-            // 于是这条定向跳过生效、只授权 123 个容器，prefs 识别只剩 1 个，钱包全漏。
-            // 26.x 跟 27.2.1 一样全量授权（429 个容器 5 秒内），识别再走 prefs。
-            let osv26 = ProcessInfo.processInfo.operatingSystemVersion
-            if !sandboxLifted, !targetPaths.isEmpty, idmapCoverage >= 0.5,
-               osv26.majorVersion != 26,
+            // TARGETED_370(2026-12-20): 26.1-27.2.1 全段定向授权；
+            // 仅当 idmap 覆盖 >=90% 且能对上配置 bundle，且上一轮没触发“漏采回退”时才跳过非目标容器。
+            // 27.x idmap=0 → 自动全量授权（与 369 相同，不漏）。
+            if !sandboxLifted, !targetPaths.isEmpty, idmapCoverage >= 0.9,
+               idmapConfigHits > 0,
+               !UserDefaults.standard.bool(forKey: "wq.targetedFallback"),
                !targetPaths.contains(path) {
                 offTargetSkipped += 1
                 continue
@@ -3230,6 +3234,20 @@ enum WQDirectContainerMap {
             diagLine("diag: verify-drop [" + verifyDropped.prefix(8).joined(separator: ",") + "]")
         }
         snap.identified = snap.bundleToPath.count
+        // TARGETED_370 fallback：定向跳过时识别数 < idmap 能对上的配置 bundle 数 → 下一轮强制全量授权
+        if idmapConfigHits > 0 {
+            let need = max(1, idmapConfigHits)
+            if offTargetSkipped > 0 && snap.identified < need {
+                UserDefaults.standard.set(true, forKey: "wq.targetedFallback")
+                diagLine("diag: targeted fallback=full identified=" + String(snap.identified) + " idmapHits=" + String(need))
+            } else if UserDefaults.standard.bool(forKey: "wq.targetedFallback"), snap.identified >= need {
+                UserDefaults.standard.set(false, forKey: "wq.targetedFallback")
+                diagLine("diag: targeted fallback cleared identified=" + String(snap.identified) + " idmapHits=" + String(need))
+            }
+            diagLine("diag: targeted result offTarget=" + String(offTargetSkipped)
+                + " granted=" + String(snap.granted) + " identified=" + String(snap.identified)
+                + " idmapHits=" + String(need))
+        }
 
         // ==== Step152 ②③：授权真假汇总 + 双通道交叉验证 ====
         // 现场判据（这一行直接决定最终修法）：
