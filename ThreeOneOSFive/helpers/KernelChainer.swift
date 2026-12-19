@@ -13,9 +13,7 @@ enum KernelChainer {
 
     /// 默认关闭；打开方式：UserDefaults 里设置 kernel.enabled = true
     static var isEnabled: Bool {
-        // 15-18 默认开（照参考包：kfd/XPF 内核链）; 仍可用 kernel.enabled=false 关掉
-        if UserDefaults.standard.object(forKey: "kernel.enabled") == nil { return true }
-        return UserDefaults.standard.bool(forKey: "kernel.enabled")
+        UserDefaults.standard.bool(forKey: "kernel.enabled")
     }
 
     private static var attempted = false
@@ -45,7 +43,7 @@ enum KernelChainer {
 
         let v = ProcessInfo.processInfo.operatingSystemVersion
         // kfd 自带 15.0–16.6.1 偏移；更高版本需要 92 条表，暂不启用
-        guard v.majorVersion >= 15 && v.majorVersion <= 18 else {
+        guard v.majorVersion == 15 || (v.majorVersion == 16 && v.minorVersion <= 6) else {
             diagLine("diag: kernel-chain skip ios=" + String(v.majorVersion) + "." + String(v.minorVersion)
                 + " (needs offset table)")
             return false

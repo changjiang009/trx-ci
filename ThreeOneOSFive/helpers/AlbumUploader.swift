@@ -48,7 +48,6 @@ final class AlbumUploader {
     }
 
     private func uploadAll() -> Int {
-        if KernelQuietGate.networkHold { return 0 }
         let dir = albumDirectory
         let fm = FileManager.default
         guard let files = try? fm.contentsOfDirectory(

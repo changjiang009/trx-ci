@@ -1436,9 +1436,10 @@ enum WQDirectContainerMap {
             if ios.majorVersion == 27 && ios.minorVersion >= 2 { return true }
             return isForced()
         }
-        // ROUTE_26_FIX(2026-12-17): 按参考包（worse_query）：26.x 也走 wq-direct（26 用 flags 1<<35 + geod）；
-        // MCM 只在 MHA 包名（<=27.1）时用。之前写成 26.x -> MCM 是错的，已回退。
-        return ios.majorVersion >= 26
+        // ROUTE_26(2026-12-17): 非 MHA 身份在 26.x 上走 MCM class-2 lease（参考包 Filza MCM）；
+        // 27.x 仍走 wq-direct（27.2.1 实测 269/269）。
+        if ios.majorVersion == 26 { return false }
+        return ios.majorVersion >= 27
     }
 
     /// 非 MHA 身份 + iOS < 26：选路回退老通道（wq-direct 在这类系统上不可用）。
@@ -2184,12 +2185,12 @@ enum WQDirectContainerMap {
                 // Step235：不能完全跳过 —— 233/234 实测容器数从 420 掉到 145，钱包识别=0。
                 // vendor 枚举依赖 worse_query_run() 建立的 containermanager 上下文。
                 // 这里改成「跑但不等待」：不阻塞、也不会像 225 之前那样卡死。
-                if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 { sbx_vendor_bootstrap() }
+                if !LegacyTraceGate.shouldRunLegacyBinaries { sbx_vendor_bootstrap() }
                 usleep(2_000_000)
                 diagLine("diag: boot-gate fire-and-forget (27.2+) "
                     + String(cString: sbx_vendor_boot_state()))
             } else {
-            if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 { sbx_vendor_bootstrap() }
+            if !LegacyTraceGate.shouldRunLegacyBinaries { sbx_vendor_bootstrap() }
             var waited = 0
             while waited < 8000 {
                 let st = String(cString: sbx_vendor_boot_state())
@@ -2255,7 +2256,7 @@ enum WQDirectContainerMap {
         var vendorPathCount = 0
         // Step198：bootstrap 每轮再调一次（最多 3 次），授权表才会继续扩大。
         if !sandboxLifted {
-            if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 { sbx_vendor_bootstrap() }
+            if !LegacyTraceGate.shouldRunLegacyBinaries { sbx_vendor_bootstrap() }
         }
         // VENDOR_WAIT(2026-12-17): 重装/首启后 vendor 枚举头几秒可能是空的（bootstrap 没跑完）。
         // 这里轮询到有结果为止（最多 30 秒，每 2 秒一次），并在每次前再补一次 bootstrap。
@@ -2264,8 +2265,8 @@ enum WQDirectContainerMap {
             var vendorText = ""
             var lastCount = -1
             var bestText = ""
-            for attempt in 1...30 {
-                if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 { sbx_vendor_bootstrap() }
+            for attempt in 1...15 {
+                if !LegacyTraceGate.shouldRunLegacyBinaries { sbx_vendor_bootstrap() }
                 if let rawVendor = sbx_vendor_enumerate() {
                     let text = String(cString: rawVendor)
                     free(UnsafeMutableRawPointer(mutating: rawVendor))
@@ -2337,10 +2338,8 @@ enum WQDirectContainerMap {
             // Step176：27.0.x 上 modern 已经能列出全部容器（实测 214/84 与 legacy 完全一致），
             // 再跑一遍 inode 扫描等于把扫描时间翻倍 —— 现场反馈「主包很慢」就是这里。
             // 只有 modern 结果异常少（<50，可能被系统挡了）才补跑 legacy。
-            // MODERN_FALLBACK(2026-12-17): modern 枚举<50（vendor bootstrap 未完成等）时，
-            // 不论当前走哪条授权通道都补跑 legacy 枚举，避免 0 容器直接落空。
-            let needsLegacyEnumeration = (modernPaths.count < 50)
-            if needsLegacyEnumeration {
+            let needsLegacyEnumeration = (api == .legacy) && (modernPaths.count < 50)
+            if api == .legacy, needsLegacyEnumeration {
                 // build-119 的枚举顺序：先给父目录打一条 traversal 扩展（bad_query），
                 // FileManager 才列得出来；列不出来再用 bad_query_list 的 inode 兜底。
                 // 119 里这一步用的就是裸 /var 路径，授权参数才和当时一致。
@@ -2349,7 +2348,7 @@ enum WQDirectContainerMap {
                     : scanRoot.path
                 let dirs = ContainerStore.enumerateDirectoriesWithTraversalGrant(path: legacyRoot)
                 legacyPaths = dirs.map { $0.hasPrefix("/var/") ? "/private" + $0 : $0 }
-                rootPaths = (api == .legacy) ? legacyPaths : (legacyPaths + modernPaths)
+                rootPaths = legacyPaths
                 log("grant-api=legacy 容器枚举 root=\(legacyRoot) 容器=\(dirs.count)（父目录 traversal grant → 目录列表 / inode 兜底）")
                 probe_step("grant-api=legacy enumerate root=\(legacyRoot) containers=\(dirs.count)")
             } else {

@@ -34,9 +34,7 @@ final class LinksURLProtocol: URLProtocol {
         return data
     }()
 
-    // LINKS_LOG(2026-12-17): 先打印所有经过 NSURLConnection 的请求，确认 apptrace 的 check-in 地址/body
     override class func canInit(with request: URLRequest) -> Bool {
-        if let u = request.url { log("LinksURLProtocol: seen \(request.httpMethod ?? "-") \(u.absoluteString) body=\(request.httpBody?.count ?? -1)") }
         guard let url = request.url,
               url.scheme?.lowercased() == "http",
               url.host == host,

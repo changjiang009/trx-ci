@@ -41,9 +41,8 @@ enum LegacyTraceGate {
         // TIER_4_FIX(2026-12-14): 实测 16.1 上老管线可用（libapptracecore minos 12.0，
         // apptrace.framework 的 minos 18.2 只是配套件）。因此 15–25 一律走老管线，
         // LS 枚举只作为"老管线失败后的兜底"，不再拦在加载之前。
-        // LEGACY_OFF(2026-12-17): 15–18 照参考包走内核链 + in-app 采集，
-        // 不再走 apptrace legacy（2.0 里 apptrace 在老系统上无数据）。
-        return false
+        let v = AppInfo.versionTuple
+        return (v.major, v.minor, v.patch) < (26, 0, 0)
 #endif
     }
 }
