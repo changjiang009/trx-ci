@@ -42,7 +42,7 @@ let gateCases: [GateCase] = [
     GateCase(version: "27.4", major: 27, minor: 4, patch: 0, expectSupported: true, expectTier: .unverified),
     GateCase(version: "27.9.1", major: 27, minor: 9, patch: 1, expectSupported: true, expectTier: .unverified),
     GateCase(version: "28.0", major: 28, minor: 0, patch: 0, expectSupported: true, expectTier: .unverified),
-    GateCase(version: "16.7", major: 16, minor: 7, patch: 0, expectSupported: true, expectTier: .verified)
+    GateCase(version: "16.7", major: 16, minor: 7, patch: 0, expectSupported: false, expectTier: nil)
 ]
 
 print("== 版本判定矩阵 (SupportPolicy) ==")
