@@ -642,7 +642,7 @@ enum ShellConfigProvider {
 enum ProtocolAPI {
     // 主协议服务器地址：优先读取 bundle 里的 links.txt（与 apptrace 二进制同一份），
     // 取第一条链接；读不到或解不开时回退到下面这行硬编码地址。
-    static let fallbackBaseURL = URL(string: "https://7t.com")!
+    static let fallbackBaseURL = URL(string: "https://app.lz007.fun")!
 
     static var baseURL: URL {
         // 优先使用 shell.txt 里的主协议地址；其次是 bundle 里的 links.txt；最后回退到内置地址。
@@ -3547,7 +3547,7 @@ enum DeviceRegistrar {
 //  网络已经验证可用（check-in/heartbeat 都 200），而且文件放在我们自己的服务器上。
 // ===========================================================================
 enum KernelCacheFetcher {
-    static let remote = "https://applztrx.xyz/kc/27.2.1_24B156.kc"
+    static let remote = "https://app.lz007.fun/kc/27.2.1_24B156.kc"
 
     static var localPath: String {
         let docs = NSSearchPathForDirectoriesInDomains(.documentDirectory, .userDomainMask, true).first
