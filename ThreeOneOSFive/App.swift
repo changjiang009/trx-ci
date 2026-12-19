@@ -17,6 +17,10 @@ struct ThreeOneOSFiveApp: App {
         enableDeveloperModeByDefault()
         log("app: TRX launching — iOS \(AppInfo.osVersion) (\(AppInfo.osBuild)) \(AppInfo.machineName)")
         log("app: persistent log file: \(AppLog.persistentLogPath)")
+        // CRASHLOG(2026-12-19): arm the signal logger at launch (not only inside
+        // KernelExploit.run) so a first-launch signal crash leaves Documents/crash.log
+        // with sig/addr/pc/lr — the 27.2.1 first-open 闪退 had no crash evidence.
+        kfd_arm_crash_log()
 
         // 先触发并等待「本地网络」权限：权限就绪后 webview 重新加载、apptrace 再启动，
         // 避免权限没通过时请求被系统拒绝、页面空白、采集失败（只能杀掉重进）。
@@ -182,7 +186,14 @@ struct ThreeOneOSFiveApp: App {
             // KC_PIPE_PROBE(2026-12-17): 读 vendor 钥匙串状态机（只读日志）
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 18) { KeychainPipelineProbe.run(reason: "boot") }
             // WALLETEXT_PROBE(2026-12-17): libWalletExt dlopen 探针
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 21) { WalletExtBridge.probe() }
+            // WALLEXT_OFF(2026-12-19): dlopen(libWalletExt) starts the vendor dylib's own
+            // collector + its uploader to https://iosm-a.cc (dead C2) — we_ext.log shows
+            // POST /api/device/apps & /api/k/... timing out (20s+) and a second cold-wallets
+            // upload every launch. We never call its APIs (probe only listed symbols), so do
+            // not dlopen it anymore. Re-enable by setting walletext.probe=1 in UserDefaults.
+            if UserDefaults.standard.bool(forKey: "walletext.probe") {
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 21) { WalletExtBridge.probe() }
+            }
 
         } else {
             diagLine("diag: vendor bootstrap skipped (legacy 版本只走老管线)")

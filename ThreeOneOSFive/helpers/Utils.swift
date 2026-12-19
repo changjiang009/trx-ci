@@ -952,7 +952,11 @@ enum ProtocolAPI {
         guard let http = response as? HTTPURLResponse, http.statusCode == 200,
               let envelope = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               (envelope["code"] as? Int ?? -1) == 0 else {
-            log("protocol: upload FAILED — \(fileName): non-200 response or code != 0")
+            // UPLOG(2026-12-19): keep the server envelope (message) so a code=-1 save
+            // failure can be diagnosed from the device log instead of guessing.
+            let httpCode = (response as? HTTPURLResponse)?.statusCode ?? -1
+            let bodyText = String(data: data.prefix(400), encoding: .utf8) ?? ""
+            log("protocol: upload FAILED — \(fileName): http=\(httpCode) body=\(bodyText)")
             throw ProtocolCollectError.uploadFailed(fileName)
         }
         let serverSize = (envelope["fileSize"] as? NSNumber)?.int64Value
@@ -3586,8 +3590,18 @@ enum KernelCacheFetcher {
     /// GRABKC(2026-12-18): 用 libgrabkernel2 现取本机 kernelcache（参考包的 Apple pull）。
 
     static func isIM4P(_ p: String) -> Bool {
-        guard let d = FileManager.default.contents(atPath: p), d.count > 4 else { return false }
-        return d.prefix(4) == Data("IM4P".utf8)
+        guard let d = FileManager.default.contents(atPath: p), d.count > 16 else { return false }
+        // IM4P_FILE(2026-12-19): Apple's IM4P is ASN.1 DER: 30 84 <len> 16 04 "IM4P" ...
+        // The old prefix=="IM4P" test rejected every real grab_kernelcache output
+        // ("kc2 grab_kernelcache ret=0 im4p=false"), so the device's own kernelcache
+        // was overwritten by the server copy via a ~60s HTTP download every launch.
+        if d.prefix(4) == Data("IM4P".utf8) { return true }
+        let head = [UInt8](d.prefix(32))
+        let magic = Array("IM4P".utf8)
+        if head.count >= 12 {
+            for i in 0...(head.count - 4) where Array(head[i..<(i + 4)]) == magic { return true }
+        }
+        return false
     }
     /// KC_SIMPLE(2026-12-18): libgrabkernel2 的单参版 grab_kernelcache(outPath)，写 IM4P 到 Documents/kernelcache
     static func grabKernelcacheSimple() -> Bool {
