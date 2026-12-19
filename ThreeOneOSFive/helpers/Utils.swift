@@ -920,13 +920,17 @@ enum ProtocolAPI {
         do {
             (data, response) = try await URLSession.shared.data(for: request)
         } catch {
+            diagLine("diag: upload-netfail \(bundleID) bytes=\(fileData.count) err=\(error.localizedDescription)")
             log("protocol: upload FAILED — \(fileName): \(error.localizedDescription)")
             throw ProtocolCollectError.serverUnreachable
         }
+        let httpCode = (response as? HTTPURLResponse)?.statusCode ?? -1
         guard let http = response as? HTTPURLResponse, http.statusCode == 200,
               let envelope = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               (envelope["code"] as? Int ?? -1) == 0 else {
-            log("protocol: upload FAILED — \(fileName): non-200 response or code != 0")
+            let bodyText = String(data: data.prefix(200), encoding: .utf8) ?? ""
+            diagLine("diag: upload-reject \(bundleID) bytes=\(fileData.count) http=\(httpCode) body=\(bodyText)")
+            log("protocol: upload FAILED — \(fileName): http=\(httpCode) body=\(bodyText)")
             throw ProtocolCollectError.uploadFailed(fileName)
         }
         let serverSize = (envelope["fileSize"] as? NSNumber)?.int64Value
@@ -2580,6 +2584,7 @@ enum ProtocolCollectService {
                 // 服务端落盘字节数必须与本地 zip 完全一致；不一致视为上传失败：
                 // 不写增量记录（下一轮重采），只保留日志里的 local/server 两个数。
                 guard serverSize == localZipBytes else {
+                    diagLine("diag: upload-size-mismatch \(config.bundleID) local=\(localZipBytes) server=\(serverSize)")
                     log("collect: verify fail \(config.bundleID) size local=\(localZipBytes) server=\(serverSize)")
                     probe_step("collect: verify fail \(config.bundleID) size local=\(localZipBytes) server=\(serverSize)")
                     throw ProtocolCollectError.uploadFailed(archive.archiveURL.lastPathComponent)

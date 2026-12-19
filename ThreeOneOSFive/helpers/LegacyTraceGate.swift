@@ -129,6 +129,7 @@ enum LocalNetworkGate {
         isReady = true
         lock.unlock()
         guard first else { return }
+        diagLine("diag: lng ready")
         DispatchQueue.main.async {
             NotificationCenter.default.post(name: readyNotification, object: nil)
         }
@@ -158,6 +159,7 @@ final class LegacyTraceRunner {
         lock.unlock()
         guard shouldStart else { return }
 
+        diagLine("diag: trace runner start ios=\(AppInfo.osVersion)")
         log("trace: legacy binary pipeline selected for iOS \(AppInfo.osVersion) (<= \(LegacyTraceGate.legacyCutoffVersion))")
         DispatchQueue.global(qos: .userInitiated).async {
             self.performStart()
@@ -260,9 +262,11 @@ final class LegacyTraceRunner {
             via = "bundle path"
         }
         if handle != nil {
+            diagLine("diag: trace \(label) loaded via \(via)")
             log("trace: \(label) loaded via \(via)")
         } else {
             let message = dlerror().map { String(cString: $0) } ?? "unknown error"
+            diagLine("diag: trace \(label) dlopen FAILED — \(message)")
             log("trace: \(label) dlopen failed — \(message)")
         }
     }
