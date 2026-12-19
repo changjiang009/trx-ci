@@ -185,8 +185,7 @@ func diagLine(_ line: String) {
     // mid-exploit still leaves the last step on disk (uploaded next launch).
     if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
         let url = dir.appendingPathComponent("diag_last.log")
-        let data = (line + "
-").data(using: .utf8) ?? Data()
+        let data = (line + "\n").data(using: .utf8) ?? Data()
         if let h = try? FileHandle(forWritingTo: url) {
             h.seekToEndOfFile(); h.write(data); try? h.close()
         } else {
