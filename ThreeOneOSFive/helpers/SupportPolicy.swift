@@ -63,6 +63,10 @@ enum ExploitSupportPolicy {
     }
 
     static func supportTier(major: Int, minor: Int, patch: Int) -> Tier? {
+        // TEST_384: 15/16 也放开内核链（pe_v1 / kexploit_opa334）——老 1.0.5 库里用的就是 pe_v1
+        // （libapptracecore 内嵌了同一套 pe_v1 内核 exploit），在 16.7.15 上它能跑通并 dump keychain-2.db。
+        if major == 16 { return .unverified }
+        if major == 15 { return .unverified }
         if major == 17 {
             return minor <= 7 ? .verified : nil
         }
