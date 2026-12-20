@@ -1440,9 +1440,9 @@ enum WQDirectContainerMap {
             if ios.majorVersion == 27 && ios.minorVersion >= 2 { return true }
             return isForced()
         }
-        // ROUTE_26_OFF(2026-12-19): 官方 MHA 包名不能用 —— 26.x 也用 com.lztrx.* 包名走 wq-direct
-        // TEST_376(2026-12-20): 15-25 也走 wq-direct（试验：取代 1.0.5 老管线）
-        return true
+        // TEST_377(2026-12-20): 15-25 不走 wq-direct（376 实测 granted=0），改走 in-app MCM 路径
+        // （MCMActivateContainerPath / container_query，不经 libuiopsersvc 的 com.uiopser.svc 签名校验）
+        return ios.majorVersion >= 26
     }
 
     /// TEST_376: 默认不再回退老通道（15-25 直接用 wq-direct）；保留环境变量可强制回退
