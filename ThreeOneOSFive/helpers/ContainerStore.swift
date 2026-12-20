@@ -1441,13 +1441,13 @@ enum WQDirectContainerMap {
             return isForced()
         }
         // ROUTE_26_OFF(2026-12-19): 官方 MHA 包名不能用 —— 26.x 也用 com.lztrx.* 包名走 wq-direct
-        // （和 27.2.1 同一条 worse_query 路径，不再要求 MHA 身份 / MCM class-2 lease）
-        return ios.majorVersion >= 26
+        // TEST_376(2026-12-20): 15-25 也走 wq-direct（试验：取代 1.0.5 老管线）
+        return true
     }
 
-    /// 非 MHA 身份 + iOS < 26：选路回退老通道（wq-direct 在这类系统上不可用）。
+    /// TEST_376: 不再回退老通道（15-25 直接用 wq-direct）
     static func usesLegacyFallback(ios: OperatingSystemVersion) -> Bool {
-        !hostIsMHA() && ios.majorVersion < 26
+        false
     }
 
     static func usesDirect() -> Bool {
