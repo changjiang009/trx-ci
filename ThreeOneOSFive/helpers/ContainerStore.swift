@@ -2217,6 +2217,17 @@ enum WQDirectContainerMap {
         let apiForced = grantAPIForced() != nil ? " forced" : ""
         // Step169：内核逃逸成功时（<=16 的 kfd 链、或 17+ 的 XPF），沙盒已经整体放开，
         // 逐个容器再要 sandbox extension 既慢又会和 containermanager 抢额度。
+        // DS_RUN_390: 26/27 上 vendor worse_query 引导没就绪（done!=1）时，用 DarkSword(ds_run) 兜底
+        if !LegacyTraceGate.shouldRunLegacyBinaries,
+           ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26,
+           !KernelExploit.hasSandboxAccess(),
+           !String(cString: sbx_vendor_boot_state()).contains("done=1"),
+           !UserDefaults.standard.bool(forKey: "ds390.attempted") {
+            UserDefaults.standard.set(true, forKey: "ds390.attempted")
+            diagLine("diag: ds390 enter — worse_query bootstrap not done")
+            let dsRet = ds_engine_run()
+            diagLine("diag: ds390 ds_engine_run ret=\(dsRet) sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0)")
+        }
         // 这种情况下直接把这条容器视为已授权，后面全走 POSIX 直读。
         let sandboxLifted = KernelExploit.hasSandboxAccess()
         // Step201：授权前就被判定为系统容器、直接跳过的数量（提速指标）。
