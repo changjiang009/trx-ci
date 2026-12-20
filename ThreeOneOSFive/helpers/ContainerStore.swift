@@ -2660,7 +2660,22 @@ enum WQDirectContainerMap {
             // Step215：这张表同时用于「直接绑定」，所以存到外层
             idMapForBind = idMap
             for path in mergedPaths {
-                guard let ident = sbx_identifier_without_grant(path) else { continue }
+                var ident = sbx_identifier_without_grant(path)
+                if ident == nil {
+                    // HOTDOG_389: 26.x fallback — use a hotd0g sandbox token to read the container identifier
+                    let hdPath = path.hasPrefix("/private/") ? path : ("/private" + path)
+                    if wq_hotdog_supports(hdPath) {
+                        let hd = wq_hotdog_token(hdPath)
+                        if hd >= 0 {
+                            legacyHandlesLock.lock()
+                            legacyHandles.append(hd)
+                            legacyHandlesLock.unlock()
+                            ident = sbx_identifier_without_grant(path)
+                            if ident != nil { diagLine("diag: hotdog idmap ok path=" + path) }
+                        }
+                    }
+                }
+                guard let ident = ident else { continue }
                 // Step214：同一 identifier 同时出现在 App 与 AppGroup 容器时，优先 App 容器
                 let isGroupPath = path.contains("/Shared/AppGroup/")
                 if let exist = idMap[ident] {
