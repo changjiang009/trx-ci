@@ -207,6 +207,9 @@ struct ThreeOneOSFiveApp: App {
             diagLine("diag: cap ios=\(AppInfo.osVersion) tier=\(tier) hotdog=\(HotdogAccess.isAvailable) legacy=\(LegacyTraceGate.shouldRunLegacyBinaries)")
             KernelChainer.probeOffsetTable()
         }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 6) {
+            KeychainPortProbe.run()
+        }
         // HOTDOG_TIER(2026-12-14): iOS 15–18 用 hotd0g 直接拿 Containers/Media 沙盒令牌，
         // 不依赖 apptrace，也不受「前后台令牌失效」影响（需要时重新申请即可）。
         if LegacyTraceGate.shouldRunLegacyBinaries || LegacyTraceGate.isLSOnlyTier {
