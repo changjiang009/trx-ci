@@ -68,7 +68,8 @@ enum ContainerStore {
     static let appDataRoot = "/var/mobile/Containers/Data/Application"
     static let systemDataRoot = "/var/mobile/Containers/Data/System"
     private static var shouldUseBadQuery: Bool {
-        ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26
+        // TEST_378: 15-25 也允许 bad_query 授权回退（legacy grant channel 的 MCM query fallback）
+        true
     }
     private static let applicationBundleRoots: [(path: String, nested: Bool)] = [
         ("/var/containers/Bundle/Application", true),
@@ -1440,9 +1441,8 @@ enum WQDirectContainerMap {
             if ios.majorVersion == 27 && ios.minorVersion >= 2 { return true }
             return isForced()
         }
-        // TEST_377(2026-12-20): 15-25 不走 wq-direct（376 实测 granted=0），改走 in-app MCM 路径
-        // （MCMActivateContainerPath / container_query，不经 libuiopsersvc 的 com.uiopser.svc 签名校验）
-        return ios.majorVersion >= 26
+        // TEST_378: 15-25 走 wq-direct + legacy grant 通道（bad_query MCM query 回退）
+        return true
     }
 
     /// TEST_376: 默认不再回退老通道（15-25 直接用 wq-direct）；保留环境变量可强制回退
@@ -1490,6 +1490,8 @@ enum WQDirectContainerMap {
         // 而 27.2.1 用 modern 全程可用。这里统一先走 modern（和 27.2.1 完全同一条路），
         // 覆盖率不足 60% 时由 Step164 的自动择优退回 legacy 并记住结果，
         // 所以两条路都会在同一台机器上被试到，不会比之前更差。
+        // TEST_378: <26 用 legacy 授权通道（先 sbx_wq_grant，再 bad_query / MCM query 回退）
+        if ios.majorVersion < 26 { return .legacy }
         return .modern
     }
 
