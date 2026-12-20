@@ -106,8 +106,6 @@ typedef NS_ENUM(NSInteger, WQHotdogServiceState) {
 // long the answer took, *detail the error text when it is not Answering.
 WQHotdogServiceState wq_hotdog_probe_service(NSTimeInterval *_Nullable seconds, NSString *_Nullable *_Nullable detail);
 
-NSString *wq_hotdog_identity_info(void);
-
 NS_ASSUME_NONNULL_END
 
 #endif /* WQHotdog_h */

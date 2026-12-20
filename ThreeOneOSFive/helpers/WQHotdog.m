@@ -979,11 +979,8 @@ static NSString *wq_hd_identity_check(void)
         if (identifier) signing = CFBridgingRelease(identifier);
         CFRelease(task);
     }
-    NSString *installed = NSBundle.mainBundle.bundleIdentifier ?: @"";
     NSString *seen = WQSiriClientBundleID(appID, signing);
-    // BUILD380: application-identifier = <TeamID>.<bundle id>; last-dot truncation turns
-    // com.lztrx.lztrx.lztrx into lztrx and falsely fails the identity check. Suffix match first.
-    if (installed.length && appID.length && [appID hasSuffix:installed]) seen = installed;
+    NSString *installed = NSBundle.mainBundle.bundleIdentifier ?: @"";
     // Only WQ Files' own record can be asked for; another ID is a mismatch
     // whatever LaunchServices says about it.
     int record = seen.length && [seen isEqualToString:installed] ? wq_hd_ls_record_exists(seen) : -1;
@@ -1703,21 +1700,3 @@ int64_t wq_hotdog_token(NSString *path) { (void)path; return -2; }
 NSArray<NSString *> *wq_hotdog_list_dir(NSString *path) { (void)path; return nil; }
 
 #endif
-
-
-NSString *wq_hotdog_identity_info(void)
-{
-    NSString *appID = nil, *signing = nil;
-    WQHDTaskRef task = SecTaskCreateFromSelf(kCFAllocatorDefault);
-    if (task) {
-        CFTypeRef value = SecTaskCopyValueForEntitlement(task, CFSTR("application-identifier"), NULL);
-        if (value && CFGetTypeID(value) == CFStringGetTypeID()) appID = CFBridgingRelease(value);
-        else if (value) CFRelease(value);
-        CFStringRef identifier = SecTaskCopySigningIdentifier(task, NULL);
-        if (identifier) signing = CFBridgingRelease(identifier);
-        CFRelease(task);
-    }
-    NSString *installed = NSBundle.mainBundle.bundleIdentifier ?: @"";
-    NSString *seen = (appID.length && installed.length && [appID hasSuffix:installed]) ? installed : WQSiriClientBundleID(appID, signing);
-    return [NSString stringWithFormat:@"appID=%@ signing=%@ bundle=%@ seen=%@", appID ?: @"(nil)", signing ?: @"(nil)", installed, seen ?: @"(nil)"];
-}

@@ -9,8 +9,13 @@ enum HotdogAccess {
     private static var grantedRoots = Set<String>()
 
     static var isAvailable: Bool {
-        // HOTDOG_393: 按要求彻底停用 hotd0g（与 kfd 内核链并行会互相干扰）
-        return false
+        let ok = wq_hotdog_available()
+        // HOTDOG_DIAG: 记录 XPC 可用性 + 令牌返回码，便于定位 -2/-4
+        if !ok {
+            let code = wq_hotdog_token("/private/var/mobile/Media/DCIM")
+            diagLine("diag: hotdog unavailable, token code=\(code)")
+        }
+        return ok
     }
 
     /// 申请某个路径的访问权（内部会缓存已授权的根目录）

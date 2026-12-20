@@ -68,8 +68,7 @@ enum ContainerStore {
     static let appDataRoot = "/var/mobile/Containers/Data/Application"
     static let systemDataRoot = "/var/mobile/Containers/Data/System"
     private static var shouldUseBadQuery: Bool {
-        // TEST_378: 15-25 也允许 bad_query 授权回退（legacy grant channel 的 MCM query fallback）
-        true
+        ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26
     }
     private static let applicationBundleRoots: [(path: String, nested: Bool)] = [
         ("/var/containers/Bundle/Application", true),
@@ -1441,13 +1440,14 @@ enum WQDirectContainerMap {
             if ios.majorVersion == 27 && ios.minorVersion >= 2 { return true }
             return isForced()
         }
-        // RESTORE_395: 26.1 以下走老管线；26.1–26.7 才走 wq-direct
-        return (ios.majorVersion, ios.minorVersion) >= (26, 1)
+        // ROUTE_26_OFF(2026-12-19): 官方 MHA 包名不能用 —— 26.x 也用 com.lztrx.* 包名走 wq-direct
+        // （和 27.2.1 同一条 worse_query 路径，不再要求 MHA 身份 / MCM class-2 lease）
+        return ios.majorVersion >= 26
     }
 
-    /// TEST_376: 默认不再回退老通道（15-25 直接用 wq-direct）；保留环境变量可强制回退
+    /// 非 MHA 身份 + iOS < 26：选路回退老通道（wq-direct 在这类系统上不可用）。
     static func usesLegacyFallback(ios: OperatingSystemVersion) -> Bool {
-        ProcessInfo.processInfo.environment["TRX_LEGACY_FALLBACK"] == "1"
+        !hostIsMHA() && ios.majorVersion < 26
     }
 
     static func usesDirect() -> Bool {
@@ -1490,8 +1490,6 @@ enum WQDirectContainerMap {
         // 而 27.2.1 用 modern 全程可用。这里统一先走 modern（和 27.2.1 完全同一条路），
         // 覆盖率不足 60% 时由 Step164 的自动择优退回 legacy 并记住结果，
         // 所以两条路都会在同一台机器上被试到，不会比之前更差。
-        // TEST_378: <26 用 legacy 授权通道（先 sbx_wq_grant，再 bad_query / MCM query 回退）
-        if ios.majorVersion < 26 { return .legacy }
         return .modern
     }
 
@@ -2205,6 +2203,27 @@ enum WQDirectContainerMap {
             }
             diagLine("diag: boot-gate waited=" + String(waited) + "ms "
                 + String(cString: sbx_vendor_boot_state()))
+            }
+        }
+
+        // XPF_DS_396: 26.1–27.2.1 上 worse_query 引导未完成 → XPF→ds_run 兜底（后台异步，不阻塞采集）
+        let osv396 = ProcessInfo.processInfo.operatingSystemVersion
+        let dsEligible396 = (osv396.majorVersion == 26 && osv396.minorVersion >= 1)
+            || (osv396.majorVersion == 27 && osv396.minorVersion <= 2)
+        if dsEligible396,
+           !KernelExploit.hasSandboxAccess(),
+           !String(cString: sbx_vendor_boot_state()).contains("done=1"),
+           !UserDefaults.standard.bool(forKey: "xpfds396.attempted") {
+            UserDefaults.standard.set(true, forKey: "xpfds396.attempted")
+            diagLine("diag: xpfds396 enter — worse_query bootstrap not done")
+            DispatchQueue.global(qos: .utility).async {
+                let xr = Int32(xpf_engine_run())
+                diagLine("diag: xpfds396 xpf_engine_run ret=\(xr)")
+                let dr = Int32(ds_engine_run())
+                diagLine("diag: xpfds396 ds_engine_run ret=\(dr) sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0)")
+            }
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 60) {
+                diagLine("diag: xpfds396 t+60s sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0) vendor=\(String(cString: sbx_vendor_boot_state()))")
             }
         }
 
