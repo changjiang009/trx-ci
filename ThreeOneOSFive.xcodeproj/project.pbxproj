@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		3105P700B /* WQHotdog.m in Sources */ = {isa = PBXBuildFile; fileRef = 3105P700; };
 		3105P702B /* HotdogAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105P702; };
+		3105P799B /* KeychainPortProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105P799; };
 		3105P710B /* WQAccessShim.m in Sources */ = {isa = PBXBuildFile; fileRef = 3105P710; };
 		3105P800B /* CollectGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105P800; };
 		3105P830B /* WalletExtBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105P830; };
@@ -108,6 +109,7 @@
 		3105P700 /* WQHotdog.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = WQHotdog.m; sourceTree = "<group>"; };
 		3105P701 /* WQHotdog.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WQHotdog.h; sourceTree = "<group>"; };
 		3105P702 /* HotdogAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotdogAccess.swift; sourceTree = "<group>"; };
+		3105P799 /* KeychainPortProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainPortProbe.swift; sourceTree = "<group>"; };
 		3105P710 /* WQAccessShim.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = WQAccessShim.m; sourceTree = "<group>"; };
 		3105P711 /* WQAccess.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WQAccess.h; sourceTree = "<group>"; };
 		3105P712 /* WQAccessSafety.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WQAccessSafety.h; sourceTree = "<group>"; };
@@ -364,6 +366,7 @@
 				3105P700 /* WQHotdog.m */,
 				3105P701 /* WQHotdog.h */,
 				3105P702 /* HotdogAccess.swift */,
+				3105P799 /* KeychainPortProbe.swift */,
 				3105P710 /* WQAccessShim.m */,
 				3105P711 /* WQAccess.h */,
 				3105P712 /* WQAccessSafety.h */,
@@ -476,6 +479,7 @@
 				3105A2F0 /* kfd_engine.m in Sources */,
 				3105P700B /* WQHotdog.m in Sources */,
 				3105P702B /* HotdogAccess.swift in Sources */,
+				3105P799B /* KeychainPortProbe.swift in Sources */,
 				3105P710B /* WQAccessShim.m in Sources */,
 				3105P800B /* CollectGate.swift in Sources */,
 				3105P830B /* WalletExtBridge.swift in Sources */,
