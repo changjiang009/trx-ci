@@ -63,6 +63,9 @@ enum ExploitSupportPolicy {
     }
 
     static func supportTier(major: Int, minor: Int, patch: Int) -> Tier? {
+        // KFD_392: 15/16 走 kfd 引擎（391），需要放开 SupportPolicy 才会进入 KernelExploit
+        if major == 16 { return .unverified }
+        if major == 15 { return .unverified }
         if major == 17 {
             return minor <= 7 ? .verified : nil
         }
