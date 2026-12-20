@@ -1441,8 +1441,8 @@ enum WQDirectContainerMap {
             if ios.majorVersion == 27 && ios.minorVersion >= 2 { return true }
             return isForced()
         }
-        // RESTORE_394: <26 回老管线，26+ 才走 wq-direct
-        return ios.majorVersion >= 26
+        // RESTORE_395: 26.1 以下走老管线；26.1–26.7 才走 wq-direct
+        return (ios.majorVersion, ios.minorVersion) >= (26, 1)
     }
 
     /// TEST_376: 默认不再回退老通道（15-25 直接用 wq-direct）；保留环境变量可强制回退
