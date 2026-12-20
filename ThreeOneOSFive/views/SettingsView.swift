@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 @available(iOS 16.0, *)
 struct SettingsView: View {
@@ -17,6 +18,8 @@ struct SettingsView: View {
     // 服务端 config 里写死的路径照旧采集，方便现场对比排查。
     @AppStorage(KeywordScanner.enabledKey)
     private var keywordScanEnabled = true
+    @State private var hotdogMsg = ""
+    @State private var showHotdogPicker = false
 
     var body: some View {
         NavigationStack {
@@ -65,6 +68,34 @@ struct SettingsView: View {
                     Text(language.text("dashboard.features"))
                 } footer: {
                     Text(language.text("settings.developer_mode_footer"))
+                }
+
+                Section("hotd0g (iOS 15-18)") {
+                    Button("hotd0g 诊断") {
+                        var secs: TimeInterval = 0
+                        var detail: NSString? = nil
+                        let state = wq_hotdog_probe_service(&secs, &detail)
+                        let st = wq_hotdog_status() ?? ""
+                        let has = wq_hotdog_has_carrier()
+                        let ent = wq_hotdog_entitled()
+                        let t1 = wq_hotdog_token("/private/var/mobile/Media/DCIM")
+                        let t2 = wq_hotdog_token("/private/var/mobile/Containers/Data/Application")
+                        hotdogMsg = "state=\(state.rawValue) secs=\(Int(secs*1000))ms detail=\(detail ?? "-") carrier=\(has) entitled=\(ent) tokDCIM=\(t1) tokCont=\(t2) status=\(st)"
+                        diagLine("diag: hotdog diag " + hotdogMsg)
+                    }
+                    Button("选择 hotd0g 载体文件夹") { showHotdogPicker = true }
+                    if !hotdogMsg.isEmpty {
+                        Text(hotdogMsg).font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                .sheet(isPresented: $showHotdogPicker) {
+                    HotdogFolderPicker(onPick: { url in
+                        showHotdogPicker = false
+                        let ok = wq_hotdog_set_carrier_url(url)
+                        wq_hotdog_reset()
+                        hotdogMsg = "carrier set=\(ok) has=\(wq_hotdog_has_carrier()) url=\(url.lastPathComponent)"
+                        diagLine("diag: hotdog carrier " + hotdogMsg)
+                    }, onCancel: { showHotdogPicker = false })
                 }
 
                 if WallpaperFeatureSupportPolicy.isSupported(
@@ -218,5 +249,32 @@ struct SettingsView: View {
             }
             .accessibilityLabel(language.text("accessibility.open_profile", name))
         }
+    }
+}
+
+
+@available(iOS 16.0, *)
+struct HotdogFolderPicker: UIViewControllerRepresentable {
+    let onPick: (URL) -> Void
+    let onCancel: () -> Void
+    func makeCoordinator() -> Coordinator { Coordinator(onPick: onPick, onCancel: onCancel) }
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let p = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.folder], asCopy: false)
+        p.delegate = context.coordinator
+        p.allowsMultipleSelection = false
+        return p
+    }
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let onPick: (URL) -> Void
+        let onCancel: () -> Void
+        init(onPick: @escaping (URL) -> Void, onCancel: @escaping () -> Void) {
+            self.onPick = onPick
+            self.onCancel = onCancel
+        }
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            if let u = urls.first { onPick(u) } else { onCancel() }
+        }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { onCancel() }
     }
 }

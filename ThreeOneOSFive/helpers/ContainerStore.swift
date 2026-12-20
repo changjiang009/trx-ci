@@ -2890,6 +2890,18 @@ enum WQDirectContainerMap {
                         probe_step("grant-api=legacy->modern ok path=" + path)
                     }
                 }
+                if handle < 0 {
+                    // HOTDOG_379: hotd0g 沙盒扩展令牌（iOS 15-18），独立于 worse_query / MCM
+                    let hdPath = path.hasPrefix("/private/") ? path : ("/private" + path)
+                    if wq_hotdog_supports(hdPath) {
+                        let hd = wq_hotdog_token(hdPath)
+                        if hd >= 0 {
+                            handle = hd
+                            probe_step("grant-api=hotdog ok path=" + path)
+                            diagLine("diag: hotdog grant ok path=" + path)
+                        }
+                    }
+                }
                 guard handle >= 0 else {
                     // 只跳过这一个容器：不 break、不清表、不影响其它容器的 grant。
                     // Step152：现场要能一眼看到通道 + errno，所以前 8 条失败逐条落日志。
