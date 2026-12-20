@@ -1445,9 +1445,9 @@ enum WQDirectContainerMap {
         return true
     }
 
-    /// TEST_376: 不再回退老通道（15-25 直接用 wq-direct）
+    /// TEST_376: 默认不再回退老通道（15-25 直接用 wq-direct）；保留环境变量可强制回退
     static func usesLegacyFallback(ios: OperatingSystemVersion) -> Bool {
-        false
+        ProcessInfo.processInfo.environment["TRX_LEGACY_FALLBACK"] == "1"
     }
 
     static func usesDirect() -> Bool {
