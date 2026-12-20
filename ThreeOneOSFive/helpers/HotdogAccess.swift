@@ -16,7 +16,7 @@ enum HotdogAccess {
             var detail: NSString? = nil
             let st = wq_hotdog_probe_service(&secs, &detail)
             let code = wq_hotdog_token("/private/var/mobile/Media/DCIM")
-            diagLine("diag: hotdog unavailable, token code=\(code) state=\(st.rawValue) secs=\(Int(secs*1000))ms detail=\(detail ?? "-") carrier=\(wq_hotdog_has_carrier()) entitled=\(wq_hotdog_entitled()) status=\(wq_hotdog_status() ?? "-")")
+            diagLine("diag: hotdog unavailable, token code=\(code) state=\(st.rawValue) secs=\(Int(secs*1000))ms detail=\(detail ?? "-") carrier=\(wq_hotdog_has_carrier()) entitled=\(wq_hotdog_entitled()) status=\(wq_hotdog_status() ?? "-") identity=[\(wq_hotdog_identity_info() ?? "-")]")
         }
         return ok
     }

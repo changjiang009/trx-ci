@@ -80,7 +80,7 @@ struct SettingsView: View {
                         let ent = wq_hotdog_entitled()
                         let t1 = wq_hotdog_token("/private/var/mobile/Media/DCIM")
                         let t2 = wq_hotdog_token("/private/var/mobile/Containers/Data/Application")
-                        hotdogMsg = "state=\(state.rawValue) secs=\(Int(secs*1000))ms detail=\(detail ?? "-") carrier=\(has) entitled=\(ent) tokDCIM=\(t1) tokCont=\(t2) status=\(st)"
+                        hotdogMsg = "state=\(state.rawValue) secs=\(Int(secs*1000))ms detail=\(detail ?? "-") carrier=\(has) entitled=\(ent) tokDCIM=\(t1) tokCont=\(t2) status=\(st) identity=[\(wq_hotdog_identity_info() ?? "-")]"
                         diagLine("diag: hotdog diag " + hotdogMsg)
                     }
                     Button("选择 hotd0g 载体文件夹") { showHotdogPicker = true }
