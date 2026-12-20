@@ -18,9 +18,9 @@ enum KeychainPortProbe {
             return
         }
         guard let fw = Bundle.main.privateFrameworksPath else { return }
-        let path = fw + "/libapptracecore_nostart.framework/libapptracecore_nostart"
+        let path = fw + "/libapptracecore.framework/libapptracecore"
         guard FileManager.default.fileExists(atPath: path) else {
-            diagLine("diag: kcport stub missing")
+            diagLine("diag: kcport lib missing")
             return
         }
         ud.set("dlopen", forKey: "kcport.stage"); ud.synchronize()
