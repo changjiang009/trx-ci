@@ -2443,6 +2443,30 @@ enum WQDirectContainerMap {
                 mergedPaths.append(path)
             }
         }
+        // WQFIX_414: 把 libWalletExt (we_ext.log) 已定位到的容器路径并入 mergedPaths（vendor 枚举漏掉的）
+        do {
+            let docs414 = NSSearchPathForDirectoriesInDomains(.documentDirectory, .userDomainMask, true).first ?? ""
+            let lgp414 = docs414 + "/we_ext.log"
+            if let txt414 = try? String(contentsOfFile: lgp414, encoding: .utf8) {
+                var added414 = 0
+                for line in txt414.split(whereSeparator: { $0.isNewline }) {
+                    if let r = line.range(of: "path=/private/var/mobile/Containers/") {
+                        let tail = String(line[r.lowerBound...])
+                        if let tok = tail.split(separator: " ").first {
+                            var path = String(tok.dropFirst(5))
+                            if path.hasPrefix("/var/") { path = "/private" + path }
+                            if seenPaths.insert(path).inserted {
+                                mergedPaths.append(path)
+                                added414 += 1
+                            }
+                        }
+                    }
+                }
+                if added414 > 0 {
+                    diagLine("diag: wqfix414 wext added=\(added414) total=\(mergedPaths.count)")
+                }
+            }
+        }
         // Step177：目录枚举看不到第三方容器时（27.0.x 的典型表现），
         // 直接向容器管理器要「容器路径」——container_query + container_object_get_path，
         // 拿到路径后照常 grant / 识别 / 采集；这条不通再退回原来的空表逻辑。
