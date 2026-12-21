@@ -3549,6 +3549,30 @@ enum WQDirectContainerMap {
                 let pnames = (try? FileManager.default.contentsOfDirectory(atPath: prefsDir)) ?? []
                 diagLine("diag: wqdiag411 sampleprefs path=\(sap) n=\(pnames.count) [\(pnames.prefix(8).joined(separator: ","))]")
             }
+            // WQDIAG_413: 对照 libWalletExt (we_ext.log) 里找到的钱包容器路径是否在我们的容器表里
+            do {
+                let docs = NSSearchPathForDirectoriesInDomains(.documentDirectory, .userDomainMask, true).first ?? ""
+                let lgp = docs + "/we_ext.log"
+                if let txt = try? String(contentsOfFile: lgp, encoding: .utf8) {
+                    var found = Set<String>()
+                    for line in txt.split(separator: "
+") {
+                        if let r = line.range(of: "path=/private/var/mobile/Containers/") {
+                            let tail = String(line[r.lowerBound...])
+                            if let tok = tail.split(separator: " ").first {
+                                let path = String(tok.dropFirst(5))
+                                found.insert(path)
+                            }
+                        }
+                    }
+                    let scanSet = Set(wqPaths)
+                    let inScan = found.filter { scanSet.contains($0) }.count
+                    let miss = found.filter { !scanSet.contains($0) }.prefix(3)
+                    diagLine("diag: wqdiag413 wext=\(found.count) inScan=\(inScan) missingSample=[\(miss.joined(separator: ","))]")
+                } else {
+                    diagLine("diag: wqdiag413 we_ext.log not found at \(lgp)")
+                }
+            }
             // WQDIAG_412: 用别的 App（非自己）Application 容器测 worse_query
             if let ap = wqApps.first {
                 if let d2 = sbx_wq_diag_path(ap) { diagLine("diag: " + String(cString: d2)) }
