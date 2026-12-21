@@ -3555,8 +3555,7 @@ enum WQDirectContainerMap {
                 let lgp = docs + "/we_ext.log"
                 if let txt = try? String(contentsOfFile: lgp, encoding: .utf8) {
                     var found = Set<String>()
-                    for line in txt.split(separator: "
-") {
+                    for line in txt.split(whereSeparator: { $0.isNewline }) {
                         if let r = line.range(of: "path=/private/var/mobile/Containers/") {
                             let tail = String(line[r.lowerBound...])
                             if let tok = tail.split(separator: " ").first {
