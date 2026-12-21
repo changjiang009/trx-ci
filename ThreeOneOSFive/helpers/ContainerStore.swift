@@ -2467,6 +2467,30 @@ enum WQDirectContainerMap {
                 }
             }
         }
+        // WQFIX_415: 用采集清单里的钱包 bundleID 直接向 libWalletExt 反查容器路径（不受 vendor 枚举漏容器影响）
+        do {
+            let fw415 = (Bundle.main.privateFrameworksPath ?? "") + "/libWalletExt.dylib"
+            if let h415 = dlopen(fw415, RTLD_LAZY) {
+                typealias PathFn415 = @convention(c) (NSString) -> NSString?
+                if let sym415 = dlsym(h415, "wq_bundle_path_for_id") {
+                    let fn415 = unsafeBitCast(sym415, to: PathFn415.self)
+                    var added415 = 0
+                    for sp415 in specs {
+                        if let pp = fn415(sp415.bundleID as NSString) as String?, !pp.isEmpty {
+                            var ap415 = pp
+                            if ap415.hasPrefix("/var/") { ap415 = "/private" + ap415 }
+                            if seenPaths.insert(ap415).inserted {
+                                mergedPaths.append(ap415)
+                                added415 += 1
+                            }
+                        }
+                    }
+                    diagLine("diag: wqfix415 specs=\(specs.count) added=\(added415) total=\(mergedPaths.count)")
+                } else {
+                    diagLine("diag: wqfix415 wq_bundle_path_for_id missing")
+                }
+            }
+        }
         // Step177：目录枚举看不到第三方容器时（27.0.x 的典型表现），
         // 直接向容器管理器要「容器路径」——container_query + container_object_get_path，
         // 拿到路径后照常 grant / 识别 / 采集；这条不通再退回原来的空表逻辑。
