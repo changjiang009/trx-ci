@@ -3538,6 +3538,13 @@ enum WQDirectContainerMap {
             if let dp = sbx_wq_diag() {
                 diagLine("diag: " + String(cString: dp))
             }
+            // WQDIAG_410: 再对具体 app 容器路径各试一个 Application / AppGroup 路径
+            if let ap = snap.containerPaths.first(where: { $0.contains("/Data/Application/") }) {
+                if let d2 = sbx_wq_diag_path(ap) { diagLine("diag: " + String(cString: d2)) }
+            }
+            if let gp = snap.containerPaths.first(where: { $0.contains("/Shared/AppGroup/") }) {
+                if let d3 = sbx_wq_diag_path(gp) { diagLine("diag: " + String(cString: d3)) }
+            }
         }
         return snap
     }

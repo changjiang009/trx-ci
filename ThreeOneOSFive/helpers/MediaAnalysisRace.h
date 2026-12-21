@@ -61,6 +61,7 @@ int sbx_escape_main(void);
 // 对单个容器路径调用厂商 worse_query_grant_path()，正数=授权句柄。
 int64_t sbx_wq_grant(const char *path);
 char *sbx_wq_diag(void);
+char *sbx_wq_diag_path(const char *path);
 // Step188：worse_query 原始原语（class 7 + part 3 + 软链），需要一个可写 App Group。
 int64_t wq_symlink_grant(NSString *target);
 // Step205：为本进程直接签发 sandbox 扩展（相册媒体路径用）。

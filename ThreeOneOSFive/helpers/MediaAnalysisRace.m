@@ -2118,6 +2118,35 @@ char *sbx_wq_diag(void)
     return out;
 }
 
+// WQDIAG_410: 对具体 app 容器路径调 worse_query（false/true ✕ create_dir false/true）
+char *sbx_wq_diag_path(const char *path)
+{
+    static char out[768];
+    out[0] = 0;
+    if (!path || !path[0]) { snprintf(out, sizeof out, "wqdiagpath empty"); return out; }
+    NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
+                    stringByAppendingPathComponent:@"libuiopsersvc.framework/libuiopsersvc"];
+    void *h = dlopen(fw.fileSystemRepresentation, RTLD_LAZY);
+    if (!h) { snprintf(out, sizeof out, "wqdiagpath dlopen=0"); return out; }
+    int64_t (*wq)(NSString *, NSString *, bool, bool) =
+        (int64_t (*)(NSString *, NSString *, bool, bool))dlsym(h, "worse_query");
+    int64_t (*rel)(int64_t) = (int64_t (*)(int64_t))dlsym(h, "worse_query_release");
+    if (!wq) { snprintf(out, sizeof out, "wqdiagpath dlsym=0"); return out; }
+    NSArray<NSString *> *gs = wq_profile_groups();
+    NSString *group = gs.count ? gs.firstObject : @"";
+    NSString *tp = [NSString stringWithUTF8String:path];
+    int64_t r1 = -999, r2 = -999, r3 = -999, r4 = -999;
+    if (group.length) {
+        r1 = wq(tp, group, false, false); if (r1 >= 0 && rel) rel(r1);
+        r2 = wq(tp, group, true, false);  if (r2 >= 0 && rel) rel(r2);
+        r3 = wq(tp, group, false, true);  if (r3 >= 0 && rel) rel(r3);
+        r4 = wq(tp, group, true, true);   if (r4 >= 0 && rel) rel(r4);
+    }
+    snprintf(out, sizeof out, "wqdiagpath path=%s r_ff=%lld r_tf=%lld r_ft=%lld r_tt=%lld",
+             path, (long long)r1, (long long)r2, (long long)r3, (long long)r4);
+    return out;
+}
+
 int sbx_escape_main(void)
 {
     NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
