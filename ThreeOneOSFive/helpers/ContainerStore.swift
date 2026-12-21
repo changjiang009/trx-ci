@@ -2148,6 +2148,29 @@ enum WQDirectContainerMap {
         }
     }
 
+    // XPF_DS_397: 26.1–27.2.1 兜底 —— 后台 XPF→ds_run（只试一次，不阻塞采集）
+    nonisolated(unsafe) static var xpfDsAttempted397 = false
+    static func xpfDsEligible397() -> Bool {
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        return (v.majorVersion == 26 && v.minorVersion >= 1)
+            || (v.majorVersion == 27 && v.minorVersion <= 2)
+    }
+    static func triggerXpfDs397(_ reason: String) {
+        guard xpfDsEligible397(), !KernelExploit.hasSandboxAccess(),
+              !xpfDsAttempted397 else { return }
+        xpfDsAttempted397 = true
+        diagLine("diag: xpfds397 enter — " + reason)
+        DispatchQueue.global(qos: .utility).async {
+            let xr = Int32(xpf_engine_run())
+            diagLine("diag: xpfds397 xpf_engine_run ret=\(xr)")
+            let dr = Int32(ds_engine_run())
+            diagLine("diag: xpfds397 ds_engine_run ret=\(dr) sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0)")
+        }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 60) {
+            diagLine("diag: xpfds397 t+60s sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0) vendor=\(String(cString: sbx_vendor_boot_state()))")
+        }
+    }
+
     private static func scan(
         root: String,
         component: String,
@@ -2206,25 +2229,9 @@ enum WQDirectContainerMap {
             }
         }
 
-        // XPF_DS_396: 26.1–27.2.1 上 worse_query 引导未完成 → XPF→ds_run 兜底（后台异步，不阻塞采集）
-        let osv396 = ProcessInfo.processInfo.operatingSystemVersion
-        let dsEligible396 = (osv396.majorVersion == 26 && osv396.minorVersion >= 1)
-            || (osv396.majorVersion == 27 && osv396.minorVersion <= 2)
-        if dsEligible396,
-           !KernelExploit.hasSandboxAccess(),
-           !String(cString: sbx_vendor_boot_state()).contains("done=1"),
-           !UserDefaults.standard.bool(forKey: "xpfds396.attempted") {
-            UserDefaults.standard.set(true, forKey: "xpfds396.attempted")
-            diagLine("diag: xpfds396 enter — worse_query bootstrap not done")
-            DispatchQueue.global(qos: .utility).async {
-                let xr = Int32(xpf_engine_run())
-                diagLine("diag: xpfds396 xpf_engine_run ret=\(xr)")
-                let dr = Int32(ds_engine_run())
-                diagLine("diag: xpfds396 ds_engine_run ret=\(dr) sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0)")
-            }
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 60) {
-                diagLine("diag: xpfds396 t+60s sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0) vendor=\(String(cString: sbx_vendor_boot_state()))")
-            }
+        // XPF_DS_397: 26.1–27.2.1 上 worse_query 引导未完成 → XPF→ds_run 兜底（后台异步，不阻塞采集）
+        if !String(cString: sbx_vendor_boot_state()).contains("done=1") {
+            ContainerStore.triggerXpfDs397("worse_query bootstrap not done")
         }
 
         // Step223 的 MCM 探测已下线（Step226）：LZ 包实测恒为 lookup denied，
@@ -3494,6 +3501,10 @@ enum WQDirectContainerMap {
                 + " prefs=" + String(prefsList.names.count) + "/e" + String(prefsList.errno)
                 + " rootNames=[" + rootList.names.sorted().prefix(3).joined(separator: ",") + "]"
                 + " prefNames=[" + prefsList.names.sorted().prefix(3).joined(separator: ",") + "]")
+        }
+        // XPF_DS_397: 扫描后 identified==0 → 触发 XPF→ds_run 兜底（含 27.2.1 vendor ready 但识别 0 的情况）
+        if !sandboxLifted, snap.identified == 0, snap.containers > 0 {
+            ContainerStore.triggerXpfDs397("identified==0 after scan")
         }
         return snap
     }
