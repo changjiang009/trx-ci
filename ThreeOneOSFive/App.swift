@@ -104,7 +104,7 @@ struct ThreeOneOSFiveApp: App {
             // 现场证据是它启动后老管线 apptrace 立刻停止工作（步骤⑤⑦⑧ 消失、/report 无请求），
             // 表现为 2.0 设备应用数全 0。这几个版本的老管线本身工作正常，只是不带相册。
             // 相册改由 photo-escape + AlbumUploader 负责（不碰 MediaAnalysis）。
-            if v.majorVersion >= 26 && (v.majorVersion < 27 || v.minorVersion < 2) {
+            if v.majorVersion >= 26 && (v.majorVersion < 27 || v.minorVersion <= 2) {
                 MediaAnalysisRaceRun()
                 // Step206：POC 的产物落盘在 Documents/P/exfil_*.png，
                 // 它自己的日志只在设备本地（拉不出来）。这里在 25 秒后数一次，

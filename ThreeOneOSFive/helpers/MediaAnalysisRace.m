@@ -779,6 +779,7 @@ static NSXPCConnection *CreateMachServiceConnection(NSString *serviceName)
 
     int exfiled = 0;
     int scanned = 0;
+    CFAbsoluteTime pocDeadline = CFAbsoluteTimeGetCurrent() + 45.0;
 
     // 每个目录都把 IMG_0001..9999 全部扫完、不提前跳过；扫完一个目录再进下一个。
     // 段内 10 张并发，每张一个任务。
@@ -801,6 +802,11 @@ static NSXPCConnection *CreateMachServiceConnection(NSString *serviceName)
                 [self log:[NSString stringWithFormat:
                     @"%dAPPLE/IMG_%04d... exfil=%d probes=%d", folder, start, exfiled, scanned]];
             }
+            if (CFAbsoluteTimeGetCurrent() > pocDeadline) { break; }
+        }
+        if (CFAbsoluteTimeGetCurrent() > pocDeadline) {
+            [self log:@"runDump: 45s budget exhausted — stop scanning"];
+            break;
         }
         // 二次扫描补漏：照片通常集中在前 200 个编号，再扫一遍
         for (int start = 1; start <= 200; start += 10)
