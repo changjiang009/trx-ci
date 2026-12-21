@@ -3622,7 +3622,8 @@ enum WQDirectContainerMap {
             }
             // WQDIAG_412: 用别的 App（非自己）Application 容器测 worse_query
             if let ap = wqApps.first {
-                if let d2 = sbx_wq_diag_path(ap) { diagLine("diag: " + String(cString: d2)) }
+                if let d416 = sbx_wq_diag416() { diagLine("diag: " + String(cString: d416)) }
+            if let d2 = sbx_wq_diag_path(ap) { diagLine("diag: " + String(cString: d2)) }
             }
             if wqApps.count > 1 {
                 if let d2b = sbx_wq_diag_path(wqApps[1]) { diagLine("diag: " + String(cString: d2b)) }

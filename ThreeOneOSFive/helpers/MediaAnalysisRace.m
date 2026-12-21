@@ -2147,6 +2147,54 @@ char *sbx_wq_diag_path(const char *path)
     return out;
 }
 
+// WQDIAG_416: dump worse_query_enumerated_applications/_appgroups 的原始返回：数量、前2个元素、钱包ID命中数
+char *sbx_wq_diag416(void)
+{
+    static char out[2048];
+    out[0] = 0;
+    NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
+                    stringByAppendingPathComponent:@"libuiopsersvc.framework/libuiopsersvc"];
+    void *h = dlopen(fw.fileSystemRepresentation, RTLD_LAZY);
+    if (!h) { snprintf(out, sizeof out, "wqdiag416 dlopen=0"); return out; }
+    id (*en_apps)(void) = (id (*)(void))dlsym(h, "worse_query_enumerated_applications");
+    id (*en_grps)(void) = (id (*)(void))dlsym(h, "worse_query_enumerated_appgroups");
+    if (!en_apps) { snprintf(out, sizeof out, "wqdiag416 dlsym=0"); return out; }
+    NSArray *wa = @[@"com.tronlink.hdwallet", @"im.token.app", @"com.bitpie.wallet",
+                    @"com.sixdays.trust", @"com.okex.OKExAppstoreFull", @"io.metamask.MetaMask",
+                    @"com.global.wallet.ios"];
+    NSString *res = @"";
+    for (int pass = 0; pass < 2; pass++) {
+        id (*fn)(void) = pass == 0 ? en_apps : en_grps;
+        if (!fn) continue;
+        @try {
+            id r = fn();
+            NSArray *arr = [r isKindOfClass:[NSArray class]] ? (NSArray *)r : nil;
+            NSUInteger n = arr ? arr.count : 0;
+            NSMutableString *samp = [NSMutableString string];
+            for (NSUInteger i = 0; i < n && i < 2; i++) {
+                NSString *d = [[arr[i] description] stringByReplacingOccurrencesOfString:@"
+" withString:@" "];
+                if (d.length > 90) d = [d substringToIndex:90];
+                [samp appendFormat:@"%@;", d];
+            }
+            int hits = 0;
+            NSMutableString *hitList = [NSMutableString string];
+            for (id o in arr) {
+                NSString *str = [o isKindOfClass:[NSString class]] ? (NSString *)o : [o description];
+                for (NSString *w in wa) {
+                    if ([str containsString:w]) { hits++; [hitList appendFormat:@"%@;", w]; break; }
+                }
+            }
+            res = [res stringByAppendingFormat:@"%@n=%lu hits=%d hit=[%@] samp=[%@] ",
+                   pass == 0 ? @"apps " : @"grps ", (unsigned long)n, hits, hitList, samp];
+        } @catch (NSException *ex) {
+            res = [res stringByAppendingFormat:@"p%d exc(%@) ", pass, ex.reason];
+        }
+    }
+    snprintf(out, sizeof out, "wqdiag416 %s", res.UTF8String);
+    return out;
+}
+
 int sbx_escape_main(void)
 {
     NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
