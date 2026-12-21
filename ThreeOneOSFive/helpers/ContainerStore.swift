@@ -2204,6 +2204,13 @@ enum WQDirectContainerMap {
 
     nonisolated(unsafe) static var wqDiagDone409 = false
     nonisolated(unsafe) static var wqDiag416Done = false
+    // WQLIST_419: 进程级缓存 dlopen + 函数指针；并跑一次后台 warm-up 提前加载 LS 名字表
+    nonisolated(unsafe) static var wqList419Warmed = false
+    static let wqList419Fn: (@convention(c) (NSString) -> NSString?)? = {
+        let fw = (Bundle.main.privateFrameworksPath ?? "") + "/libWalletExt.dylib"
+        guard let h = dlopen(fw, RTLD_LAZY), let s = dlsym(h, "wq_bundle_path_for_id") else { return nil }
+        return unsafeBitCast(s, to: (@convention(c) (NSString) -> NSString?).self)
+    }()
 
     private static func scan(
         root: String,
@@ -2217,6 +2224,13 @@ enum WQDirectContainerMap {
         snap.specSignature = signature
         let started = Date()
         probe_step(IdentifyVia.legend)
+        // WQLIST_419: 首次进入 scan 时后台 warm-up 一次 wq_bundle_path_for_id，把 LS 表加载摊出主路径
+        if !WQDirectContainerMap.wqList419Warmed {
+            WQDirectContainerMap.wqList419Warmed = true
+            DispatchQueue.global(qos: .utility).async {
+                _ = WQDirectContainerMap.wqList419Fn?((Bundle.main.bundleIdentifier ?? "") as NSString)
+            }
+        }
         // Step152：先定这一轮用哪条授权通道（27.0.x / 27.1.x → legacy，其余 → modern）。
         let api = grantAPI()
         // Step216：等 vendor bootstrap 完成再枚举。
@@ -2473,11 +2487,7 @@ enum WQDirectContainerMap {
             let t0 = DispatchTime.now()
             let cacheKey = "wqlist418.cache"
             var cache = (UserDefaults.standard.dictionary(forKey: cacheKey) as? [String: String]) ?? [:]
-            let fw418 = (Bundle.main.privateFrameworksPath ?? "") + "/libWalletExt.dylib"
-            var fn418: (@convention(c) (NSString) -> NSString?)? = nil
-            if let h418 = dlopen(fw418, RTLD_LAZY), let sym418 = dlsym(h418, "wq_bundle_path_for_id") {
-                fn418 = unsafeBitCast(sym418, to: (@convention(c) (NSString) -> NSString?).self)
-            }
+            let fn418 = WQDirectContainerMap.wqList419Fn
             var added418 = 0, cached418 = 0, resolved418 = 0
             var missing418: [String] = []
             for sp418 in specs {
