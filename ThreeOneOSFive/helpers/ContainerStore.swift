@@ -2203,6 +2203,7 @@ enum WQDirectContainerMap {
     }
 
     nonisolated(unsafe) static var wqDiagDone409 = false
+    nonisolated(unsafe) static var wqDiag416Done = false
 
     private static func scan(
         root: String,
@@ -3579,6 +3580,17 @@ enum WQDirectContainerMap {
                 + " prefs=" + String(prefsList.names.count) + "/e" + String(prefsList.errno)
                 + " rootNames=[" + rootList.names.sorted().prefix(3).joined(separator: ",") + "]"
                 + " prefNames=[" + prefsList.names.sorted().prefix(3).joined(separator: ",") + "]")
+        }
+        // WQDIAG_417: 每次都打一次 worse_query_enumerated_applications/_appgroups 的原始内容 + 再枚举一次看条数是否增长
+        if !WQDirectContainerMap.wqDiag416Done {
+            WQDirectContainerMap.wqDiag416Done = true
+            if let d416 = sbx_wq_diag416() { diagLine("diag: " + String(cString: d416)) }
+            if let raw417 = sbx_vendor_enumerate() {
+                let txt417 = String(cString: raw417)
+                free(UnsafeMutableRawPointer(mutating: raw417))
+                let n417 = txt417.split(whereSeparator: { $0.isNewline }).count
+                diagLine("diag: wqdiag417 vendor_now=\(n417) scan_containers=\(snap.containers)")
+            }
         }
         // WQDIAG_409: 识别 0 时调一次 worse_query(path, group, alt, create) 看返回码
         if snap.identified == 0, snap.containers > 0, !WQDirectContainerMap.wqDiagDone409 {
