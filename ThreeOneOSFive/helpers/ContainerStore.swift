@@ -2159,20 +2159,18 @@ enum WQDirectContainerMap {
         guard xpfDsEligible397(), !KernelExploit.hasSandboxAccess(),
               !xpfDsAttempted397 else { return }
         xpfDsAttempted397 = true
-        diagLine("diag: xpfds401 enter — " + reason)
+        diagLine("diag: xpfds404 enter — " + reason)
         KernelCacheFetcher.prepareIfNeeded { ok in
-            diagLine("diag: xpfds401 kc ready=\(ok ? 1 : 0)")
+            diagLine("diag: xpfds404 kc ready=\(ok ? 1 : 0)")
             guard ok else { return }
             DispatchQueue.global(qos: .utility).async {
-                let xr = Int32(xpf_engine_run())
-                diagLine("diag: xpfds401 xpf_engine_run ret=\(xr)")
-                // XPF_DS_401: xpf 结果不作为条件，kernelcache 已就位就直接调 ds_run（它内部自己走 offset/offsets）
+                // XPF_DS_404: 照 lara 的做法 —— 只调 ds_run（不先调 xpf_engine_run）
                 let dr = Int32(ds_engine_run())
-                diagLine("diag: xpfds401 ds_engine_run ret=\(dr) sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0)")
+                diagLine("diag: xpfds404 ds_engine_run ret=\(dr) sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0)")
             }
         }
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 180) {
-            diagLine("diag: xpfds401 t+180s sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0) vendor=\(String(cString: sbx_vendor_boot_state()))")
+            diagLine("diag: xpfds404 t+180s sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0) vendor=\(String(cString: sbx_vendor_boot_state()))")
         }
     }
 
