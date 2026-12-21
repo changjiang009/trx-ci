@@ -376,6 +376,12 @@ class AppState: ObservableObject {
               !autoRunAttempted else { return }
         autoRunAttempted = true
 
+        // 420: iOS 26.x 采集走 wq-direct（清单驱动），内核链在 26.6.1 实测失败（kexploit-ret--34），不再自动尝试
+        if AppInfo.versionTuple.major == 26 {
+            log("app: iOS 26.x uses wq-direct collection — auto kernel exploit skipped (420)")
+            return
+        }
+
         // 27.2+ only. The XPF chain has never survived a single launch on this
         // version: Step25 died at offsets_init, Step26 at dlopen, Step28 at the
         // first URLSession wait. Three different places, one outcome - so the

@@ -2206,6 +2206,7 @@ enum WQDirectContainerMap {
     nonisolated(unsafe) static var wqDiag416Done = false
     // WQLIST_419: 进程级缓存 dlopen + 函数指针；并跑一次后台 warm-up 提前加载 LS 名字表
     nonisolated(unsafe) static var wqList419Warmed = false
+    nonisolated(unsafe) static var vendorWaitCache420: String? = nil
     static let wqList419Fn: (@convention(c) (NSString) -> NSString?)? = {
         let fw = (Bundle.main.privateFrameworksPath ?? "") + "/libWalletExt.dylib"
         guard let h = dlopen(fw, RTLD_LAZY), let s = dlsym(h, "wq_bundle_path_for_id") else { return nil }
@@ -2342,6 +2343,11 @@ enum WQDirectContainerMap {
             var lastCount = -1
             var bestText = ""
             var stableCount = 0
+            if let vc420 = WQDirectContainerMap.vendorWaitCache420 {
+                vendorText = vc420
+                diagLine("diag: vendor-wait reuse420 lines=" + String(vc420.split(separator: "
+").count))
+            } else {
             for attempt in 1...15 {
                 if !LegacyTraceGate.shouldRunLegacyBinaries { sbx_vendor_bootstrap() }
                 if let rawVendor = sbx_vendor_enumerate() {
@@ -2366,6 +2372,8 @@ enum WQDirectContainerMap {
                 usleep(2_000_000)
             }
             if vendorText.isEmpty { vendorText = bestText }
+            WQDirectContainerMap.vendorWaitCache420 = vendorText.isEmpty ? nil : vendorText
+            }
             if !vendorText.isEmpty {
                 UserDefaults.standard.set(false, forKey: "wq.emptyEnum")
                 vendorPathCount = 1
