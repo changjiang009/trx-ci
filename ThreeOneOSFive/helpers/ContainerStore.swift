@@ -2315,6 +2315,24 @@ enum WQDirectContainerMap {
                 usleep(2_000_000)
             }
             if vendorText.isEmpty { vendorText = bestText }
+            // 425: vendor 表 < 200 说明 bootstrap 还没跑完，再补等最多 10s 把普通容器覆盖率找回来
+            if !vendorText.isEmpty {
+                var nFinal425 = vendorText.split(whereSeparator: { $0.isNewline }).count
+                if nFinal425 < 200 {
+                    for _ in 1...5 {
+                        usleep(2_000_000)
+                        if !LegacyTraceGate.shouldRunLegacyBinaries { sbx_vendor_bootstrap() }
+                        if let rawX = sbx_vendor_enumerate() {
+                            let tX = String(cString: rawX)
+                            free(UnsafeMutableRawPointer(mutating: rawX))
+                            let nX = tX.split(whereSeparator: { $0.isNewline }).count
+                            if nX > nFinal425 { nFinal425 = nX; vendorText = tX }
+                            if nFinal425 >= 200 { break }
+                        }
+                    }
+                    diagLine("diag: vendor-wait extended n=" + String(nFinal425))
+                }
+            }
             WQDirectContainerMap.vendorWaitCache420 = vendorText.isEmpty ? nil : vendorText
             }
             if !vendorText.isEmpty {
