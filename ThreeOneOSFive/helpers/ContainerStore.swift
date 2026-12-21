@@ -2457,6 +2457,10 @@ enum WQDirectContainerMap {
             let cacheKey = "wqlist418.cache"
             var cache = (UserDefaults.standard.dictionary(forKey: cacheKey) as? [String: String]) ?? [:]
             let fn418 = WQDirectContainerMap.wqList419Fn
+            // 426: 同步预热一次，确保 libWalletExt 的 LS 名字表已加载（否则部分机型 resolved=0）
+            if let f426 = fn418 {
+                _ = f426((Bundle.main.bundleIdentifier ?? "com.KCH.bii38") as NSString)
+            }
             var added418 = 0, cached418 = 0, resolved418 = 0
             var missing418: [String] = []
             for sp418 in specs {
