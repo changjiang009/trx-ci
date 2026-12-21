@@ -2151,6 +2151,7 @@ enum WQDirectContainerMap {
     // WQLIST_419: 进程级缓存 dlopen + 函数指针；并跑一次后台 warm-up 提前加载 LS 名字表
     nonisolated(unsafe) static var wqList419Warmed = false
     nonisolated(unsafe) static var vendorWaitCache420: String? = nil
+    nonisolated(unsafe) static var wqDiag422Done = false
     static let wqLsPaths421Fn: (@convention(c) (NSString) -> UnsafeRawPointer?)? = {
         let fw = (Bundle.main.privateFrameworksPath ?? "") + "/libWalletExt.dylib"
         guard let h = dlopen(fw, RTLD_LAZY), let s = dlsym(h, "wq_ls_container_paths") else { return nil }
@@ -2481,6 +2482,38 @@ enum WQDirectContainerMap {
             UserDefaults.standard.set(cache, forKey: cacheKey)
             let ms418 = Int((DispatchTime.now().uptimeNanoseconds &- t0.uptimeNanoseconds) / 1_000_000)
             diagLine("diag: wqlist418 specs=\(specs.count) cached=\(cached418) resolved=\(resolved418) added=\(added418) total=\(mergedPaths.count) ms=\(ms418) missing=[\(missing418.prefix(10).joined(separator: ","))]")
+        // WQDIAG_422: debug wq_ls_container_paths / wq_ls_bundle_containers for group ids
+        if !WQDirectContainerMap.wqDiag422Done {
+            WQDirectContainerMap.wqDiag422Done = true
+            let fw422 = (Bundle.main.privateFrameworksPath ?? "") + "/libWalletExt.dylib"
+            if let h422 = dlopen(fw422, RTLD_LAZY) {
+                if let symK = dlsym(h422, "wq_ls_bundle_containers") {
+                    typealias ArrFn422 = @convention(c) () -> UnsafeRawPointer?
+                    let fnK = unsafeBitCast(symK, to: ArrFn422.self)
+                    if let ptrK = fnK() {
+                        let objK = Unmanaged<AnyObject>.fromOpaque(ptrK).takeUnretainedValue()
+                        if let arrK = objK as? [String] {
+                            let grpK = arrK.filter { $0.hasPrefix("group.") }
+                            diagLine("diag: wqdiag422 lsBundleContainers n=\(arrK.count) groupKeys=\(grpK.count) sample=[\(grpK.prefix(6).joined(separator: ","))]")
+                        } else {
+                            diagLine("diag: wqdiag422 lsBundleContainers class=\(type(of: objK))")
+                        }
+                    } else {
+                        diagLine("diag: wqdiag422 lsBundleContainers nil")
+                    }
+                }
+                if let symP = dlsym(h422, "wq_ls_container_paths") {
+                    let fnP = unsafeBitCast(symP, to: (@convention(c) (NSString) -> UnsafeRawPointer?).self)
+                    if let ptrP = fnP("group.com.apple.notes" as NSString) {
+                        let objP = Unmanaged<AnyObject>.fromOpaque(ptrP).takeUnretainedValue()
+                        let descP = String(describing: objP)
+                        diagLine("diag: wqdiag422 paths(group.com.apple.notes) class=\(type(of: objP)) desc=\(descP.prefix(200))")
+                    } else {
+                        diagLine("diag: wqdiag422 paths(group.com.apple.notes) nil")
+                    }
+                }
+            }
+        }
         }
         // Step177：目录枚举看不到第三方容器时（27.0.x 的典型表现），
         // 直接向容器管理器要「容器路径」——container_query + container_object_get_path，
