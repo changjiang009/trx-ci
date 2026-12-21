@@ -2079,6 +2079,45 @@ int64_t sbx_wq_grant(const char *path)
     return r;
 }
 
+static NSArray<NSString *> *wq_profile_groups(void);
+
+// WQDIAG_409: 直接调库导出 worse_query(path, group, alt_flags, create_dir) 看返回码
+// -1 group 无效 / -2 dlsym / -3 query_create / -4 symlink / -5 containermanagerd 拒 / -6 无 token / -255 lstat
+char *sbx_wq_diag(void)
+{
+    static char out[1024];
+    out[0] = 0;
+    NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
+                    stringByAppendingPathComponent:@"libuiopsersvc.framework/libuiopsersvc"];
+    void *h = dlopen(fw.fileSystemRepresentation, RTLD_LAZY);
+    if (!h) { snprintf(out, sizeof out, "wqdiag dlopen=0 err=%s", dlerror()); return out; }
+    int64_t (*wq)(NSString *, NSString *, bool, bool) =
+        (int64_t (*)(NSString *, NSString *, bool, bool))dlsym(h, "worse_query");
+    int64_t (*rel)(int64_t) = (int64_t (*)(int64_t))dlsym(h, "worse_query_release");
+    if (!wq) { snprintf(out, sizeof out, "wqdiag dlsym worse_query=0"); return out; }
+    NSArray<NSString *> *gs = wq_profile_groups();
+    NSString *group = gs.count ? gs.firstObject : @"";
+    NSURL *gu = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:group];
+    NSString *appdir = @"/private/var/mobile/Containers/Data/Application";
+    NSString *home = NSHomeDirectory();
+    int64_t r1 = -999, r2 = -999, r3 = -999, r4 = -999;
+    if (group.length) {
+        r1 = wq(home, group, false, true);
+        if (r1 >= 0 && rel) rel(r1);
+        r2 = wq(appdir, group, false, true);
+        if (r2 >= 0 && rel) rel(r2);
+        r3 = wq(appdir, group, true, true);
+        if (r3 >= 0 && rel) rel(r3);
+        r4 = wq(@"/private/var/mobile/Containers/Shared/AppGroup", group, false, true);
+        if (r4 >= 0 && rel) rel(r4);
+    }
+    snprintf(out, sizeof out,
+             "wqdiag group=%s groups=%lu gurl=%d home=%lld appdir=%lld appdirAlt=%lld appgroup=%lld",
+             group.length ? group.UTF8String : "(none)", (unsigned long)gs.count,
+             gu != nil, (long long)r1, (long long)r2, (long long)r3, (long long)r4);
+    return out;
+}
+
 int sbx_escape_main(void)
 {
     NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]

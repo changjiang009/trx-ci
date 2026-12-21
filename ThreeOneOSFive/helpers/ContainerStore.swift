@@ -2202,6 +2202,8 @@ enum WQDirectContainerMap {
         return ok && sz > 1_000_000
     }
 
+    nonisolated(unsafe) static var wqDiagDone409 = false
+
     private static func scan(
         root: String,
         component: String,
@@ -2260,10 +2262,7 @@ enum WQDirectContainerMap {
             }
         }
 
-        // XPF_DS_397: 26.1–27.2.1 上 worse_query 引导未完成 → XPF→ds_run 兜底（后台异步，不阻塞采集）
-        if !String(cString: sbx_vendor_boot_state()).contains("done=1") {
-            WQDirectContainerMap.triggerXpfDs397("worse_query bootstrap not done")
-        }
+        // WQDIAG_409: XPF→ds fallback disabled (lib back to 938096; worse_query path under test)
 
         // Step223 的 MCM 探测已下线（Step226）：LZ 包实测恒为 lookup denied，
         // 已确认 MCM 只认 com.apple.mobile.MobileHouseArrest 身份；
@@ -3533,9 +3532,12 @@ enum WQDirectContainerMap {
                 + " rootNames=[" + rootList.names.sorted().prefix(3).joined(separator: ",") + "]"
                 + " prefNames=[" + prefsList.names.sorted().prefix(3).joined(separator: ",") + "]")
         }
-        // XPF_DS_397: 扫描后 identified==0 → 触发 XPF→ds_run 兜底（含 27.2.1 vendor ready 但识别 0 的情况）
-        if !sandboxLifted, snap.identified == 0, snap.containers > 0 {
-            WQDirectContainerMap.triggerXpfDs397("identified==0 after scan")
+        // WQDIAG_409: 识别 0 时调一次 worse_query(path, group, alt, create) 看返回码
+        if snap.identified == 0, snap.containers > 0, !WQDirectContainerMap.wqDiagDone409 {
+            WQDirectContainerMap.wqDiagDone409 = true
+            if let dp = sbx_wq_diag() {
+                diagLine("diag: " + String(cString: dp))
+            }
         }
         return snap
     }
