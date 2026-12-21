@@ -2172,8 +2172,7 @@ char *sbx_wq_diag416(void)
             NSUInteger n = arr ? arr.count : 0;
             NSMutableString *samp = [NSMutableString string];
             for (NSUInteger i = 0; i < n && i < 2; i++) {
-                NSString *d = [[arr[i] description] stringByReplacingOccurrencesOfString:@"
-" withString:@" "];
+                NSString *d = [[arr[i] description] stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
                 if (d.length > 90) d = [d substringToIndex:90];
                 [samp appendFormat:@"%@;", d];
             }
