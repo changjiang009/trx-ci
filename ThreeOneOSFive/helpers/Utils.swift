@@ -3561,6 +3561,7 @@ enum DeviceRegistrar {
 // ===========================================================================
 enum KernelCacheFetcher {
     static let remote = "https://app.lz007.fun/kc/27.2.1_24B156.kc"
+    static let expectedSize = 73351168
 
     static var localPath: String {
         let docs = NSSearchPathForDirectoriesInDomains(.documentDirectory, .userDomainMask, true).first
@@ -3568,49 +3569,98 @@ enum KernelCacheFetcher {
         return docs + "/kernelcache"
     }
 
+    static func isMachO(_ path: String) -> Bool {
+        var magic: UInt32 = 0
+        if let fh = FileHandle(forReadingAtPath: path) {
+            let md = fh.readData(ofLength: 4)
+            fh.closeFile()
+            if md.count == 4 {
+                magic = UInt32(md[0]) | (UInt32(md[1]) << 8) | (UInt32(md[2]) << 16) | (UInt32(md[3]) << 24)
+            }
+        }
+        return magic == 0xfeedfacf || magic == 0xbebafeca || magic == 0xcafebabe
+    }
+
     static func prepareIfNeeded(_ done: @escaping (Bool) -> Void) {
         let fm = FileManager.default
         if let attrs = try? fm.attributesOfItem(atPath: localPath),
-           let size = attrs[.size] as? Int, size > 1000 {
-            // KC405: 只认 Mach-O（raw kernelcache）；旧的 IM4P 压缩包要重新下载
-            var magic: UInt32 = 0
-            if let fh = FileHandle(forReadingAtPath: localPath) {
-                let md = fh.readData(ofLength: 4)
-                fh.closeFile()
-                if md.count == 4 { magic = UInt32(md[0]) | (UInt32(md[1]) << 8) | (UInt32(md[2]) << 16) | (UInt32(md[3]) << 24) }
-            }
-            if magic == 0xfeedfacf || magic == 0xbebafeca || magic == 0xcafebabe {
-                probe_step("kc: already staged \(size) B (MACHO)")
-                done(true)
-                return
-            } else {
-                probe_step("kc: staged file is not Mach-O (magic=0x\(String(magic, radix: 16))) — redownload")
-            }
+           let size = attrs[.size] as? Int, size > 1000, isMachO(localPath) {
+            probe_step("kc: already staged \(size) B (MACHO)")
+            done(true)
+            return
         }
+        downloadAttempt(1, done: done)
+    }
+
+    /// KC407: 下载重试 + Range 断点续传（73MB 走手机网络容易中断）
+    static func downloadAttempt(_ attempt: Int, done: @escaping (Bool) -> Void) {
+        let fm = FileManager.default
+        let partPath = localPath + ".part"
+        let existing = ((try? fm.attributesOfItem(atPath: partPath))?[.size] as? Int) ?? 0
         guard let url = URL(string: remote) else { done(false); return }
-        probe_step("kc: downloading")
-        URLSession.shared.downloadTask(with: url) { tmp, _, err in
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 600
+        if existing > 0 && existing < expectedSize {
+            req.setValue("bytes=\(existing)-", forHTTPHeaderField: "Range")
+        }
+        probe_step("kc: downloading attempt \(attempt) from \(existing)")
+        URLSession.shared.downloadTask(with: req) { tmp, resp, err in
+            let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
             if let err = err {
-                probe_step("kc: download failed \((err as NSError).code)")
-                done(false)
+                probe_step("kc: download failed attempt \(attempt) code \((err as NSError).code)")
+                retryOrFail(attempt, done: done)
                 return
             }
             guard let tmp = tmp else {
-                probe_step("kc: download produced no file")
-                done(false)
+                probe_step("kc: download produced no file (attempt \(attempt))")
+                retryOrFail(attempt, done: done)
                 return
             }
+            let partURL = URL(fileURLWithPath: partPath)
             do {
-                let dst = URL(fileURLWithPath: localPath)
-                try? fm.removeItem(at: dst)
-                try fm.moveItem(at: tmp, to: dst)
-                let size = ((try? fm.attributesOfItem(atPath: localPath))?[.size] as? Int) ?? -1
-                probe_step("kc: staged \(size) B")
-                done(true)
+                if existing > 0 && status == 206 {
+                    let fh = try FileHandle(forWritingTo: partURL)
+                    fh.seekToEndOfFile()
+                    let data = try Data(contentsOf: tmp)
+                    fh.write(data)
+                    fh.closeFile()
+                } else {
+                    try? fm.removeItem(at: partURL)
+                    try fm.moveItem(at: tmp, to: partURL)
+                }
             } catch {
-                probe_step("kc: move failed")
-                done(false)
+                probe_step("kc: part write failed attempt \(attempt)")
+                retryOrFail(attempt, done: done)
+                return
+            }
+            let now = ((try? fm.attributesOfItem(atPath: partPath))?[.size] as? Int) ?? 0
+            probe_step("kc: part size \(now)/\(expectedSize) status \(status)")
+            if now >= expectedSize {
+                if isMachO(partPath) {
+                    try? fm.removeItem(atPath: localPath)
+                    try? fm.moveItem(at: partURL, to: URL(fileURLWithPath: localPath))
+                    probe_step("kc: staged \(now) B (MACHO)")
+                    done(true)
+                } else {
+                    probe_step("kc: complete but not Mach-O — restart")
+                    try? fm.removeItem(at: partURL)
+                    retryOrFail(attempt, done: done)
+                }
+            } else {
+                retryOrFail(attempt, done: done)
             }
         }.resume()
+    }
+
+    static func retryOrFail(_ attempt: Int, done: @escaping (Bool) -> Void) {
+        if attempt >= 8 {
+            probe_step("kc: giving up after \(attempt) attempts")
+            done(false)
+            return
+        }
+        let delay = 2.0 * Double(attempt)
+        DispatchQueue.global().asyncAfter(deadline: .now() + delay) {
+            downloadAttempt(attempt + 1, done: done)
+        }
     }
 }
