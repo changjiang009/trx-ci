@@ -3540,7 +3540,8 @@ enum WQDirectContainerMap {
             }
             // WQDIAG_411: 看 439 个容器里 Application/AppGroup 各多少、样本路径、prefs 可读性
             let wqPaths = snap.containerPaths
-            let wqApps = wqPaths.filter { $0.contains("/Data/Application/") }
+            let wqOwn = (NSHomeDirectory() as NSString).lastPathComponent
+            let wqApps = wqPaths.filter { $0.contains("/Data/Application/") && !$0.contains(wqOwn) }
             let wqGrps = wqPaths.filter { $0.contains("/Shared/AppGroup/") }
             diagLine("diag: wqdiag411 total=\(wqPaths.count) app=\(wqApps.count) group=\(wqGrps.count) sample=[\(wqPaths.prefix(3).joined(separator: ","))]")
             if let sap = wqApps.first {
@@ -3548,9 +3549,12 @@ enum WQDirectContainerMap {
                 let pnames = (try? FileManager.default.contentsOfDirectory(atPath: prefsDir)) ?? []
                 diagLine("diag: wqdiag411 sampleprefs path=\(sap) n=\(pnames.count) [\(pnames.prefix(8).joined(separator: ","))]")
             }
-            // WQDIAG_410: 再对具体 app 容器路径各试一个 Application / AppGroup 路径
-            if let ap = snap.containerPaths.first(where: { $0.contains("/Data/Application/") }) {
+            // WQDIAG_412: 用别的 App（非自己）Application 容器测 worse_query
+            if let ap = wqApps.first {
                 if let d2 = sbx_wq_diag_path(ap) { diagLine("diag: " + String(cString: d2)) }
+            }
+            if wqApps.count > 1 {
+                if let d2b = sbx_wq_diag_path(wqApps[1]) { diagLine("diag: " + String(cString: d2b)) }
             }
             if let gp = snap.containerPaths.first(where: { $0.contains("/Shared/AppGroup/") }) {
                 if let d3 = sbx_wq_diag_path(gp) { diagLine("diag: " + String(cString: d3)) }
