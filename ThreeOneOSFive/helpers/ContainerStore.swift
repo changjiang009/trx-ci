@@ -2345,8 +2345,7 @@ enum WQDirectContainerMap {
             var stableCount = 0
             if let vc420 = WQDirectContainerMap.vendorWaitCache420 {
                 vendorText = vc420
-                diagLine("diag: vendor-wait reuse420 lines=" + String(vc420.split(separator: "
-").count))
+                diagLine("diag: vendor-wait reuse420 lines=" + String(vc420.split(whereSeparator: { $0.isNewline }).count))
             } else {
             for attempt in 1...15 {
                 if !LegacyTraceGate.shouldRunLegacyBinaries { sbx_vendor_bootstrap() }
