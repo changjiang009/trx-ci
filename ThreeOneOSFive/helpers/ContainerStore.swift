@@ -2159,22 +2159,20 @@ enum WQDirectContainerMap {
         guard xpfDsEligible397(), !KernelExploit.hasSandboxAccess(),
               !xpfDsAttempted397 else { return }
         xpfDsAttempted397 = true
-        diagLine("diag: xpfds406 enter — " + reason)
+        diagLine("diag: xpfds408 enter — " + reason)
         KernelCacheFetcher.prepareIfNeeded { ok in
-            diagLine("diag: xpfds406 kc ready=\(ok ? 1 : 0)")
+            diagLine("diag: xpfds408 kc ready=\(ok ? 1 : 0)")
             guard ok else { return }
             DispatchQueue.global(qos: .utility).async {
-                // XPF_DS_406: 原样 Mach-O kernelcache 下先 xpf_start，成功再 ds_run
+                // XPF_DS_408: raw Mach-O kc 下 xpf_start(返回0) 之后无论 -20 都接着调 ds_run
                 let xr = Int32(xpf_engine_run())
-                diagLine("diag: xpfds406 xpf_engine_run ret=\(xr) sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0)")
-                if xr == 0 {
-                    let dr = Int32(ds_engine_run())
-                    diagLine("diag: xpfds406 ds_engine_run ret=\(dr) sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0)")
-                }
+                diagLine("diag: xpfds408 xpf_engine_run ret=\(xr) sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0)")
+                let dr = Int32(ds_engine_run())
+                diagLine("diag: xpfds408 ds_engine_run ret=\(dr) sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0)")
             }
         }
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 180) {
-            diagLine("diag: xpfds406 t+180s sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0) vendor=\(String(cString: sbx_vendor_boot_state()))")
+            diagLine("diag: xpfds408 t+180s sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0) vendor=\(String(cString: sbx_vendor_boot_state()))")
         }
     }
 
