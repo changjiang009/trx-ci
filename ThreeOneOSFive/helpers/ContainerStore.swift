@@ -2159,15 +2159,23 @@ enum WQDirectContainerMap {
         guard xpfDsEligible397(), !KernelExploit.hasSandboxAccess(),
               !xpfDsAttempted397 else { return }
         xpfDsAttempted397 = true
-        diagLine("diag: xpfds397 enter — " + reason)
-        DispatchQueue.global(qos: .utility).async {
-            let xr = Int32(xpf_engine_run())
-            diagLine("diag: xpfds397 xpf_engine_run ret=\(xr)")
-            let dr = Int32(ds_engine_run())
-            diagLine("diag: xpfds397 ds_engine_run ret=\(dr) sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0)")
+        diagLine("diag: xpfds398 enter — " + reason)
+        KernelCacheFetcher.prepareIfNeeded { ok in
+            diagLine("diag: xpfds398 kc ready=\(ok ? 1 : 0)")
+            guard ok else { return }
+            DispatchQueue.global(qos: .utility).async {
+                let xr = Int32(xpf_engine_run())
+                diagLine("diag: xpfds398 xpf_engine_run ret=\(xr)")
+                if xr == 0 {
+                    let dr = Int32(ds_engine_run())
+                    diagLine("diag: xpfds398 ds_engine_run ret=\(dr) sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0)")
+                } else {
+                    diagLine("diag: xpfds398 xpf failed — skip ds_run")
+                }
+            }
         }
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 60) {
-            diagLine("diag: xpfds397 t+60s sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0) vendor=\(String(cString: sbx_vendor_boot_state()))")
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 120) {
+            diagLine("diag: xpfds398 t+120s sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0) vendor=\(String(cString: sbx_vendor_boot_state()))")
         }
     }
 
