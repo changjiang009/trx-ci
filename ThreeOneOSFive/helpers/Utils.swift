@@ -3572,9 +3572,20 @@ enum KernelCacheFetcher {
         let fm = FileManager.default
         if let attrs = try? fm.attributesOfItem(atPath: localPath),
            let size = attrs[.size] as? Int, size > 1000 {
-            probe_step("kc: already staged \(size) B")
-            done(true)
-            return
+            // KC405: 只认 Mach-O（raw kernelcache）；旧的 IM4P 压缩包要重新下载
+            var magic: UInt32 = 0
+            if let fh = FileHandle(forReadingAtPath: localPath) {
+                let md = fh.readData(ofLength: 4)
+                fh.closeFile()
+                if md.count == 4 { _ = md.copyBytes(to: &magic, count: 4) }
+            }
+            if magic == 0xfeedfacf || magic == 0xbebafeca || magic == 0xcafebabe {
+                probe_step("kc: already staged \(size) B (MACHO)")
+                done(true)
+                return
+            } else {
+                probe_step("kc: staged file is not Mach-O (magic=0x\(String(magic, radix: 16))) — redownload")
+            }
         }
         guard let url = URL(string: remote) else { done(false); return }
         probe_step("kc: downloading")
