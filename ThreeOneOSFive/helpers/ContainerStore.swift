@@ -2159,24 +2159,50 @@ enum WQDirectContainerMap {
         guard xpfDsEligible397(), !KernelExploit.hasSandboxAccess(),
               !xpfDsAttempted397 else { return }
         xpfDsAttempted397 = true
-        diagLine("diag: xpfds398 enter — " + reason)
-        KernelCacheFetcher.prepareIfNeeded { ok in
-            diagLine("diag: xpfds398 kc ready=\(ok ? 1 : 0)")
+        diagLine("diag: xpfds399 enter — " + reason)
+        DispatchQueue.global(qos: .utility).async {
+            // GRABKC_399: 用 libgrabkernel2（AppleDB API）拉当前版本的 kernelcache，和参考包同样做法
+            let ok = WQDirectContainerMap.grabKernelcacheForCurrentDevice()
+            diagLine("diag: xpfds399 grab_kernelcache ok=\(ok ? 1 : 0)")
             guard ok else { return }
-            DispatchQueue.global(qos: .utility).async {
-                let xr = Int32(xpf_engine_run())
-                diagLine("diag: xpfds398 xpf_engine_run ret=\(xr)")
-                if xr == 0 {
-                    let dr = Int32(ds_engine_run())
-                    diagLine("diag: xpfds398 ds_engine_run ret=\(dr) sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0)")
-                } else {
-                    diagLine("diag: xpfds398 xpf failed — skip ds_run")
-                }
+            let xr = Int32(xpf_engine_run())
+            diagLine("diag: xpfds399 xpf_engine_run ret=\(xr)")
+            if xr == 0 {
+                let dr = Int32(ds_engine_run())
+                diagLine("diag: xpfds399 ds_engine_run ret=\(dr) sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0)")
+            } else {
+                diagLine("diag: xpfds399 xpf failed — skip ds_run")
             }
         }
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 120) {
-            diagLine("diag: xpfds398 t+120s sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0) vendor=\(String(cString: sbx_vendor_boot_state()))")
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 180) {
+            diagLine("diag: xpfds399 t+180s sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0) vendor=\(String(cString: sbx_vendor_boot_state()))")
         }
+    }
+
+    static func grabKernelcacheForCurrentDevice() -> Bool {
+        let docs = NSSearchPathForDirectoriesInDomains(.documentDirectory, .userDomainMask, true).first ?? NSTemporaryDirectory()
+        let path = docs + "/kernelcache"
+        if let attrs = try? FileManager.default.attributesOfItem(atPath: path),
+           let sz = attrs[.size] as? Int, sz > 1_000_000 {
+            diagLine("diag: xpfds399 kc cached size=\(sz)")
+            return true
+        }
+        guard let fwDir = Bundle.main.privateFrameworksPath else { return false }
+        let lib = fwDir + "/libgrabkernel2.dylib"
+        guard let h = dlopen(lib, RTLD_NOW) else {
+            diagLine("diag: xpfds399 grabkernel dlopen fail")
+            return false
+        }
+        guard let sym = dlsym(h, "grab_kernelcache") else {
+            diagLine("diag: xpfds399 grabkernel sym missing")
+            return false
+        }
+        typealias GrabFn = @convention(c) (NSString) -> Bool
+        let fn = unsafeBitCast(sym, to: GrabFn.self)
+        let ok = fn(path as NSString)
+        let sz = ((try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int) ?? -1
+        diagLine("diag: xpfds399 grab_kernelcache ret=\(ok ? 1 : 0) size=\(sz)")
+        return ok && sz > 1_000_000
     }
 
     private static func scan(
