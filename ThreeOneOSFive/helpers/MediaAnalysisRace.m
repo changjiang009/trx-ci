@@ -2705,7 +2705,7 @@ NSString *wq_direct_scan_containers(NSString *root, NSString *component, int max
             startIno, maxInode, g_scanFloorIno);
     for (uint64_t ino = startIno; ino < maxInode; ino++) {
         if ((ino & 0x3FFFF) == 0) {
-            if ([NSDate timeIntervalSinceReferenceDate] - scanStart > 60.0) {
+            if ([NSDate timeIntervalSinceReferenceDate] - scanStart > 15.0) {
                 sbx_log(@"wq-direct: inode-scan budget exhausted at ino=%llu (max=%llu found=%d)",
                         ino, maxInode, found);
                 break;

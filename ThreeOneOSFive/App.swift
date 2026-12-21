@@ -395,6 +395,11 @@ class AppState: ObservableObject {
         let v = AppInfo.versionTuple
         let deferred = (v.major > 27) || (v.major == 27 && v.minor >= 2)
         if deferred {
+            // 424: iOS 27.x 内核链跑不通，不再预下载 73MB kernelcache（实测每次白花 ~62s 网络）
+            if v.major == 27 {
+                log("app: iOS 27.x kernel chain unusable — skip kernelcache fetch (424)")
+                return
+            }
             let key = "kexploit.deferred.272.attempted.v2"
             if UserDefaults.standard.bool(forKey: key) {
                 log("app: 27.2+ attempt already made on this install - not retrying, app stays usable")
