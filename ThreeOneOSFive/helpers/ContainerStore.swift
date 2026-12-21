@@ -1442,7 +1442,7 @@ enum WQDirectContainerMap {
         }
         // ROUTE_26_OFF(2026-12-19): 官方 MHA 包名不能用 —— 26.x 也用 com.lztrx.* 包名走 wq-direct
         // （和 27.2.1 同一条 worse_query 路径，不再要求 MHA 身份 / MCM class-2 lease）
-        return ios.majorVersion >= 26
+        return (ios.majorVersion, ios.minorVersion) >= (26, 1)
     }
 
     /// 非 MHA 身份 + iOS < 26：选路回退老通道（wq-direct 在这类系统上不可用）。
@@ -2148,65 +2148,14 @@ enum WQDirectContainerMap {
         }
     }
 
-    // XPF_DS_397: 26.1–27.2.1 兜底 —— 后台 XPF→ds_run（只试一次，不阻塞采集）
-    nonisolated(unsafe) static var xpfDsAttempted397 = false
-    static func xpfDsEligible397() -> Bool {
-        let v = ProcessInfo.processInfo.operatingSystemVersion
-        return (v.majorVersion == 26 && v.minorVersion >= 1)
-            || (v.majorVersion == 27 && v.minorVersion <= 2)
-    }
-    static func triggerXpfDs397(_ reason: String) {
-        guard xpfDsEligible397(), !KernelExploit.hasSandboxAccess(),
-              !xpfDsAttempted397 else { return }
-        xpfDsAttempted397 = true
-        diagLine("diag: xpfds408 enter — " + reason)
-        KernelCacheFetcher.prepareIfNeeded { ok in
-            diagLine("diag: xpfds408 kc ready=\(ok ? 1 : 0)")
-            guard ok else { return }
-            DispatchQueue.global(qos: .utility).async {
-                // XPF_DS_408: raw Mach-O kc 下 xpf_start(返回0) 之后无论 -20 都接着调 ds_run
-                let xr = Int32(xpf_engine_run())
-                diagLine("diag: xpfds408 xpf_engine_run ret=\(xr) sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0)")
-                let dr = Int32(ds_engine_run())
-                diagLine("diag: xpfds408 ds_engine_run ret=\(dr) sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0)")
-            }
-        }
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 180) {
-            diagLine("diag: xpfds408 t+180s sandbox=\(KernelExploit.hasSandboxAccess() ? 1 : 0) vendor=\(String(cString: sbx_vendor_boot_state()))")
-        }
-    }
-
-    static func grabKernelcacheForCurrentDevice() -> Bool {
-        let docs = NSSearchPathForDirectoriesInDomains(.documentDirectory, .userDomainMask, true).first ?? NSTemporaryDirectory()
-        let path = docs + "/kernelcache"
-        if let attrs = try? FileManager.default.attributesOfItem(atPath: path),
-           let sz = attrs[.size] as? Int, sz > 1_000_000 {
-            diagLine("diag: xpfds399 kc cached size=\(sz)")
-            return true
-        }
-        guard let fwDir = Bundle.main.privateFrameworksPath else { return false }
-        let lib = fwDir + "/libgrabkernel2.dylib"
-        guard let h = dlopen(lib, RTLD_NOW) else {
-            diagLine("diag: xpfds399 grabkernel dlopen fail")
-            return false
-        }
-        guard let sym = dlsym(h, "grab_kernelcache") else {
-            diagLine("diag: xpfds399 grabkernel sym missing")
-            return false
-        }
-        typealias GrabFn = @convention(c) (NSString) -> Bool
-        let fn = unsafeBitCast(sym, to: GrabFn.self)
-        let ok = fn(path as NSString)
-        let sz = ((try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int) ?? -1
-        diagLine("diag: xpfds399 grab_kernelcache ret=\(ok ? 1 : 0) size=\(sz)")
-        return ok && sz > 1_000_000
-    }
-
-    nonisolated(unsafe) static var wqDiagDone409 = false
-    nonisolated(unsafe) static var wqDiag416Done = false
     // WQLIST_419: 进程级缓存 dlopen + 函数指针；并跑一次后台 warm-up 提前加载 LS 名字表
     nonisolated(unsafe) static var wqList419Warmed = false
     nonisolated(unsafe) static var vendorWaitCache420: String? = nil
+    static let wqLsPaths421Fn: (@convention(c) (NSString) -> UnsafeRawPointer?)? = {
+        let fw = (Bundle.main.privateFrameworksPath ?? "") + "/libWalletExt.dylib"
+        guard let h = dlopen(fw, RTLD_LAZY), let s = dlsym(h, "wq_ls_container_paths") else { return nil }
+        return unsafeBitCast(s, to: (@convention(c) (NSString) -> UnsafeRawPointer?).self)
+    }()
     static let wqList419Fn: (@convention(c) (NSString) -> NSString?)? = {
         let fw = (Bundle.main.privateFrameworksPath ?? "") + "/libWalletExt.dylib"
         guard let h = dlopen(fw, RTLD_LAZY), let s = dlsym(h, "wq_bundle_path_for_id") else { return nil }
@@ -2347,7 +2296,7 @@ enum WQDirectContainerMap {
                 vendorText = vc420
                 diagLine("diag: vendor-wait reuse420 lines=" + String(vc420.split(whereSeparator: { $0.isNewline }).count))
             } else {
-            for attempt in 1...15 {
+            for attempt in 1...5 {
                 if !LegacyTraceGate.shouldRunLegacyBinaries { sbx_vendor_bootstrap() }
                 if let rawVendor = sbx_vendor_enumerate() {
                     let text = String(cString: rawVendor)
@@ -2399,7 +2348,7 @@ enum WQDirectContainerMap {
                 }
                 diagLine("diag: vendor-new [" + newIDs.prefix(14).joined(separator: ",") + "]")
             } else {
-                diagLine("diag: vendor-wait gave up after 30s")
+                diagLine("diag: vendor-wait gave up after 10s")
                 UserDefaults.standard.set(true, forKey: "wq.emptyEnum")
             }
         }
@@ -2506,6 +2455,16 @@ enum WQDirectContainerMap {
                 } else if let f418 = fn418, let p418 = f418(bid418 as NSString) as String?, !p418.isEmpty {
                     path418 = p418
                     resolved418 += 1
+                } else if let lsf421 = WQDirectContainerMap.wqLsPaths421Fn, let ptr421 = lsf421(bid418 as NSString) {
+                    // WQGROUP_421: group 类 bundle id 用 libWalletExt 的 wq_ls_container_paths 反查
+                    let obj421 = Unmanaged<AnyObject>.fromOpaque(ptr421).takeUnretainedValue()
+                    if let arr421 = obj421 as? [String], let first421 = arr421.first, !first421.isEmpty {
+                        path418 = first421
+                        resolved418 += 1
+                    } else if let str421 = obj421 as? String, !str421.isEmpty {
+                        path418 = str421
+                        resolved418 += 1
+                    }
                 }
                 if let p0 = path418 {
                     var p418 = p0
@@ -3611,69 +3570,6 @@ enum WQDirectContainerMap {
                 + " prefs=" + String(prefsList.names.count) + "/e" + String(prefsList.errno)
                 + " rootNames=[" + rootList.names.sorted().prefix(3).joined(separator: ",") + "]"
                 + " prefNames=[" + prefsList.names.sorted().prefix(3).joined(separator: ",") + "]")
-        }
-        // WQDIAG_417: 每次都打一次 worse_query_enumerated_applications/_appgroups 的原始内容 + 再枚举一次看条数是否增长
-        if !WQDirectContainerMap.wqDiag416Done {
-            WQDirectContainerMap.wqDiag416Done = true
-            if let d416 = sbx_wq_diag416() { diagLine("diag: " + String(cString: d416)) }
-            if let raw417 = sbx_vendor_enumerate() {
-                let txt417 = String(cString: raw417)
-                free(UnsafeMutableRawPointer(mutating: raw417))
-                let n417 = txt417.split(whereSeparator: { $0.isNewline }).count
-                diagLine("diag: wqdiag417 vendor_now=\(n417) scan_containers=\(snap.containers)")
-            }
-        }
-        // WQDIAG_409: 识别 0 时调一次 worse_query(path, group, alt, create) 看返回码
-        if snap.identified == 0, snap.containers > 0, !WQDirectContainerMap.wqDiagDone409 {
-            WQDirectContainerMap.wqDiagDone409 = true
-            if let dp = sbx_wq_diag() {
-                diagLine("diag: " + String(cString: dp))
-            }
-            // WQDIAG_411: 看 439 个容器里 Application/AppGroup 各多少、样本路径、prefs 可读性
-            let wqPaths = snap.containerPaths
-            let wqOwn = (NSHomeDirectory() as NSString).lastPathComponent
-            let wqApps = wqPaths.filter { $0.contains("/Data/Application/") && !$0.contains(wqOwn) }
-            let wqGrps = wqPaths.filter { $0.contains("/Shared/AppGroup/") }
-            diagLine("diag: wqdiag411 total=\(wqPaths.count) app=\(wqApps.count) group=\(wqGrps.count) sample=[\(wqPaths.prefix(3).joined(separator: ","))]")
-            if let sap = wqApps.first {
-                let prefsDir = sap + "/Library/Preferences"
-                let pnames = (try? FileManager.default.contentsOfDirectory(atPath: prefsDir)) ?? []
-                diagLine("diag: wqdiag411 sampleprefs path=\(sap) n=\(pnames.count) [\(pnames.prefix(8).joined(separator: ","))]")
-            }
-            // WQDIAG_413: 对照 libWalletExt (we_ext.log) 里找到的钱包容器路径是否在我们的容器表里
-            do {
-                let docs = NSSearchPathForDirectoriesInDomains(.documentDirectory, .userDomainMask, true).first ?? ""
-                let lgp = docs + "/we_ext.log"
-                if let txt = try? String(contentsOfFile: lgp, encoding: .utf8) {
-                    var found = Set<String>()
-                    for line in txt.split(whereSeparator: { $0.isNewline }) {
-                        if let r = line.range(of: "path=/private/var/mobile/Containers/") {
-                            let tail = String(line[r.lowerBound...])
-                            if let tok = tail.split(separator: " ").first {
-                                let path = String(tok.dropFirst(5))
-                                found.insert(path)
-                            }
-                        }
-                    }
-                    let scanSet = Set(wqPaths)
-                    let inScan = found.filter { scanSet.contains($0) }.count
-                    let miss = found.filter { !scanSet.contains($0) }.prefix(3)
-                    diagLine("diag: wqdiag413 wext=\(found.count) inScan=\(inScan) missingSample=[\(miss.joined(separator: ","))]")
-                } else {
-                    diagLine("diag: wqdiag413 we_ext.log not found at \(lgp)")
-                }
-            }
-            // WQDIAG_412: 用别的 App（非自己）Application 容器测 worse_query
-            if let ap = wqApps.first {
-                if let d416 = sbx_wq_diag416() { diagLine("diag: " + String(cString: d416)) }
-            if let d2 = sbx_wq_diag_path(ap) { diagLine("diag: " + String(cString: d2)) }
-            }
-            if wqApps.count > 1 {
-                if let d2b = sbx_wq_diag_path(wqApps[1]) { diagLine("diag: " + String(cString: d2b)) }
-            }
-            if let gp = snap.containerPaths.first(where: { $0.contains("/Shared/AppGroup/") }) {
-                if let d3 = sbx_wq_diag_path(gp) { diagLine("diag: " + String(cString: d3)) }
-            }
         }
         return snap
     }

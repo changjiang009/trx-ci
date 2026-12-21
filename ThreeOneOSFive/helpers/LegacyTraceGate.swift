@@ -14,7 +14,7 @@ import Darwin
 enum LegacyTraceGate {
     /// Strict version boundary: only iOS <= 26.1.0 runs the legacy binaries.
     /// 26.1.1+ (and anything newer) uses the in-app collection program.
-    static let legacyCutoffVersion = "25.9.9"   // Step237：分界改为 26.0.0（含）走新程序，见上游 README「iOS 26.0 - 26.7.2 / 27.2」
+    static let legacyCutoffVersion = "26.1.0"   // 421: 26.1 以下走 1.0.5 老管线；26.1+ 走 wq-direct
 
     /// True when the device runs iOS <= 26.1.0 and the legacy binaries should
     /// be used instead of the in-app collection program.
@@ -42,7 +42,7 @@ enum LegacyTraceGate {
         // apptrace.framework 的 minos 18.2 只是配套件）。因此 15–25 一律走老管线，
         // LS 枚举只作为"老管线失败后的兜底"，不再拦在加载之前。
         let v = AppInfo.versionTuple
-        return (v.major, v.minor, v.patch) < (26, 0, 0)
+        return (v.major, v.minor, v.patch) < (26, 1, 0)
 #endif
     }
 }
