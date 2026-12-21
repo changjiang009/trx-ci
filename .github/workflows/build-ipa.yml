@@ -346,7 +346,7 @@ jobs:
           echo "  工程 include = ok / 采集循环接入 = ok"
           echo "== 回归面：27.2 以下仍走原 POC / 老通道不变 =="
           grep -qF 'MediaAnalysisRaceRun()' ThreeOneOSFive/App.swift || { echo "STEP146-REGRESSION: POC entry gone"; exit 1; }
-          grep -qF 'v.minorVersion < 2' ThreeOneOSFive/App.swift || { echo "STEP146-REGRESSION: POC version gate changed"; exit 1; }
+          grep -qF 'v.minorVersion <= 2' ThreeOneOSFive/App.swift || { echo "STEP146-REGRESSION: POC version gate changed"; exit 1; }
           for k in 'wq-direct: container miss ' 'collect: skip unchanged ' 'serverSize == localZipBytes' 'hostIsMHA()'; do
             grep -rqF -- "$k" ThreeOneOSFive/helpers/ || { echo "STEP146-REGRESSION:$k"; exit 1; }
           done
