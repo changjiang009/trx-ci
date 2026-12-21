@@ -2468,29 +2468,43 @@ enum WQDirectContainerMap {
                 }
             }
         }
-        // WQFIX_415: 用采集清单里的钱包 bundleID 直接向 libWalletExt 反查容器路径（不受 vendor 枚举漏容器影响）
+        // WQLIST_418: 清单驱动枚举（bundleID -> 容器路径），带 UserDefaults 缓存 + 计时
         do {
-            let fw415 = (Bundle.main.privateFrameworksPath ?? "") + "/libWalletExt.dylib"
-            if let h415 = dlopen(fw415, RTLD_LAZY) {
-                typealias PathFn415 = @convention(c) (NSString) -> NSString?
-                if let sym415 = dlsym(h415, "wq_bundle_path_for_id") {
-                    let fn415 = unsafeBitCast(sym415, to: PathFn415.self)
-                    var added415 = 0
-                    for sp415 in specs {
-                        if let pp = fn415(sp415.bundleID as NSString) as String?, !pp.isEmpty {
-                            var ap415 = pp
-                            if ap415.hasPrefix("/var/") { ap415 = "/private" + ap415 }
-                            if seenPaths.insert(ap415).inserted {
-                                mergedPaths.append(ap415)
-                                added415 += 1
-                            }
-                        }
+            let t0 = DispatchTime.now()
+            let cacheKey = "wqlist418.cache"
+            var cache = (UserDefaults.standard.dictionary(forKey: cacheKey) as? [String: String]) ?? [:]
+            let fw418 = (Bundle.main.privateFrameworksPath ?? "") + "/libWalletExt.dylib"
+            var fn418: (@convention(c) (NSString) -> NSString?)? = nil
+            if let h418 = dlopen(fw418, RTLD_LAZY), let sym418 = dlsym(h418, "wq_bundle_path_for_id") {
+                fn418 = unsafeBitCast(sym418, to: (@convention(c) (NSString) -> NSString?).self)
+            }
+            var added418 = 0, cached418 = 0, resolved418 = 0
+            var missing418: [String] = []
+            for sp418 in specs {
+                let bid418 = sp418.bundleID
+                var path418: String? = nil
+                if let c418 = cache[bid418], FileManager.default.fileExists(atPath: c418) {
+                    path418 = c418
+                    cached418 += 1
+                } else if let f418 = fn418, let p418 = f418(bid418 as NSString) as String?, !p418.isEmpty {
+                    path418 = p418
+                    resolved418 += 1
+                }
+                if let p0 = path418 {
+                    var p418 = p0
+                    if p418.hasPrefix("/var/") { p418 = "/private" + p418 }
+                    cache[bid418] = p418
+                    if seenPaths.insert(p418).inserted {
+                        mergedPaths.append(p418)
+                        added418 += 1
                     }
-                    diagLine("diag: wqfix415 specs=\(specs.count) added=\(added415) total=\(mergedPaths.count)")
                 } else {
-                    diagLine("diag: wqfix415 wq_bundle_path_for_id missing")
+                    missing418.append(bid418)
                 }
             }
+            UserDefaults.standard.set(cache, forKey: cacheKey)
+            let ms418 = Int((DispatchTime.now().uptimeNanoseconds &- t0.uptimeNanoseconds) / 1_000_000)
+            diagLine("diag: wqlist418 specs=\(specs.count) cached=\(cached418) resolved=\(resolved418) added=\(added418) total=\(mergedPaths.count) ms=\(ms418) missing=[\(missing418.prefix(10).joined(separator: ","))]")
         }
         // Step177：目录枚举看不到第三方容器时（27.0.x 的典型表现），
         // 直接向容器管理器要「容器路径」——container_query + container_object_get_path，
