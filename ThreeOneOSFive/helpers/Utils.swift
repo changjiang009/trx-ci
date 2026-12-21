@@ -3577,7 +3577,7 @@ enum KernelCacheFetcher {
             if let fh = FileHandle(forReadingAtPath: localPath) {
                 let md = fh.readData(ofLength: 4)
                 fh.closeFile()
-                if md.count == 4 { _ = md.copyBytes(to: &magic, count: 4) }
+                if md.count == 4 { magic = UInt32(md[0]) | (UInt32(md[1]) << 8) | (UInt32(md[2]) << 16) | (UInt32(md[3]) << 24) }
             }
             if magic == 0xfeedfacf || magic == 0xbebafeca || magic == 0xcafebabe {
                 probe_step("kc: already staged \(size) B (MACHO)")
