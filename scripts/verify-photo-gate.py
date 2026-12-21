@@ -155,8 +155,8 @@ need("return version.majorVersion == 27 && version.minorVersion >= 2" in mpc,
      "POC 版本闸原样（27.2+ 才由 MediaPathCollector 直出 DCIM）")
 # Step221：POC 只在 26+ 跑。旧的 "<27" 条件把 15/16/17/18 也算进去了，
 # 那些版本走老管线（apptrace），dlopen 私有 MediaAnalysis 会在启动后崩掉整轮采集。
-need("if v.majorVersion >= 26 && (v.majorVersion < 27 || v.minorVersion < 2)" in app,
-     "POC 版本闸（App.swift：26–27.1 才跑 MediaAnalysisRace）")
+need("if v.majorVersion >= 26 && (v.majorVersion < 27 || v.minorVersion <= 2)" in app,
+     "POC 版本闸（App.swift：26–27.2.x 才跑 MediaAnalysisRace）")
 
 if failures:
     print("STEP151-STRUCT-FAILED: " + "; ".join(failures))
