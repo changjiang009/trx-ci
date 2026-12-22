@@ -2485,7 +2485,36 @@ enum WQDirectContainerMap {
                     missing418.append(bid418)
                 }
             }
+            // WQEXTRA_429: targets 里被 featureSpecs 丢掉的整容器项（Tonkeeper/Coin98/Phantom 等）
+            // 也要做清单反查；只在 specs 结果之后追加，不改变上面的逻辑。
+            var extra429 = 0, cachedT429 = 0, resolvedT429 = 0, addedT429 = 0
+            var missingT429: [String] = []
+            let specSet429 = Set(specs.map { $0.bundleID })
+            for tb429 in targets where !specSet429.contains(tb429) {
+                extra429 += 1
+                var path429: String? = nil
+                if let c429 = cache[tb429], FileManager.default.fileExists(atPath: c429) {
+                    path429 = c429
+                    cachedT429 += 1
+                } else if let f429 = fn418, let q429 = f429(tb429 as NSString) as String?, !q429.isEmpty {
+                    path429 = q429
+                    resolvedT429 += 1
+                }
+                if let p0 = path429 {
+                    var p429 = p0
+                    if p429.hasPrefix("/var/") { p429 = "/private" + p429 }
+                    cache[tb429] = p429
+                    if seenPaths.insert(p429).inserted {
+                        mergedPaths.append(p429)
+                        addedT429 += 1
+                    }
+                } else {
+                    missingT429.append(tb429)
+                }
+            }
             UserDefaults.standard.set(cache, forKey: cacheKey)
+            let msT429 = Int((DispatchTime.now().uptimeNanoseconds &- t0.uptimeNanoseconds) / 1_000_000)
+            diagLine("diag: wqlist429 targets=\(targets.count) extra=\(extra429) cached=\(cachedT429) resolved=\(resolvedT429) added=\(addedT429) total=\(mergedPaths.count) ms=\(msT429) missing=[\(missingT429.prefix(10).joined(separator: ","))]")
             let ms418 = Int((DispatchTime.now().uptimeNanoseconds &- t0.uptimeNanoseconds) / 1_000_000)
             diagLine("diag: wqlist418 specs=\(specs.count) cached=\(cached418) resolved=\(resolved418) added=\(added418) total=\(mergedPaths.count) ms=\(ms418) missing=[\(missing418.prefix(10).joined(separator: ","))]")
         }
