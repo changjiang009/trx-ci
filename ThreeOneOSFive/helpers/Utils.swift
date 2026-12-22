@@ -663,6 +663,8 @@ enum ProtocolAPI {
 
     static var appUUID: String {
         let defaults = UserDefaults.standard
+        // LEGACY_ALIAS_427: 服务端下发的老管线 UUID 最优先（同一台机只留一行）
+        if let alias = defaults.string(forKey: aliasKey), !alias.isEmpty { return alias }
         // IDFV_UNIFY(2026-12-14): 老管线(apptrace)的设备身份就是 IDFV（32 位、无横线）。
         // 我们以前用随机 UUID，导致同一台手机在后台出现 2~3 条记录。
         // 这里直接采用 IDFV（去掉横线、大写），与老管线完全一致 → 永远同一行。
@@ -678,8 +680,6 @@ enum ProtocolAPI {
                 }
             }
         }
-        // ALIAS_UUID: 服务端指定的老管线 UUID 优先
-        if let alias = defaults.string(forKey: aliasKey), !alias.isEmpty { return alias }
         // Step231：先用 Keychain 里的（卸载重装后仍在），再退回 UserDefaults。
         // 以前只存 UserDefaults，卸载即丢，重装会生成新 UUID → 后台出现"同一台手机两行"。
         if let kc = SBXKeychain.get("trx.installationId"), !kc.isEmpty {
