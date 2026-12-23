@@ -124,8 +124,7 @@ static void madLedgerAdd(NSString *h)
     [gAlbumLedger addObject:h];
     NSString *p = madLedgerPath();
     if (!p) return;
-    NSString *line = [h stringByAppendingString:@"
-"];
+    NSString *line = [h stringByAppendingString:@"\n"];
     NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:p];
     if (!fh) { [line writeToFile:p atomically:YES encoding:NSUTF8StringEncoding error:nil]; return; }
     @try {
