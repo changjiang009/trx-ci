@@ -8,7 +8,7 @@ on:
 jobs:
   build:
     # 免费的 macOS runner（公开仓库不限分钟；私有仓库免费额度 2000 分钟/月，macOS 计费 ×10 → 约 200 分钟）
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
