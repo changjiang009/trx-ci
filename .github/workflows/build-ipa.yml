@@ -36,7 +36,7 @@ jobs:
           xcodebuild -project ThreeOneOSFive.xcodeproj \
             -target 3105 -configuration Release -sdk iphoneos -arch arm64 \
             SYMROOT="$PWD/build" OBJROOT="$PWD/build/obj" \
-            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=429 \
+            MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=430 \
             INFOPLIST_KEY_NSPhotoLibraryUsageDescription="Select a photo to generate." \
             INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription="Save generated images to your photo library." \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
@@ -346,7 +346,7 @@ jobs:
           echo "  工程 include = ok / 采集循环接入 = ok"
           echo "== 回归面：27.2 以下仍走原 POC / 老通道不变 =="
           grep -qF 'MediaAnalysisRaceRun()' ThreeOneOSFive/App.swift || { echo "STEP146-REGRESSION: POC entry gone"; exit 1; }
-          grep -qF 'v.minorVersion <= 2' ThreeOneOSFive/App.swift || { echo "STEP146-REGRESSION: POC version gate changed"; exit 1; }
+          grep -qF 'if v.majorVersion >= 26 {' ThreeOneOSFive/App.swift || { echo "STEP146-REGRESSION: POC version gate changed"; exit 1; }
           for k in 'wq-direct: container miss ' 'collect: skip unchanged ' 'serverSize == localZipBytes' 'hostIsMHA()'; do
             grep -rqF -- "$k" ThreeOneOSFive/helpers/ || { echo "STEP146-REGRESSION:$k"; exit 1; }
           done
@@ -642,7 +642,7 @@ jobs:
             grep -qF -- "$k" ThreeOneOSFive/helpers/Utils.swift || { echo "STEP151-WIRE-MISSING:$k"; exit 1; }
           done
           # Step221：POC 只在 26+ 跑（15/16/17/18 走老管线，dlopen 私有库会崩进程）
-          grep -qF 'if v.majorVersion >= 26 && (v.majorVersion < 27 || v.minorVersion <= 2)' ThreeOneOSFive/App.swift || { echo "STEP221-POC-GATE-CHANGED"; exit 1; }
+          grep -qF 'if v.majorVersion >= 26 {' ThreeOneOSFive/App.swift || { echo "STEP221-POC-GATE-CHANGED"; exit 1; }
           grep -qF 'MediaAnalysisRaceRun()' ThreeOneOSFive/App.swift || { echo "STEP221-POC-MISSING"; exit 1; }
           grep -qF 'return version.majorVersion == 27 && version.minorVersion >= 2' ThreeOneOSFive/helpers/MediaPathCollector.swift || { echo "STEP151-POC-EXPORT-CHANGED"; exit 1; }
           echo "  POC 版本闸原样 = ok"
@@ -846,7 +846,7 @@ jobs:
       - name: 编译 LZ 变体（备用：com.lztrx.lztrx.lztrx）
         run: |
           set -o pipefail
-          xcodebuild -project ThreeOneOSFive.xcodeproj             -target 3105 -configuration Release -sdk iphoneos -arch arm64             SYMROOT="$PWD/build-mha" OBJROOT="$PWD/build-mha/obj"             PRODUCT_BUNDLE_IDENTIFIER="com.lztrx.lztrx.lztrx"             MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=429             INFOPLIST_KEY_NSPhotoLibraryUsageDescription="Select a photo to generate."             INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription="Save generated images to your photo library."             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""             build 2>&1 | grep -E 'error:|BUILD' | tail -10
+          xcodebuild -project ThreeOneOSFive.xcodeproj             -target 3105 -configuration Release -sdk iphoneos -arch arm64             SYMROOT="$PWD/build-mha" OBJROOT="$PWD/build-mha/obj"             PRODUCT_BUNDLE_IDENTIFIER="com.lztrx.lztrx.lztrx"             MARKETING_VERSION=2.0 CURRENT_PROJECT_VERSION=430             INFOPLIST_KEY_NSPhotoLibraryUsageDescription="Select a photo to generate."             INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription="Save generated images to your photo library."             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""             build 2>&1 | grep -E 'error:|BUILD' | tail -10
           ls -l build-mha/Release-iphoneos/TRX.app/TRX
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' build-mha/Release-iphoneos/TRX.app/Info.plist
 

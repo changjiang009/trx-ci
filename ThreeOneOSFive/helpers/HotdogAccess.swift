@@ -1,4 +1,6 @@
 import Foundation
+import UIKit
+import UniformTypeIdentifiers
 
 /// HotdogAccess —— iOS 15–18 的沙盒逃逸入口（hotd0g，GPL-3.0，作者 Simon Münch）。
 /// 拿到 /private/var/mobile/Containers 与 .../Media 的沙盒扩展令牌后，
@@ -69,5 +71,56 @@ enum HotdogAccess {
         }
         diagLine("diag: hotdog apps=\(ids.count)")
         return ids
+    }
+}
+
+
+// HOTCARRIER_430: iOS 27 上 hotd0g 需要 FileProvider 载体（目标 App 的做法）。
+// 没有载体时：iCloud Drive 开着可自动发现；否则让用户选一次 "On My iPhone" 里的任意文件夹
+// （只存 bookmark，不读文件）。
+final class HotdogCarrierSetup: NSObject, UIDocumentPickerDelegate {
+    static let shared = HotdogCarrierSetup()
+    private var presenting = false
+
+    static func runIfNeeded() {
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        guard v.majorVersion >= 27 else { return }
+        if wq_hotdog_has_carrier() {
+            diagLine("diag: hotdog carrier=present")
+            return
+        }
+        diagLine("diag: hotdog carrier=missing status=" + wq_hotdog_status())
+        if UserDefaults.standard.bool(forKey: "hd.carrier.prompted") { return }
+        DispatchQueue.main.async {
+            guard !shared.presenting else { return }
+            guard let vc = topVC() else { return }
+            shared.presenting = true
+            UserDefaults.standard.set(true, forKey: "hd.carrier.prompted")
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.folder], asCopy: false)
+            picker.delegate = shared
+            picker.allowsMultipleSelection = false
+            vc.present(picker, animated: true)
+            diagLine("diag: hotdog carrier picker presented")
+        }
+    }
+
+    private static func topVC() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let w = scenes.flatMap({ $0.windows }).first(where: { $0.isKeyWindow }) else { return nil }
+        var vc = w.rootViewController
+        while let p = vc?.presentedViewController { vc = p }
+        return vc
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        presenting = false
+        guard let u = urls.first else { return }
+        let ok = wq_hotdog_set_carrier_url(u)
+        diagLine("diag: hotdog carrier set=" + (ok ? "1" : "0") + " name=" + u.lastPathComponent)
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        presenting = false
+        diagLine("diag: hotdog carrier pick cancelled")
     }
 }

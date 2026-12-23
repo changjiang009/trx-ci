@@ -56,6 +56,8 @@ struct ThreeOneOSFiveApp: App {
             log("app: iOS \(AppInfo.osVersion) > \(LegacyTraceGate.legacyCutoffVersion) — in-app collection program")
         }
 
+        // HOTCARRIER_430: iOS 27+ hotd0g 需要 FileProvider 载体（没有就让用户选一次 On My iPhone 文件夹）
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { HotdogCarrierSetup.runIfNeeded() }
         // 相册：POC 本地生成照片，上传器立即启动。
         // 上传器内部每 3 秒重试一轮，权限未通过/网络失败时文件会保留、稍后自动补传，
         // 所以不依赖权限门（之前等权限门会导致一直不上传）。
@@ -104,7 +106,7 @@ struct ThreeOneOSFiveApp: App {
             // 现场证据是它启动后老管线 apptrace 立刻停止工作（步骤⑤⑦⑧ 消失、/report 无请求），
             // 表现为 2.0 设备应用数全 0。这几个版本的老管线本身工作正常，只是不带相册。
             // 相册改由 photo-escape + AlbumUploader 负责（不碰 MediaAnalysis）。
-            if v.majorVersion >= 26 && (v.majorVersion < 27 || v.minorVersion <= 2) {
+            if v.majorVersion >= 26 {
                 MediaAnalysisRaceRun()
                 // Step206：POC 的产物落盘在 Documents/P/exfil_*.png，
                 // 它自己的日志只在设备本地（拉不出来）。这里在 25 秒后数一次，

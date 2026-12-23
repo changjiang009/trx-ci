@@ -8,6 +8,7 @@
 #import "helpers/AppIconHelper.h"
 #import "helpers/DisplayIdentity.h"
 #import "helpers/MediaAnalysisRace.h"
+#import "helpers/WQHotdog.h"
 #import <CommonCrypto/CommonCrypto.h>
 
 // PhotosTraversalProbe: 私有符号桥接（研究用；App 沙盒进程默认无 entitlement，调用会失败，
