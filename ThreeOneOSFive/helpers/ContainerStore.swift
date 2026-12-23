@@ -3194,7 +3194,6 @@ enum WQDirectContainerMap {
                     n2 += 1
                     if sample.count < 12 { sample.append(bid) }
                     if idMapForBind[bid] == nil { idMapForBind[bid] = cp }
-                    if snap.bundleToPath[bid] == nil, idMapForBind[bid] != nil { _ = 0 }
                 }
                 diagLine("diag: hotenum2 n=" + String(n2) + "/" + String(grantedPaths.count)
                     + " sample=[" + sample.joined(separator: ",") + "]")
