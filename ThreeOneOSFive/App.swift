@@ -118,6 +118,9 @@ struct ThreeOneOSFiveApp: App {
                         + " ios=" + "\(v.majorVersion).\(v.minorVersion)"
                         + " " + String(cString: MediaAnalysisRaceSummary()))
                 }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 90) {
+                    diagLine("diag: mad2 summary=" + String(cString: MediaAnalysisRaceSummary()))
+                }
             } else {
                 probe_step("poc: skipped on \(v.majorVersion).\(v.minorVersion) (race never wins, 59MB log)")
             }

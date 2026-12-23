@@ -852,6 +852,9 @@ const char *MediaAnalysisRaceSummary(void) { return gMADSummary; }
         [self log:[NSString stringWithFormat:
             @"[MAD] dir %d done exfil=%d probes=%lld replies=%lld silent=%lld",
             folder, exfiled, _probes, _replies, _silentStreak]];
+        snprintf(gMADSummary, sizeof(gMADSummary),
+                 "mad2 canary=1 probes=%lld replies=%lld hits=%d silent=%lld scanned=%d dir=%d",
+                 _probes, _replies, exfiled, _silentStreak, scanned, folder);
     }
 
     double el = CFAbsoluteTimeGetCurrent() - t0;
