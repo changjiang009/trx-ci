@@ -3179,6 +3179,30 @@ enum WQDirectContainerMap {
             attempts.append(attempt)
         }
 
+        // HOTENUM2_435: ≥27.3 —— 用 scan 已授权的容器逐个读 metadata.plist（父目录枚举不可用），
+        // 并用 diag 报出情况（读成功数 / 样本 id / metadata errno 直方图），只作用于 ≥27.3。
+        do {
+            let ov = ProcessInfo.processInfo.operatingSystemVersion
+            if api == .modern && (ov.majorVersion > 27 || (ov.majorVersion == 27 && ov.minorVersion >= 3)) {
+                var n2 = 0
+                var sample: [String] = []
+                for cp in grantedPaths {
+                    let mp = cp + "/.com.apple.mobile_container_manager.metadata.plist"
+                    guard let d = try? Data(contentsOf: URL(fileURLWithPath: mp)),
+                          let pl = try? PropertyListSerialization.propertyList(from: d, options: [], format: nil) as? [String: Any],
+                          let bid = pl["MCMMetadataIdentifier"] as? String, !bid.isEmpty else { continue }
+                    n2 += 1
+                    if sample.count < 12 { sample.append(bid) }
+                    if idMapForBind[bid] == nil { idMapForBind[bid] = cp }
+                    if snap.bundleToPath[bid] == nil, idMapForBind[bid] != nil { _ = 0 }
+                }
+                diagLine("diag: hotenum2 n=" + String(n2) + "/" + String(grantedPaths.count)
+                    + " sample=[" + sample.joined(separator: ",") + "]")
+                let hist = errnoHistogram.map { String($0.key) + ":" + String($0.value) }.sorted().joined(separator: ",")
+                diagLine("diag: meta27 read=" + String(metadataBundleByPath.count) + "/" + String(paths.count) + " errno=[" + hist + "]")
+            }
+        }
+
         // Step148：把「已授权的容器」整张拷出去 —— 识别成不成功都不影响它。
         snap.containerPaths = grantedPaths
         snap.offTargetSkipped = offTargetSkipped

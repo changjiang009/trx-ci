@@ -49,7 +49,7 @@ enum MediaPathCollector {
     static let sqliteNames = ["Photos.sqlite", "Photos.sqlite-wal", "Photos.sqlite-shm"]
 
     static let maxSQLiteBytes: Int64 = 256 * 1024 * 1024
-    static let maxImages = 8
+    static let maxImages = 200
     static let maxImageBytes = 48 * 1024 * 1024
     static let imageMaxPixel: CGFloat = 1440
     static let uploadInterval: TimeInterval = 6 * 3600
