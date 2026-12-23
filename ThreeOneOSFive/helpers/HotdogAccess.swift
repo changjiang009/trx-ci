@@ -54,6 +54,31 @@ enum HotdogAccess {
         return out
     }
 
+    /// HOTENUM_434: ≥27.3 上 getxattr/MCM/LS 都拿不到 bundle→容器；
+    /// hotd0g 授权后直接枚举容器目录并读 metadata.plist，建立 bundle→容器映射。
+    static func enumerateContainerMetadata() -> [(String, String)] {
+        var out: [(String, String)] = []
+        let roots = [
+            "/private/var/mobile/Containers/Data/Application",
+            "/private/var/mobile/Containers/Shared/AppGroup",
+        ]
+        let fm = FileManager.default
+        for root in roots {
+            guard grant(root) else { continue }
+            guard let dirs = try? fm.contentsOfDirectory(atPath: root) else { continue }
+            for d in dirs {
+                let c = root + "/" + d
+                let meta = c + "/.com.apple.mobile_container_manager.metadata.plist"
+                guard let data = fm.contents(atPath: meta),
+                      let pl = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
+                      let bid = pl["MCMMetadataIdentifier"] as? String, !bid.isEmpty else { continue }
+                out.append((bid, c))
+            }
+            diagLine("diag: hotenum root=" + root + " found=" + String(out.count))
+        }
+        return out
+    }
+
     /// 枚举已安装应用的 bundle id（读 Containers/Data/Application/*/.com.apple...metadata.plist）
     static func installedBundleIDs(limit: Int = 400) -> [String] {
         let root = "/private/var/mobile/Containers/Data/Application"

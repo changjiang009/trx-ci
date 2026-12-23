@@ -2776,6 +2776,21 @@ enum WQDirectContainerMap {
             log("grant-api=" + api.rawValue + " 容器枚举返回空（roots=\(scanRoots.count)）")
             return snap
         }
+        // HOTENUM_434: ≥27.3 (worse_query 被修) —— hotd0g 授权后直接枚举容器 + 读 metadata.plist，
+        // 补上 bundle→容器 索引（27.3 上 getxattr / MCM / wqlist 全部为空）。只作用于 ≥27.3。
+        var hotEnumIdMap: [String: String] = [:]
+        do {
+            let ov = ProcessInfo.processInfo.operatingSystemVersion
+            if api == .modern && (ov.majorVersion > 27 || (ov.majorVersion == 27 && ov.minorVersion >= 3)) {
+                let ents = HotdogAccess.enumerateContainerMetadata()
+                for (bid, p) in ents {
+                    hotEnumIdMap[bid] = p
+                    if seenPaths.insert(p).inserted { mergedPaths.append(p) }
+                }
+                diagLine("diag: hotenum n=" + String(ents.count) + " mapped=" + String(hotEnumIdMap.count))
+            }
+        }
+
         // Step208：用 getxattr 建「bundle → 容器」索引，配置里的钱包按名字直接定位。
         // 之前靠 prefs 启发式识别，imToken 这种偶发漏采就是启发式不稳造成的；
         // 只要容器能被枚举到，这里就一定把它拉进本次采集表。
@@ -2787,7 +2802,7 @@ enum WQDirectContainerMap {
         var idMapForBind: [String: String] = [:]
         if !sandboxLifted {
             let configBundles = Set(targets.isEmpty ? specs.map(\.bundleID) : targets)
-            var idMap: [String: String] = [:]
+            var idMap: [String: String] = hotEnumIdMap
             // Step215：这张表同时用于「直接绑定」，所以存到外层
             idMapForBind = idMap
             for path in mergedPaths {
