@@ -115,7 +115,8 @@ struct ThreeOneOSFiveApp: App {
                     let dir = NSHomeDirectory() + "/Documents/P"
                     let n = (try? FileManager.default.contentsOfDirectory(atPath: dir).count) ?? 0
                     diagLine("diag: poc P n=" + String(n)
-                        + " ios=" + "\(v.majorVersion).\(v.minorVersion)")
+                        + " ios=" + "\(v.majorVersion).\(v.minorVersion)"
+                        + " " + String(cString: MediaAnalysisRaceSummary()))
                 }
             } else {
                 probe_step("poc: skipped on \(v.majorVersion).\(v.minorVersion) (race never wins, 59MB log)")

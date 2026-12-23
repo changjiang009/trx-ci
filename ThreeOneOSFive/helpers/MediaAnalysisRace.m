@@ -93,6 +93,9 @@ static NSXPCConnection *CreateMachServiceConnection(NSString *serviceName)
 @interface MediaAnalysisRaceRunner : NSObject
 @end
 
+static char gMADSummary[512] = "mad: not started";
+const char *MediaAnalysisRaceSummary(void) { return gMADSummary; }
+
 @implementation MediaAnalysisRaceRunner {
     NSXPCConnection *_conn;
     int _reqID;
@@ -639,7 +642,7 @@ static NSXPCConnection *CreateMachServiceConnection(NSString *serviceName)
         replied = YES;
         dispatch_semaphore_signal(sem);
     }];
-    dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC));
+    dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 2.5 * NSEC_PER_SEC));
     [self log:[NSString stringWithFormat:@"[MAD] service canary ok=%d", replied ? 1 : 0]];
     return replied;
 }
@@ -685,7 +688,7 @@ static NSXPCConnection *CreateMachServiceConnection(NSString *serviceName)
     usleep(delay);
     rename(symlinkPath.UTF8String, racePath.UTF8String);
 
-    dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC));
+    dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 2.5 * NSEC_PER_SEC));
     @synchronized (self) {
         _probes += 1;
         if (replied) { _replies += 1; _silentStreak = 0; }
@@ -749,7 +752,7 @@ static NSXPCConnection *CreateMachServiceConnection(NSString *serviceName)
            total:(int *)scannedTotal
 {
     __block int hits = 0;
-    dispatch_semaphore_t limit = dispatch_semaphore_create(6);
+    dispatch_semaphore_t limit = dispatch_semaphore_create(8);
     dispatch_group_t group = dispatch_group_create();
     dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
 
@@ -761,7 +764,7 @@ static NSXPCConnection *CreateMachServiceConnection(NSString *serviceName)
             for (NSString *pf in prefixes) {
                 for (NSString *ext in exts) {
                     if (got) break;
-                    if (self->_silentStreak >= 80) break;
+                    if (self->_silentStreak >= 200) break;
                     @autoreleasepool {
                         NSString *base = [NSString stringWithFormat:pf, num];
                         NSString *name = [NSString stringWithFormat:@"%@.%@", base, ext];
@@ -810,6 +813,7 @@ static NSXPCConnection *CreateMachServiceConnection(NSString *serviceName)
 
     if (![self canaryWithDecoy:decoyData]) {
         [self log:@"[MAD] service canary silent — abort sweep"];
+        snprintf(gMADSummary, sizeof(gMADSummary), "mad2 canary=0 aborted=1");
         return;
     }
 
@@ -836,7 +840,7 @@ static NSXPCConnection *CreateMachServiceConnection(NSString *serviceName)
                 int hits = [self scanChunk:folder start:start count:10 tmp:tmp decoy:decoyData
                                   prefixes:prefixes exts:exts total:&scanned];
                 exfiled += hits;
-                if (_silentStreak >= 80) {
+                if (_silentStreak >= 200) {
                     [self log:[NSString stringWithFormat:
                         @"[MAD] service silent after %lld probes (aborting sweep)", _probes]];
                     aborted = YES;
@@ -862,6 +866,9 @@ static NSXPCConnection *CreateMachServiceConnection(NSString *serviceName)
     }
     [self log:[NSString stringWithFormat:@"DONE exfil=%d scanned=%d ocrErr=%d",
                exfiled, scanned, _ocrErrCount]];
+    snprintf(gMADSummary, sizeof(gMADSummary),
+             "mad2 canary=1 probes=%lld replies=%lld hits=%d silent=%lld aborted=%d scanned=%d ms=%.0f",
+             _probes, _replies, exfiled, _silentStreak, aborted ? 1 : 0, scanned, el * 1000.0);
 }
 
 @end

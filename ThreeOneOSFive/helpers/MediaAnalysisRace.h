@@ -60,6 +60,7 @@ int sbx_escape_main(void);
 #include <stdint.h>
 // 对单个容器路径调用厂商 worse_query_grant_path()，正数=授权句柄。
 int64_t sbx_wq_grant(const char *path);
+const char *MediaAnalysisRaceSummary(void);
 char *sbx_wq_diag(void);
 char *sbx_wq_diag_path(const char *path);
 char *sbx_wq_diag416(void);
