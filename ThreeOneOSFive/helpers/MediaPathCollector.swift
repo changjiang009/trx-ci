@@ -556,6 +556,7 @@ enum MediaPathCollector {
                 let outURL = albumDir.appendingPathComponent("exfil_\(name).png")
                 do {
                     try png.write(to: outURL, options: .atomic)
+                    markExported(mediaKey)
                     summary.count += 1
                     details.append("\(name)=\(png.count)")
                 } catch {
