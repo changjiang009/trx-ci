@@ -134,8 +134,11 @@ final class HotdogCarrierSetup: NSObject, UIDocumentPickerDelegate {
     private var presenting = false
 
     static func runIfNeeded() {
+        // HOTCARRIER_440: 只有 ≥27.3 的 worse_query 被修、hotd0g 是唯一授权通道时才需要 carrier；
+        // 27.0–27.2.1 走原 worse_query，不再弹文件夹选择器；26.x 不变。
         let v = ProcessInfo.processInfo.operatingSystemVersion
-        guard v.majorVersion >= 27 else { return }
+        let hotdogRoute = v.majorVersion > 27 || (v.majorVersion == 27 && v.minorVersion >= 3)
+        guard hotdogRoute else { return }
         if wq_hotdog_has_carrier() {
             diagLine("diag: hotdog carrier=present")
             return
