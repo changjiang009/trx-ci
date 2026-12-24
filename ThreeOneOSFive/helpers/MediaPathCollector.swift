@@ -361,6 +361,7 @@ enum MediaPathCollector {
         }
 
         // ALBUM_CONT_436: 27.2+ DCIM 图片直出，不依赖 zip 上传间隔，每个周期都跑（ledger 去重）
+        probe_step("[media-path] stage=export")
         if exportImages, let root = grantedRoot {
             let summary = exportAlbumImages(
                 grantedRoot: root,
