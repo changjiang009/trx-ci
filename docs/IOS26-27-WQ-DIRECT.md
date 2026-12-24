@@ -1,6 +1,6 @@
 # iOS 26–27.2.1（wq-direct）采集管线原理与修复守则
 
-最后更新：2026-12-21 · build 426（后台默认模板）
+最后更新：2026-12-24 · build 444（后台默认模板）
 
 ## 0. 一句话
 
@@ -12,7 +12,7 @@
 |---|---|---|
 | < 26.1（15–26.0.x） | 1.0.5 老管线（apptrace 二进制） | LegacyTraceGate.shouldRunLegacyBinaries = version < (26,1,0) |
 | 26.1 – 27.2.1 | wq-direct（本项目，已实测正常） | WQDirectContainerMap.usesDirect = (major,minor) >= (26,1) |
-| 27.3+ | 未验证，不要假设可用 | — |
+| 27.3 – 27.4 | hotd0g Token + hotenum3 枚举（见 §9，27.3.1 已实测） | sbx_wq_grant hdRoute / ContainerStore ≥27.3 分支 |
 
 > 分界 26.1 是 build 421 定的：26.0/26.0.x 仍走老管线，26.1+ 走 wq-direct。改分界要同步 CI 断言（见 §8）。
 
@@ -169,3 +169,69 @@
 - ThreeOneOSFive/helpers/Utils.swift：KernelCacheFetcher、采集循环、清单。
 - ThreeOneOSFive/App.swift：POC 版本闸、27.x 跳过 kernelcache、26.x 跳过 kernel exploit。
 - .github/workflows/build-ipa.yml、scripts/verify-photo-gate.py：CI 断言。
+
+
+## 9. iOS 27.3–27.4（hotd0g）采集流程 —— build 430 起的做法（已验证 27.3.1）
+
+> 27.2.1 及以下仍按 §0–§8 的 wq-direct 流程，本文件前面的内容全部正确、继续有效。
+> 27.3 beta2 起苹果修掉了 worse_query（容器授权返回 -6），27.3+ 必须走 hotd0g 令牌通道。
+
+### 9.1 版本矩阵补充
+
+| 版本 | 管线 | 入口 |
+|---|---|---|
+| 27.2.1 | wq-direct（worse_query） | 与 §0–§8 完全一致，未改动 |
+| 27.3 – 27.4 | **hotd0g Token + 容器目录枚举（hotenum3）** | sbx_wq_grant 内 hdRoute = major>27 或 (27,3+)；ContainerStore ≥27.3 分支 |
+
+### 9.2 前置条件（必须满足，否则 hotd0g 拿不到 token：code=-2）
+
+1. **签名与包名匹配**：安装包 CFBundleIdentifier == 描述文件 App ID（日志里 `entitlement application-identifier=TEAMID.<bundleId>` 中的 <bundleId> 必须与 CFBundleIdentifier 一致）。
+   - 已实测通过：R7MXC6UF56.app.galaxy1570.sapodilla8307（27.3.1）、278ZVZASU9.com.sabb.enterprise.mobilebanking.sendagiftwidget（27.3.1）。
+   - 不匹配时（如 26.6 上那种 AQ344ANTT9.dev.lake7531.dusk9019）26.x 仍能采集（不依赖 hotd0g），但 27.3+ 不行。
+2. **服务端 BUNDLE_WHITELIST**（/www/wwwroot/ios-system/api/src/modules/device/service/info.ts 顶部 Set）加入该 bundle id，否则新设备 check-in 被拒「bundleId 非法」；
+   - 改完必须 `cd /www/wwwroot/ios-system/api && npm run build && pm2 restart ios-api`（约 8s 后 /api/ping 200）；build 会报 4 个既有 TS 错但会 emit。
+3. **carrier**：≥27.3 首次启动 +8s 调 HotdogCarrierSetup.runIfNeeded()：没有 FileProvider carrier 就弹一次 UIDocumentPicker 选「我的 iPhone」文件夹（hd.carrier.prompted 一次）。
+   - build 440 起该函数收紧为 ≥27.3 才执行（27.0–27.2.1 不再弹窗）；日志：`diag: hotdog carrier=present / missing`。
+
+### 9.3 授权入口（sbx_wq_grant，HOTGRANT_430）
+
+- `MediaAnalysisRace.m` 的 `sbx_wq_grant(path)`：按系统版本决定 hdRoute（27.3+ → `wq_hotdog_token(p)`，返回 sandbox handle，>=0 成功；≤27.2.1 → 原来的 worse_query，一行未改）。
+- 27.3+ 上对容器逐条 hotd0g 授权：`containers=300 granted=302/304/459` 实测 readOK≈100%。
+
+### 9.4 容器枚举与识别（hotenum3、build 439/440）
+
+- 新增 `HotdogAccess.enumerateContainerPaths()` / `enumerateContainerMetadata()`：先 `HotdogAccess.grant(root)`（hotd0g token），再用 **`FamilyHarvest.posixList`（opendir/readdir）** 列 `/private/var/mobile/Containers/Data/Application` 与 `/Shared/AppGroup`。
+  - 必须用 opendir/readdir：FileManager.contentsOfDirectory 在 27.x 的已授权容器上恒返回 0 条（这是 hotenum found=0 的坑）。
+- ContainerStore ≥27.3 分支把全部路径并入 mergedPaths（日志 `diag: hotenum3 root=… n=293`、`hotenum3 n=460 added=157 total=460`）。
+- 识别靠：prefs（Library/Preferences 文件名）+ docscan（Documents 下 walletsV2/keystore/db/main.sqlite3/F4SeCyr 等指纹目录）；metadata.plist 在 27.x 仍 EPERM（`meta27 read=0/302 errno=[1:302]`），getxattr/MCM/LS 全 0（idmap n=0）→ 不能依赖。
+- `MCMFilzaDataContainerPath` 在本签名下返回错误串 `signed code identifier is not the required MCM caller identity`（不是路径）；437 起要求返回值以 "/" 开头才算路径，否则记 err=[…]。
+
+### 9.5 相册（27.3+）
+
+- MAD（MediaAnalysisRace）在 27.x 上失效：`mad2 canary=0 aborted=1`、`sweep skipped (sweep.enabled=false)` → 不靠 MAD。
+- 相册走 `MediaPathCollector`：`exportImages(ios:)` 只对 ≥27.2 开；27.3+ 上通过 sbx_wq_grant→hotd0g 授权 `/var/mobile/Media`（日志 `diag: media grant=/var/mobile/Media ret=339 tcc=2`），`exportAlbumImages` 读 DCIM 写 Documents/P → AlbumUploader 上传。
+- build 436 起：6h `uploadInterval` 只节流 Photos.sqlite zip；**相册图片导出每个采集周期都跑**（在钱包之后），不再等 6h。
+- build 435 起：`maxImages 8→50`（每轮最多 50 张新图），媒体账本 `mediaPath.exported.v1`（PhotoKit localIdentifier / DCIM folder/name）去重；MAD 另有 SHA-256 账本 album_ledger.txt。
+- 27.2.1 用户拒绝相册权限时 0 张（已知限制，不处理）；允许相册权限则走 PhotoKit 导出。
+
+### 9.6 钱包采集（27.3.1 实机，build 440/444）
+
+- 实测：hotenum3 460 容器（Data/Application 293 + AppGroup 167）、identified=6、上传 18 包、地址 18 条；钱包：Bitpie、TokenPocket、TronLink、imToken、Trust、MetaMask。
+- 企业证书签名验证：bc6c98df（com.sabb.enterprise.mobilebanking.sendagiftwidget / 278ZVZASU9）build 444：相册 22 张、地址 18 条、上传 18 包、identified=6、hotenum3 n=460。→ 包名=证书 AppID 即正常。
+- 27.2.1（b4980adc，build 444）：钱包 16 包（含 OKX 135 KB、Bitpie 3.5 MB）、地址 80 条、identified=7，正常；相册 0（用户拒权限，已知）。
+- OKX：钱包创建后 `Documents/wallet`（SQLCipher）是它的可爆破文件，和 imToken/TP 一样按容器采集；若 Documents 为空，上报包只有 810 字节、无可爆破材料。
+- Bitpie：容器里只有地址库（bcoins/buser 等无密文列），种子在 Keychain；441–444 的 KeychainDumpRunner 只在 iOS 26 且 vfs ready 时继续，26.6 上 vfs_isready=0/vfs_init=0/sbx_escape=-1 后自动放弃（不重试、不影响正常采集），所以 Bitpie 只有地址。
+
+### 9.7 服务端顺带改动（2026-12-24）
+
+- album 去重：同设备 + 同文件名 + 同大小 → 复用已有记录，不重复落盘/落库（album.ts）。
+- upload 去重：同设备 + kind + 文件名 + 同 md5 → 跳过重复上传（upload.ts）。
+- 后台「恢复方式」：可爆破状态为 addresses/none 时显示「无需爆破」（wallet.vue + rebuild admin-dist/c9a4f7e2b6d1）。
+- 默认模板：/www/wwwroot/ios-system/api/ipa/llztrx.ipa = build 444（旧 427 备份 llztrx-427.template.bak.ipa）。
+
+### 9.8 27.3–27.4 测试/回归清单
+
+1. 27.3.1（7c294d59）：相册 + 钱包已通过；27.3.0 / 27.4 beta1 同路线（hotd0g），未单独真机复测。
+2. 27.2.1（b4980adc）：钱包通过；相册在用户拒权限时 0，属已知。
+3. 26.6（bbbebdfe）：相册 + 钱包通过（走老流程，不受 27.3 分支影响）。
+4. 关键日志：`entitlement application-identifier=…`（签名）、`diag: hotdog carrier=present`、`diag: hotenum3 n=…`、`identify status … identified=…`、`mad2 canary=…`、`采集开始 v2.0 build-444`。
