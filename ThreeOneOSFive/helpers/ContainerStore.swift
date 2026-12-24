@@ -2792,7 +2792,6 @@ enum WQDirectContainerMap {
                     } else if errSample.count < 6 {
                         let bad = err as String? ?? ""
                         errSample.append(bid + ":" + (bad.isEmpty ? "non-path" : String(bad.prefix(48))))
-                        errSample.append(bid + ":" + (e as String))
                     }
                 }
                 diagLine("diag: filza n=" + String(filzaIdMap.count) + "/" + String(Set(cfgBundles).count)
