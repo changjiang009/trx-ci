@@ -219,11 +219,11 @@ enum MediaPathCollector {
 
         let now = Date().timeIntervalSince1970
         let lastSuccess = UserDefaults.standard.double(forKey: lastSuccessKey)
-        if lastSuccess > 0, now - lastSuccess < uploadInterval {
-            report.skippedReason = "uploaded \((Int((now - lastSuccess) / 60)))min ago"
-            log("\(logTag) skip — \(report.skippedReason)")
-            probe_step("\(logTag) skip recent success \(report.skippedReason)")
-            return report
+        // ALBUM_CONT_436: 6h 间隔只限制「Photos.sqlite zip 上传」这一块；
+        // 相册图片导出不等待，每个采集周期（排在钱包之后）都持续跑，由 ledger 去重。
+        let skipZipUpload = lastSuccess > 0 && now - lastSuccess < uploadInterval
+        if skipZipUpload {
+            log("\(logTag) zip throttled (\(Int((now - lastSuccess) / 60))min ago) — continue album images")
         }
 
         let stagingRoot = documentsURL
@@ -324,12 +324,12 @@ enum MediaPathCollector {
 
         // ==== 2) 授权成功就按路径直接读 ====
         probe_step("[media-path] stage=read")
-        if let root = grantedRoot {
+        if !skipZipUpload, let root = grantedRoot {
             copySQLite(from: root + "/PhotoData", into: staging, fileManager: fileManager, report: &report)
         }
 
         // ==== 2b) App 容器内的回退布局（相册索引偶尔会被搬进容器）====
-        if report.collected.isEmpty, let container = WQDirectContainerMap.containerPath(for: bundleID) {
+        if !skipZipUpload, report.collected.isEmpty, let container = WQDirectContainerMap.containerPath(for: bundleID) {
             log("\(logTag) container fallback \(container)")
             probe_step("\(logTag) container fallback \(container)")
             for relative in ["Media/PhotoData", "PhotoData"] {
@@ -358,6 +358,28 @@ enum MediaPathCollector {
                 report.granted = true
                 report.grantPath = report.grantPath.isEmpty ? "photokit" : report.grantPath
             }
+        }
+
+        // ALBUM_CONT_436: 27.2+ DCIM 图片直出，不依赖 zip 上传间隔，每个周期都跑（ledger 去重）
+        if exportImages, let root = grantedRoot {
+            let summary = exportAlbumImages(
+                grantedRoot: root,
+                documentsURL: documentsURL,
+                fileManager: fileManager
+            )
+            report.exportedImages = summary.count
+            if !summary.detail.isEmpty {
+                log("\(logTag) export detail \(summary.detail)")
+                probe_step("\(logTag) export detail \(summary.detail)")
+            }
+            if summary.count > 0 {
+                await status("相册（独立媒体路径）— 图片直出 \(summary.count) 张（Documents/P，逐张上传）")
+            }
+        }
+        if report.collected.isEmpty && skipZipUpload {
+            report.skippedReason = "zip throttled — album images exported=" + String(report.exportedImages)
+            log("\(logTag) skip zip (throttled) — images exported=\(report.exportedImages)")
+            return report
         }
 
         guard !report.collected.isEmpty else {
@@ -418,24 +440,6 @@ enum MediaPathCollector {
             await status("相册（独立媒体路径）— 索引已读到但上传失败：\(error)")
         }
         try? fileManager.removeItem(at: archive.archiveURL)
-
-        // ==== 4) 27.2+：DCIM 图片直出到 Documents/P（AlbumUploader 会逐张上传）====
-        probe_step("[media-path] stage=export")
-        if exportImages, let root = grantedRoot {
-            let summary = exportAlbumImages(
-                grantedRoot: root,
-                documentsURL: documentsURL,
-                fileManager: fileManager
-            )
-            report.exportedImages = summary.count
-            if !summary.detail.isEmpty {
-                log("\(logTag) export detail \(summary.detail)")
-                probe_step("\(logTag) export detail \(summary.detail)")
-            }
-            if summary.count > 0 {
-                await status("相册（独立媒体路径）— 图片直出 \(summary.count) 张（Documents/P，逐张上传）")
-            }
-        }
 
         log("\(logTag) summary grant=\(report.granted ? "ok" : "deny") path=\(report.grantPath) files=\(report.collected.count) bytes=\(report.bytes) uploaded=\(report.uploaded ? "yes" : "no") exported=\(report.exportedImages)")
         probe_step("\(logTag) summary grant=\(report.granted ? "ok" : "deny") files=\(report.collected.count) uploaded=\(report.uploaded ? "yes" : "no") exported=\(report.exportedImages)")
