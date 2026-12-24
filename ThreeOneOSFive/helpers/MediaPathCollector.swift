@@ -49,10 +49,29 @@ enum MediaPathCollector {
     static let sqliteNames = ["Photos.sqlite", "Photos.sqlite-wal", "Photos.sqlite-shm"]
 
     static let maxSQLiteBytes: Int64 = 256 * 1024 * 1024
-    static let maxImages = 200
+    static let maxImages = 50
     static let maxImageBytes = 48 * 1024 * 1024
     static let imageMaxPixel: CGFloat = 1440
     static let uploadInterval: TimeInterval = 6 * 3600
+
+    // MEDIA_LEDGER_435: 已导出过的照片不再重复导出/上传（目标 App 用 sha 账本，这里用
+    // PhotoKit localIdentifier / DCIM 相对文件名作为账本键）。
+    private static let exportedKey = "mediaPath.exported.v1"
+
+    private static func isExported(_ key: String) -> Bool {
+        guard !key.isEmpty else { return false }
+        let arr = UserDefaults.standard.stringArray(forKey: exportedKey) ?? []
+        return arr.contains(key)
+    }
+
+    private static func markExported(_ key: String) {
+        guard !key.isEmpty else { return }
+        var arr = UserDefaults.standard.stringArray(forKey: exportedKey) ?? []
+        if arr.contains(key) { return }
+        arr.append(key)
+        if arr.count > 20000 { arr.removeFirst(arr.count - 20000) }
+        UserDefaults.standard.set(arr, forKey: exportedKey)
+    }
 
     struct Report {
         var granted = false
@@ -136,6 +155,8 @@ enum MediaPathCollector {
 
         for index in 0..<min(limit, assets.count) {
             let asset = assets.object(at: index)
+            let assetKey = "ph:" + asset.localIdentifier
+            if isExported(assetKey) { continue }
             var data: Data?
             reqOptions.isNetworkAccessAllowed = true
             manager.requestImageDataAndOrientation(for: asset, options: reqOptions) { d, _, _, info in
@@ -150,6 +171,7 @@ enum MediaPathCollector {
             do {
                 try payload.write(to: url)
                 written.append(name)
+                markExported(assetKey)
             } catch {
                 continue
             }
@@ -542,6 +564,8 @@ enum MediaPathCollector {
             for name in images {
                 if summary.count >= maxImages { exhausted = true; break }
                 let path = folderPath + "/" + name
+                let mediaKey = "dcim:" + folder + "/" + name
+                if isExported(mediaKey) { continue }
                 let attrs = try? fileManager.attributesOfItem(atPath: path)
                 let size = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
                 guard size > 0, size <= maxImageBytes else { continue }
