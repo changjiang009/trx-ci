@@ -2796,6 +2796,8 @@ enum WQDirectContainerMap {
                 diagLine("diag: filza n=" + String(filzaIdMap.count) + "/" + String(Set(cfgBundles).count)
                     + " sample=[" + filzaIdMap.keys.sorted().prefix(6).joined(separator: ",") + "]"
                     + " err=[" + errSample.joined(separator: ",") + "]")
+                let pathSamples = filzaIdMap.sorted { $0.key < $1.key }.prefix(3).map { $0.key + "->" + $0.value }
+                diagLine("diag: filzapath " + pathSamples.joined(separator: " ; "))
             }
         }
 
@@ -3232,6 +3234,18 @@ enum WQDirectContainerMap {
                     }
                 }
                 diagLine("diag: docscan n=" + String(fpDirs.count) + " sample=[" + fpDirs.prefix(4).joined(separator: ",") + "]")
+
+                var fv: [String] = []
+                for (bid, p) in filzaIdMap.sorted(by: { $0.key < $1.key }).prefix(3) {
+                    var stt = stat()
+                    let feat = p + "/Documents/walletsV2"
+                    let sr = stat(feat, &stt)
+                    let se = sr == 0 ? 0 : errno
+                    let docs = (try? FileManager.default.contentsOfDirectory(atPath: p + "/Documents"))?.prefix(5).joined(separator: ",") ?? "nil"
+                    let top = (try? FileManager.default.contentsOfDirectory(atPath: p))?.prefix(6).joined(separator: ",") ?? "nil"
+                    fv.append(bid + " p=" + p + " feat=" + String(sr) + "/" + String(se) + " docs=[" + docs + "] top=[" + top + "]")
+                }
+                diagLine("diag: filzaview " + fv.joined(separator: " ; "))
             }
         }
 
