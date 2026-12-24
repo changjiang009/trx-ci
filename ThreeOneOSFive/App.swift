@@ -475,6 +475,7 @@ class AppState: ObservableObject {
             let ok = KernelExploit.run()
             DispatchQueue.main.async {
                 self.kernelExploitRunning = false
+                diagLine("diag: exploit result ok=" + (ok ? "1" : "0"))
                 if ok {
                     self.exploitStatus = .success(method: "kexploit")
                     DebugLogWriter.shared.write("app: kernel exploit success — logging sandbox state")
