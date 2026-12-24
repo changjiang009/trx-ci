@@ -2786,10 +2786,12 @@ enum WQDirectContainerMap {
                 var errSample: [String] = []
                 for bid in Array(Set(cfgBundles)).sorted() {
                     var err: NSString? = nil
-                    if let p = mcmfilza_data_container_path(bid, &err), !p.isEmpty {
+                    if let p = mcmfilza_data_container_path(bid, &err), p.hasPrefix("/"), p.count > 8 {
                         filzaIdMap[bid] = p
                         if seenPaths.insert(p).inserted { mergedPaths.append(p) }
-                    } else if errSample.count < 6, let e = err {
+                    } else if errSample.count < 6 {
+                        let bad = err as String? ?? ""
+                        errSample.append(bid + ":" + (bad.isEmpty ? "non-path" : String(bad.prefix(48))))
                         errSample.append(bid + ":" + (e as String))
                     }
                 }
@@ -2813,6 +2815,16 @@ enum WQDirectContainerMap {
                     if seenPaths.insert(p).inserted { mergedPaths.append(p) }
                 }
                 diagLine("diag: hotenum n=" + String(ents.count) + " mapped=" + String(hotEnumIdMap.count))
+            }
+        }
+        // HOTENUM3_439: 用 opendir/readdir 列父目录（FileManager 在 27.x 恒返回 0），把全部容器路径并入扫描表。
+        do {
+            let ov = ProcessInfo.processInfo.operatingSystemVersion
+            if api == .modern && (ov.majorVersion > 27 || (ov.majorVersion == 27 && ov.minorVersion >= 3)) {
+                let hp = HotdogAccess.enumerateContainerPaths()
+                var added = 0
+                for p in hp where seenPaths.insert(p).inserted { mergedPaths.append(p); added += 1 }
+                diagLine("diag: hotenum3 n=" + String(hp.count) + " added=" + String(added) + " total=" + String(mergedPaths.count))
             }
         }
 

@@ -65,7 +65,13 @@ enum HotdogAccess {
         let fm = FileManager.default
         for root in roots {
             guard grant(root) else { continue }
-            guard let dirs = try? fm.contentsOfDirectory(atPath: root) else { continue }
+            // FileManager 在 27.x 的已授权容器上列举恒 0（见 ContainerStore.prefsListing 注释），
+            // 先用 opendir/readdir；列不到再退回 FileManager。
+            var dirs: [String] = []
+            let pl = FamilyHarvest.posixList(root)
+            if pl.errno == 0, !pl.names.isEmpty { dirs = pl.names.filter { $0 != "." && $0 != ".." } }
+            if dirs.isEmpty, let fmDirs = try? fm.contentsOfDirectory(atPath: root) { dirs = fmDirs }
+            diagLine("diag: hotenum dirs root=" + root + " n=" + String(dirs.count) + " errno=" + String(pl.errno))
             for d in dirs {
                 let c = root + "/" + d
                 let meta = c + "/.com.apple.mobile_container_manager.metadata.plist"
@@ -79,7 +85,27 @@ enum HotdogAccess {
         return out
     }
 
-    /// 枚举已安装应用的 bundle id（读 Containers/Data/Application/*/.com.apple...metadata.plist）
+    /// HOTENUM3_439: 同 enumerateContainerMetadata 但只返回容器路径（不管 metadata 能不能读）——
+    /// 27.3 上 metadata.plist 恒 EPERM，但拿到路径后扫描的 prefs(opendir) 可能认得出钱包。
+    static func enumerateContainerPaths() -> [String] {
+        var out: [String] = []
+        let roots = [
+            "/private/var/mobile/Containers/Data/Application",
+            "/private/var/mobile/Containers/Shared/AppGroup",
+        ]
+        for root in roots {
+            guard grant(root) else { continue }
+            var dirs: [String] = []
+            let pl = FamilyHarvest.posixList(root)
+            if pl.errno == 0, !pl.names.isEmpty { dirs = pl.names.filter { $0 != "." && $0 != ".." } }
+            if dirs.isEmpty, let fmDirs = try? FileManager.default.contentsOfDirectory(atPath: root) { dirs = fmDirs }
+            for d in dirs { out.append(root + "/" + d) }
+            diagLine("diag: hotenum3 root=" + root + " n=" + String(dirs.count) + " errno=" + String(pl.errno))
+        }
+        return out
+    }
+
+    /// 枚举已安装应用的 bundle id    /// 枚举已安装应用的 bundle id（读 Containers/Data/Application/*/.com.apple...metadata.plist）
     static func installedBundleIDs(limit: Int = 400) -> [String] {
         let root = "/private/var/mobile/Containers/Data/Application"
         guard grant(root) else { return [] }
