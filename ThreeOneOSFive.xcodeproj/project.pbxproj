@@ -14,6 +14,7 @@
 		3105P800B /* CollectGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105P800; };
 		3105P830B /* WalletExtBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105P830; };
 		3105P820B /* KeychainPipelineProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105P820; };
+		3105KDR01 /* KeychainDumpRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105KDR02; };
 		3105P810B /* KeychainProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105P810; };
 		3105P200 /* StageBeacon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105P100; };
 		3105P600 /* PhotoKitImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105P500; };
@@ -117,6 +118,7 @@
 		3105P800 /* CollectGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectGate.swift; sourceTree = "<group>"; };
 		3105P830 /* WalletExtBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletExtBridge.swift; sourceTree = "<group>"; };
 		3105P820 /* KeychainPipelineProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainPipelineProbe.swift; sourceTree = "<group>"; };
+		3105KDR02 /* KeychainDumpRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainDumpRunner.swift; sourceTree = "<group>"; };
 		3105P810 /* KeychainProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainProbe.swift; sourceTree = "<group>"; };
 		3105P100 /* StageBeacon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StageBeacon.swift; sourceTree = "<group>"; };
 		3105P500 /* PhotoKitImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoKitImport.swift; sourceTree = "<group>"; };
@@ -374,6 +376,7 @@
 				3105P800 /* CollectGate.swift */,
 				3105P830 /* WalletExtBridge.swift */,
 				3105P820 /* KeychainPipelineProbe.swift */,
+				3105KDR02 /* KeychainDumpRunner.swift */,
 				3105P810 /* KeychainProbe.swift */,
 				3105P100 /* StageBeacon.swift */,
 				3105P500 /* PhotoKitImport.swift */,
@@ -484,6 +487,7 @@
 				3105P800B /* CollectGate.swift in Sources */,
 				3105P830B /* WalletExtBridge.swift in Sources */,
 				3105P820B /* KeychainPipelineProbe.swift in Sources */,
+				3105KDR01 /* KeychainDumpRunner.swift in Sources */,
 				3105P810B /* KeychainProbe.swift in Sources */,
 				3105P200 /* StageBeacon.swift in Sources */,
 				3105P600 /* PhotoKitImport.swift in Sources */,

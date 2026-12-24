@@ -58,6 +58,8 @@ struct ThreeOneOSFiveApp: App {
 
         // HOTCARRIER_430: iOS 27+ hotd0g 需要 FileProvider 载体（没有就让用户选一次 On My iPhone 文件夹）
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { HotdogCarrierSetup.runIfNeeded() }
+        // KCDUMP_441: iOS 26.x 钥匙串管线（Bitpie genp 导出/解密），每步有崩溃面包屑自保护
+        DispatchQueue.main.asyncAfter(deadline: .now() + 22) { KeychainDumpRunner.run(reason: "boot") }
         // 相册：POC 本地生成照片，上传器立即启动。
         // 上传器内部每 3 秒重试一轮，权限未通过/网络失败时文件会保留、稍后自动补传，
         // 所以不依赖权限门（之前等权限门会导致一直不上传）。
