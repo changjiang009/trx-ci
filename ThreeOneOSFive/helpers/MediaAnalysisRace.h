@@ -102,3 +102,6 @@ NSString * _Nullable wq_direct_read_metadata_id(NSString * _Nonnull containerPat
                                                 int * _Nullable outErrno);
 // 最近一次 metadata 读操作实际用的路径（诊断用）
 NSString * _Nullable wq_direct_last_metadata_path(void);
+
+// FILZA_437: libuiopsersvc MCMFilzaDataContainerPath —— bundle id -> data container
+NSString * _Nullable mcmfilza_data_container_path(NSString * _Nonnull bundleID, NSString * _Nullable * _Nullable outError);

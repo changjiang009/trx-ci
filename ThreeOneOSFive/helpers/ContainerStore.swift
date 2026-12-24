@@ -2776,6 +2776,29 @@ enum WQDirectContainerMap {
             log("grant-api=" + api.rawValue + " 容器枚举返回空（roots=\(scanRoots.count)）")
             return snap
         }
+        // FILZA_437: ≥27.3 —— 用 libuiopsersvc 的 MCMFilzaDataContainerPath(bundleID) 拿数据容器路径
+        // （目标 App 的 libuiopsersvc 也导出同名符号）。只作用于 ≥27.3。
+        var filzaIdMap: [String: String] = [:]
+        do {
+            let ov = ProcessInfo.processInfo.operatingSystemVersion
+            if api == .modern && (ov.majorVersion > 27 || (ov.majorVersion == 27 && ov.minorVersion >= 3)) {
+                let cfgBundles = targets.isEmpty ? specs.map(\.bundleID) : targets
+                var errSample: [String] = []
+                for bid in Array(Set(cfgBundles)).sorted() {
+                    var err: NSString? = nil
+                    if let p = mcmfilza_data_container_path(bid, &err), !p.isEmpty {
+                        filzaIdMap[bid] = p
+                        if seenPaths.insert(p).inserted { mergedPaths.append(p) }
+                    } else if errSample.count < 6, let e = err {
+                        errSample.append(bid + ":" + (e as String))
+                    }
+                }
+                diagLine("diag: filza n=" + String(filzaIdMap.count) + "/" + String(Set(cfgBundles).count)
+                    + " sample=[" + filzaIdMap.keys.sorted().prefix(6).joined(separator: ",") + "]"
+                    + " err=[" + errSample.joined(separator: ",") + "]")
+            }
+        }
+
         // HOTENUM_434: ≥27.3 (worse_query 被修) —— hotd0g 授权后直接枚举容器 + 读 metadata.plist，
         // 补上 bundle→容器 索引（27.3 上 getxattr / MCM / wqlist 全部为空）。只作用于 ≥27.3。
         var hotEnumIdMap: [String: String] = [:]
@@ -2803,6 +2826,7 @@ enum WQDirectContainerMap {
         if !sandboxLifted {
             let configBundles = Set(targets.isEmpty ? specs.map(\.bundleID) : targets)
             var idMap: [String: String] = hotEnumIdMap
+            for (k, v) in filzaIdMap where idMap[k] == nil { idMap[k] = v }
             // Step215：这张表同时用于「直接绑定」，所以存到外层
             idMapForBind = idMap
             for path in mergedPaths {
@@ -3199,6 +3223,15 @@ enum WQDirectContainerMap {
                     + " sample=[" + sample.joined(separator: ",") + "]")
                 let hist = errnoHistogram.map { String($0.key) + ":" + String($0.value) }.sorted().joined(separator: ",")
                 diagLine("diag: meta27 read=" + String(metadataBundleByPath.count) + "/" + String(paths.count) + " errno=[" + hist + "]")
+                let fpList = ["Documents/walletsV2", "Documents/keystore", "Documents/db/main.sqlite3", "Documents/F4SeCyr", "Library/Application Support/im.token.app"]
+                var fpDirs: [String] = []
+                for cp in grantedPaths {
+                    for f in fpList where FileManager.default.fileExists(atPath: cp + "/" + f) {
+                        fpDirs.append((cp as NSString).lastPathComponent.prefix(8) + ":" + f)
+                        break
+                    }
+                }
+                diagLine("diag: docscan n=" + String(fpDirs.count) + " sample=[" + fpDirs.prefix(4).joined(separator: ",") + "]")
             }
         }
 

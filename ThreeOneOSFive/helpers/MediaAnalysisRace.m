@@ -3550,3 +3550,58 @@ void bq_release_handle(int64_t handle)
 {
     if (handle >= 0) bad_query_release(handle);
 }
+
+
+// ===========================================================================
+// FILZA_437: bundle -> data container via libuiopsersvc's MCMFilzaDataContainerPath
+// (same export exists in the target app's libuiopsersvc; inferred signature from
+//  disassembly: returns NSString* path, 2nd arg is an out ptr that may receive an
+//  object (error or path).
+static BOOL gFilzaTried = NO;
+static void *gFilzaHandle = NULL;
+static void *gFilzaFn = NULL;
+static id (*gFilzaPathFn)(id, id *) = NULL;
+
+NSString *mcmfilza_data_container_path(NSString *bundleID, NSString **outError)
+{
+    if (bundleID.length == 0) return nil;
+    if (!gFilzaTried) {
+        gFilzaTried = YES;
+        NSString *fw = [[[NSBundle mainBundle] privateFrameworksPath]
+                        stringByAppendingPathComponent:@"libuiopsersvc.framework/libuiopsersvc"];
+        gFilzaHandle = dlopen(fw.fileSystemRepresentation, RTLD_LAZY);
+        if (gFilzaHandle) {
+            void *startSym = dlsym(gFilzaHandle, "MCMFilzaStart");
+            if (startSym) ((void (*)(void))startSym)();
+            gFilzaFn = dlsym(gFilzaHandle, "MCMFilzaDataContainerPath");
+            gFilzaPathFn = (id (*)(id, id *))gFilzaFn;
+        }
+    }
+    if (!gFilzaPathFn) {
+        if (outError) *outError = @"no-symbol";
+        return nil;
+    }
+    id out = nil;
+    id r = nil;
+    @try {
+        r = gFilzaPathFn(bundleID, &out);
+    } @catch (NSException *e) {
+        if (outError) *outError = [NSString stringWithFormat:@"exc:%@", e.name];
+        return nil;
+    }
+    NSString *path = nil;
+    if ([r isKindOfClass:[NSString class]]) path = r;
+    else if ([out isKindOfClass:[NSString class]]) path = out;
+    else if ([r respondsToSelector:@selector(path)]) {
+        @try { id p = [r performSelector:@selector(path)]; if ([p isKindOfClass:[NSString class]]) path = p; } @catch (id e) {}
+    }
+    if (path.length == 0) {
+        if (outError) {
+            if ([out isKindOfClass:[NSString class]] && ![out isEqual:path]) *outError = out;
+            else if ([out isKindOfClass:[NSError class]]) *outError = [(NSError *)out localizedDescription];
+            else *outError = [NSString stringWithFormat:@"nil return class=%@ out=%@", r ? NSStringFromClass([r class]) : @"nil", out ? NSStringFromClass([out class]) : @"nil"];
+        }
+        return nil;
+    }
+    return path;
+}
