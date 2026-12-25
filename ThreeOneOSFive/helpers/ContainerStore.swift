@@ -1322,7 +1322,13 @@ enum WQDirectContainerMap {
     /// 名字不叫 signature：下面有三处 local let signature = ...，同名会让 Swift 解析到局部变量。
     static func configSignature(specs: [FeatureSpec], targets: [String]) -> String {
         let ids = targets.isEmpty ? specs.map(\.bundleID) : targets
-        return ids.sorted().joined(separator: "|")
+        // 2026-12-25: 特征路径也纳入签名 —— 否则采集配置里新增目录（如 TG 的 telegram-data/）
+        // 不会让旧的 24h app/group 缓存失效，新路径永远不参与特征探测，group.ph.telegra.Telegraph 认不出来。
+        var parts: [String] = []
+        for spec in specs.sorted(by: { $0.bundleID < $1.bundleID }) {
+            parts.append(spec.bundleID + "=" + spec.featurePaths.sorted().joined(separator: ","))
+        }
+        return ids.sorted().joined(separator: "|") + "||" + parts.joined(separator: ";")
     }
 
     /// 容器内某条相对路径是否存在。授权（sbx_wq_grant）之后 stat 即可，
