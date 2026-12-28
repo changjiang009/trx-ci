@@ -1333,6 +1333,18 @@ enum WQDirectContainerMap {
 
     /// 容器内某条相对路径是否存在。授权（sbx_wq_grant）之后 stat 即可，
     /// 不需要读内容，也不碰 metadata.plist。
+    /// 2026-12-28: 27.3+ hotd0g 授权容器上 FileManager.fileExists / stat 可能恒 false（opendir 却可用），
+    /// verify-drop 用它判配置路径存在性，否则会把已识别出的 TG group 绑定误杀。
+    private static func wqDirectPathExists(_ fullPath: String) -> Bool {
+        var info = stat()
+        if stat(fullPath, &info) == 0 { return true }
+        if let dir = opendir(fullPath) {
+            closedir(dir)
+            return true
+        }
+        return FileManager.default.fileExists(atPath: fullPath)
+    }
+
     private static func featureExists(_ relativePath: String, in containerPath: String) -> Bool {
         var base = containerPath
         while base.hasSuffix("/") { base.removeLast() }
@@ -3480,7 +3492,7 @@ enum WQDirectContainerMap {
             var found = false
             for rel in spec.featurePaths {
                 let full = path + "/" + rel
-                if FileManager.default.fileExists(atPath: full) { found = true; break }
+                if Self.wqDirectPathExists(full) { found = true; break }
             }
             if !found {
                 snap.bundleToPath.removeValue(forKey: bundle)
