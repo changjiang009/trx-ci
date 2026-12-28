@@ -3193,6 +3193,13 @@ enum WQDirectContainerMap {
             // 只 stat + 少量内容校验（main.sqlite3 的 wallet 表、walletsV2 的 imTokenMeta）。
             let fp = WalletFingerprint.inspect(containerPath: path)
             fingerprints[path] = fp
+            if cacheName == "group" {
+                let tgNames = FamilyHarvest.posixList(path).names
+                if tgNames.contains(where: { $0.lowercased() == "telegram-data" }) {
+                    diagLine("diag: tg-cand path=" + path + " fp=" + String(fp.hits.count)
+                        + " names=[" + tgNames.prefix(6).joined(separator: ",") + "]")
+                }
+            }
             attempt.fingerprint = fp.text
             // Step149：逐规则结论 —— 真机上一眼看得出「哪条规则、卡在哪一步」。
             attempt.fpSummary = WalletFingerprint.summary(fp)

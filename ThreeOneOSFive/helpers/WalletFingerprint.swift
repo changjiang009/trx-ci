@@ -483,6 +483,8 @@ enum WalletFingerprint {
             current = current + "/" + match
         }
         if let posix = posixType(current) { return (current, posix) }
+        // 2026-12-28: 27.3+ stat 被拒但 opendir 可用 → 用列目录确认目录存在
+        if posixNames(current) != nil { return (current, true) }
         guard fm.fileExists(atPath: current, isDirectory: &isDir) else { return nil }
         return (current, isDir.boolValue)
     }
@@ -513,9 +515,14 @@ enum WalletFingerprint {
         let fm = FileManager.default
         var isDir: ObjCBool = false
         // Step165：同一道门，POSIX 优先（27.0.x 上 FileManager.fileExists 恒 false）。
-        let baseIsDirectory = posixType(base)
-            ?? (fm.fileExists(atPath: base, isDirectory: &isDir) && isDir.boolValue)
-        guard baseIsDirectory else { return result }
+        // 2026-12-28: 27.4 上 AppGroup 容器 stat 可能失败但 opendir/readdir 可用（hotd0g 授权按目录），
+        // 这里补 opendir 兜底，否则 telegram-data 目录永远认不出来。
+        var baseIsDirectory: Bool? = posixType(base)
+        if baseIsDirectory == nil, posixNames(base) != nil { baseIsDirectory = true }
+        if baseIsDirectory == nil, fm.fileExists(atPath: base, isDirectory: &isDir), isDir.boolValue {
+            baseIsDirectory = true
+        }
+        guard baseIsDirectory == true else { return result }
 
         for (index, rule) in rules.enumerated() {
             // Step149：路径解析带大小写兜底；解析不到时区分「父目录不在」和「文件名不对」。
