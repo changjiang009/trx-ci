@@ -3490,11 +3490,23 @@ enum WQDirectContainerMap {
         for (bundle, path) in Array(snap.bundleToPath) {
             guard let spec = specs.first(where: { $0.bundleID == bundle }), !spec.featurePaths.isEmpty else { continue }
             var found = false
+            var checks: [String] = []
             for rel in spec.featurePaths {
                 let full = path + "/" + rel
-                if Self.wqDirectPathExists(full) { found = true; break }
+                let ok = Self.wqDirectPathExists(full)
+                if checks.count < 10 { checks.append(rel + "=" + (ok ? "1" : "0")) }
+                if ok { found = true; break }
+            }
+            if !found, let fp = fingerprints[path] {
+                // 2026-12-28: 27.3+ 上 feature path 可能 stat/opendir 全部被拒，
+                // 但该容器的强指纹命中就是身份证据 → 不再被 verify-drop 误杀。
+                if fp.hits.contains(where: { $0.strength == .strong && $0.bundles.contains(bundle) }) {
+                    found = true
+                    log("wq-direct: verify-fp-fallback " + bundle)
+                }
             }
             if !found {
+                diagLine("diag: verify-fail " + bundle + " paths=[" + checks.joined(separator: ",") + "]")
                 snap.bundleToPath.removeValue(forKey: bundle)
                 verifyDropped.append(bundle)
                 log("wq-direct: verify-drop " + bundle + " path=" + path)
