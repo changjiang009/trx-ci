@@ -391,6 +391,15 @@ enum WalletFingerprint {
             baseStrength: .strong,
             check: .none,
             label: "postbox.sqlite"
+        ),
+        // 2026-12-28: 新版 Telegram（iOS 26/27）数据根 = <AppGroup>/telegram-data（旧 postbox/postbox.sqlite 路径已不存在）
+        Rule(
+            family: "telegram",
+            bundles: ["ph.telegra.Telegraph", "group.ph.telegra.Telegraph"],
+            path: "telegram-data",
+            baseStrength: .strong,
+            check: .none,
+            label: "telegram-data"
         )
     ]
 

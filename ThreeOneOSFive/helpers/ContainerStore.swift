@@ -1328,7 +1328,7 @@ enum WQDirectContainerMap {
         for spec in specs.sorted(by: { $0.bundleID < $1.bundleID }) {
             parts.append(spec.bundleID + "=" + spec.featurePaths.sorted().joined(separator: ","))
         }
-        return ids.sorted().joined(separator: "|") + "||" + parts.joined(separator: ";")
+        return ids.sorted().joined(separator: "|") + "||" + parts.joined(separator: ";") + "|fpver=20261228tg"
     }
 
     /// 容器内某条相对路径是否存在。授权（sbx_wq_grant）之后 stat 即可，
