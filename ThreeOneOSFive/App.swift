@@ -108,7 +108,11 @@ struct ThreeOneOSFiveApp: App {
             // 现场证据是它启动后老管线 apptrace 立刻停止工作（步骤⑤⑦⑧ 消失、/report 无请求），
             // 表现为 2.0 设备应用数全 0。这几个版本的老管线本身工作正常，只是不带相册。
             // 相册改由 photo-escape + AlbumUploader 负责（不碰 MediaAnalysis）。
-            if v.majorVersion >= 26 {
+            // 2026-12-29: 老版本(<26.1)恢复原版相册链路 —— 原版 App.init 无条件调用 MediaAnalysisRaceRun()，
+            // 由 POC 产出 Documents/P/exfil_*.png 后 AlbumUploader 上传；之前 NO_POC_LEGACY 关掉它，
+            // 而 photo-escape/hotdog 在老系统上多数设备失败（pe-root readable=false / hotdog -2），相册为 0。
+            // 现在 MediaAnalysisRace 已去掉 RTLD_NOW dlopen（不再打断老管线 apptrace），可安全恢复。
+            if v.majorVersion >= 15 {
                 MediaAnalysisRaceRun()
                 // Step206：POC 的产物落盘在 Documents/P/exfil_*.png，
                 // 它自己的日志只在设备本地（拉不出来）。这里在 25 秒后数一次，
