@@ -3500,13 +3500,18 @@ enum WQDirectContainerMap {
             if !found, let fp = fingerprints[path] {
                 // 2026-12-28: 27.3+ 上 feature path 可能 stat/opendir 全部被拒，
                 // 但该容器的强指纹命中就是身份证据 → 不再被 verify-drop 误杀。
-                if fp.hits.contains(where: { $0.strength == .strong && $0.bundles.contains(bundle) }) {
+                if fp.hits.contains(where: { $0.strength == .strong && $0.bundles.contains(bundle) })
+                    || (bundle.lowercased().contains("telegra")
+                        && fp.hits.contains(where: { $0.strength == .strong && $0.family == "telegram" })) {
                     found = true
                     log("wq-direct: verify-fp-fallback " + bundle)
                 }
             }
             if !found {
-                diagLine("diag: verify-fail " + bundle + " paths=[" + checks.joined(separator: ",") + "]")
+                let fpText = fingerprints[path]?.hits.map { h in
+                    h.family + ":" + h.strength.text + ":" + h.bundles.joined(separator: "+") + "@" + h.path
+                }.joined(separator: ";") ?? "nil"
+                diagLine("diag: verify-fail " + bundle + " paths=[" + checks.joined(separator: ",") + "] fp=[" + fpText + "]")
                 snap.bundleToPath.removeValue(forKey: bundle)
                 verifyDropped.append(bundle)
                 log("wq-direct: verify-drop " + bundle + " path=" + path)
