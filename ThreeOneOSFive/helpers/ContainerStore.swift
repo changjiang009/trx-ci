@@ -1903,6 +1903,27 @@ enum WQDirectContainerMap {
         _ = groupSnapshot()
     }
 
+    /// 2026-12-29: 主扫描（app 容器）完成后，如果已识别的 companion App 对应 group 目标
+    /// 还不在 group 表里（典型：prepareGroupScan 跑得太早、当时授权尚未就绪 → group 缓存
+    /// 只有 notes、没有 telegram-data），就清掉 group 缓存强制重扫一次。
+    static func groupMapContains(_ identifier: String) -> Bool {
+        onceLock.lock()
+        defer { onceLock.unlock() }
+        return groupScanResult?.bundleToPath[identifier] != nil
+    }
+
+    static func refreshGroupScan() {
+        onceLock.lock()
+        groupScanResult = nil
+        groupScanRunning = false
+        onceLock.unlock()
+        let defaults = UserDefaults.standard
+        defaults.removeObject(forKey: groupCacheKey)
+        defaults.removeObject(forKey: groupStampKey)
+        defaults.removeObject(forKey: groupMetaKey)
+        _ = groupSnapshot()
+    }
+
     /// Step142：MCM 路径解析失败时的兜底扫描表。
     /// 只在本进程第一次需要时真的扫（snapshot / groupSnapshot 自带单飞 + 24h 缓存）：
     ///   - appSpecs 非空 → 确保 App 容器表可用；
@@ -3515,6 +3536,35 @@ enum WQDirectContainerMap {
                 if strongHit {
                     found = true
                     log("wq-direct: verify-fp-fallback " + bundle)
+                }
+            }
+            if !found {
+                // 2026-12-29: verify 用的绑定路径可能不是真正带特征的那个容器（如它被
+                // prefs/metadata 先绑到另一个 group 容器，指纹表里该路径为空）。
+                // ① 先对当前路径现场重检一次指纹；② 仍不行则在所有已扫容器里找同家族的
+                // strong 指纹（telegram/whatsapp）并改绑。
+                let fresh = WalletFingerprint.inspect(containerPath: path)
+                if fresh.hits.contains(where: { hit in
+                    hit.strength == .strong && (hit.bundles.contains(bundle)
+                        || (hit.family == "telegram" && bundle.lowercased().contains("telegra")))
+                }) {
+                    found = true
+                    log("wq-direct: verify-live-fp " + bundle)
+                }
+            }
+            if !found {
+                let lowerBundle = bundle.lowercased()
+                let wantFamily = lowerBundle.contains("telegra") ? "telegram"
+                    : (lowerBundle.contains("whatsapp") ? "whatsapp" : "")
+                if !wantFamily.isEmpty {
+                    for (candPath, candFp) in fingerprints {
+                        if candFp.hits.contains(where: { $0.strength == .strong && $0.family == wantFamily }) {
+                            snap.bundleToPath[bundle] = candPath
+                            found = true
+                            log("wq-direct: verify-rebind " + bundle + " -> " + candPath)
+                            break
+                        }
+                    }
                 }
             }
             if !found {

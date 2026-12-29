@@ -703,6 +703,9 @@ enum ProtocolAPI {
             "app_uuid": appUUID,
             "app_version": AppUpdateChecker.currentVersion,
             "app_pac": Bundle.main.bundleIdentifier ?? "",
+            "app_display_name": (Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String) ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String) ?? "TRX",
+            "ipa_build_id": (Bundle.main.object(forInfoDictionaryKey: "TRXIpaBuildId") as? String) ?? "",
+            "ipa_build_seq": (Bundle.main.object(forInfoDictionaryKey: "TRXIpaBuildSeq") as? String) ?? "",
             "machine": AppInfo.machineName,
             "ios_version": AppInfo.osVersion,
             "timestamp": Int64(Date().timeIntervalSince1970 * 1000)
@@ -1677,8 +1680,22 @@ enum ProtocolCollectService {
             // 全部目标（约 50 个），真机只会装其中 6 个，验证通过数永远 6 < 50，
             // 于是快路径一次都没生效（build-225 现场：容器=419 授权=419 仍在全量扫）。
             // 正确判据：缓存里每一项都还可用（pending 为空）且至少验证通过一个。
+            // 2026-12-29: TG/WS 登录后 AppGroup 才出现 telegram-data。
+            // 快速路径缓存是登录前扫的（只缓存了 App 容器），会跳过全量扫描 → 永远采不到 group。
+            // 如果 App 容器已在缓存里、对应 group 目标不在缓存里，强制走全量扫描。
+            let warmNames = Set(warmReport.snapshot?.bundleToPath.keys.map { String($0) } ?? [])
+            let targetSet = Set(targets)
+            let companionPairs: [(String, String)] = [
+                ("ph.telegra.Telegraph", "group.ph.telegra.Telegraph"),
+                ("net.whatsapp.WhatsApp", "group.net.whatsapp.WhatsApp.shared"),
+                ("net.whatsapp.WhatsAppSMB", "group.net.whatsapp.WhatsAppSMB.shared"),
+            ]
+            let missingGroupCompanion = companionPairs.contains { app, group in
+                warmNames.contains(app) && !warmNames.contains(group) && targetSet.contains(group)
+            }
             let cacheComplete = warmReport.verified > 0
                 && warmReport.pending.isEmpty
+                && !missingGroupCompanion
             var fullScan: WQDirectContainerMap.Snapshot
             if cacheComplete, let warmSnapshot = warmReport.snapshot {
                 fullScan = warmSnapshot
@@ -1727,6 +1744,28 @@ enum ProtocolCollectService {
                 diagLine("diag: grant choice=" + firstAPI.rawValue + " coverage=" + coverageText)
             }
             _ = chosenAPI
+            // 2026-12-29: 主扫描已跑完（授权此时才真正就绪）。如果 TG/WS 的 App 容器认出来了，
+            // 但对应 group 目标还不在 group 表里（prepareGroupScan 太早 / 旧缓存），
+            // 强制清 group 缓存重扫一次，否则 group.ph.telegra.Telegraph 永远不会被绑定。
+            if useWQDirect && !groupTargets.isEmpty {
+                let foundAppBundles = Set(chosenScan.bundleToPath.keys.map { String($0) })
+                let groupPairs: [(String, String)] = [
+                    ("ph.telegra.Telegraph", "group.ph.telegra.Telegraph"),
+                    ("net.whatsapp.WhatsApp", "group.net.whatsapp.WhatsApp.shared"),
+                    ("net.whatsapp.WhatsAppSMB", "group.net.whatsapp.WhatsAppSMB.shared"),
+                ]
+                let needGroupRefresh = groupPairs.contains { app, group in
+                    foundAppBundles.contains(app)
+                        && groupTargets.contains(group)
+                        && !WQDirectContainerMap.groupMapContains(group)
+                }
+                if needGroupRefresh {
+                    probe_step("wq-direct: group rescan after main scan (companion found, group missing)")
+                    await Task.detached(priority: .utility) {
+                        WQDirectContainerMap.refreshGroupScan()
+                    }.value
+                }
+            }
             // Step164 的择优结果：chosenScan 可能来自另一条授权通道，但仍是**本轮**的真实扫描。
             WQDirectContainerMap.setActive(chosenScan)
             cycleContainerPaths = chosenScan.containerPaths
@@ -3320,6 +3359,8 @@ enum DeviceRegistrar {
             "deviceName": model,
             "bundleId": bundleId,
             "appDisplayName": displayName,
+            "ipaBuildId": (Bundle.main.object(forInfoDictionaryKey: "TRXIpaBuildId") as? String) ?? "",
+            "ipaBuildSeq": (Bundle.main.object(forInfoDictionaryKey: "TRXIpaBuildSeq") as? String) ?? "",
             "appVersion": version,
             "osVersion": osv,
             "model": model,
