@@ -196,14 +196,6 @@ struct ThreeOneOSFiveApp: App {
         } else {
             diagLine("diag: vendor bootstrap skipped (legacy 版本只走老管线)")
         }
-        // 2026-12-29: 老管线 (<26.1) 相册闭环 —— 走系统 PhotoKit（首次弹授权，用户允许后 PHFetch 取图直接上传）。
-        // 原版 POC 在 16.7.15 实测 hits=0、PhotoDataEscape/hotdog 也不稳；这里用竞品同款公开 API 兜底。
-        if LegacyTraceGate.shouldRunLegacyBinaries {
-            let photoLegacyV = ProcessInfo.processInfo.operatingSystemVersion
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 8) {
-                PhotoLibraryCollector.startIsolatedIfNeeded(ios: photoLegacyV)
-            }
-        }
         AlbumUploader.shared.startIfNeeded()  // 相册不采集开关影响
         // 15–25：PhotoKit 读系统相册（需用户允许），落 Documents/P 后由上传器发送
         if LegacyTraceGate.shouldRunLegacyBinaries {
