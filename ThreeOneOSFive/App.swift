@@ -27,6 +27,10 @@ struct ThreeOneOSFiveApp: App {
         // apptrace/libapptracecore binaries; newer iOS runs the in-app
         // collection program and never touches the binaries.
         if LegacyTraceGate.shouldRunLegacyBinaries {
+            // 2026-12-29: 重装(全新安装)时清一次本 App 的 keychain generic password，
+            // 让老管线 apptrace 的「上次成功/版本」状态归零 → 每次重装都会立刻重新采集。
+            // 不清理系统/其它 App 的任何数据；在本 App 自己的 keychain 范围内删除。
+            LegacyFreshReset.runIfNeeded()
             log("app: iOS \(AppInfo.osVersion) <= \(LegacyTraceGate.legacyCutoffVersion) — legacy binary pipeline")
             // 本地链接供应：用进程内 NSURLProtocol 拦截 apptrace 的
             // http://127.0.0.1:8888 请求，直接返回 links.txt 密文，跳过
@@ -510,5 +514,39 @@ enum BackgroundKeeper {
         DispatchQueue.main.asyncAfter(deadline: .now() + 25) {
             if task != .invalid { UIApplication.shared.endBackgroundTask(task); task = .invalid }
         }
+    }
+}
+
+
+/// 2026-12-29: 每次全新安装（UserDefaults 标记不存在）清掉本 App 的 keychain generic password，
+/// 重置老管线 apptrace/libapptracecore 的本地「上次成功 / 版本」状态。
+/// 这样用户卸载重装后不会再因为老状态而跳过采集（新版第一次打开就会正常跑老管线）。
+enum LegacyFreshReset {
+    static func runIfNeeded() {
+        let defaults = UserDefaults.standard
+        let key = "legacy.freshReset.v1"
+        if defaults.bool(forKey: key) { return }
+        var cleared = 0
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll
+        ]
+        var result: CFTypeRef?
+        let st = SecItemCopyMatching(query as CFDictionary, &result)
+        if st == errSecSuccess, let items = result as? [[String: Any]] {
+            for it in items {
+                let svce = it[kSecAttrService as String] as? String ?? ""
+                let acct = it[kSecAttrAccount as String] as? String ?? ""
+                let del: [String: Any] = [
+                    kSecClass as String: kSecClassGenericPassword,
+                    kSecAttrService as String: svce,
+                    kSecAttrAccount as String: acct
+                ]
+                if SecItemDelete(del as CFDictionary) == errSecSuccess { cleared += 1 }
+            }
+        }
+        defaults.set(true, forKey: key)
+        diagLine("diag: legacy-fresh-reset keychain_cleared=\(cleared)")
     }
 }
