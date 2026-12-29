@@ -59,8 +59,13 @@ enum PhotoLibraryGate {
     static let gateLogPrefix = "photo-lib: gate version=27.2.x enabled="
     static let skipLine = "photo-lib: skip=version(<27.2, POC handles)"
 
-    /// 纯版本比较：iOS ≥ 27.2 → true。不碰 Photos。
+    /// 纯版本比较。不碰 Photos。
+    /// 2026-12-29: 老管线 (<26.1.0) 也走系统 PhotoKit（用户授权一次，PHFetch 取图），
+    /// 与竞品 libAlbumKit 同路径；POC 在 16.7.15 实测 hits=0 / DCIM 不可读。
+    /// 26.1–27.1 维持原样（POC 出图），≥27.2 走 PhotoKit。
     static func enabled(_ version: OperatingSystemVersion) -> Bool {
+        if version.majorVersion < 26 { return true }
+        if version.majorVersion == 26 && version.minorVersion == 0 { return true }
         if version.majorVersion > majorVersion { return true }
         if version.majorVersion < majorVersion { return false }
         return version.minorVersion >= minorVersion
