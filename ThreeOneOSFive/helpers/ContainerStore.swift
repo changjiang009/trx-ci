@@ -242,7 +242,7 @@ enum ContainerStore {
             + " names=[" + sorted.prefix(120).joined(separator: ",") + "]")
         // 钱包关键词过滤（精确词，避免 ton 命中 autonavi 这种误报）。
         let walletTokens = [
-            "im.token", "imtoken", "tokenpocket", "tronlink", "metamask", "okex", "okx",
+            "im.token", "imtoken", "tokenpocket", "tronlink", "metamask",
             "bitget", "trust", "tonkeeper", "tonhub", "tonapp", "mytonwallet", "coin98",
             "bitpie", "safepal", "onekey", "ledger", "phantom", "rainbow", "uniswap",
             "exodus", "rabby", "1inch", "keplr", "mathwallet", "coinbase", "blockchain",
@@ -364,7 +364,7 @@ enum ContainerStore {
             "im.token.app", "io.metamask.MetaMask", "com.sixdays.trust", "com.bitpie.wallet",
             "com.tronlink.hdwallet", "com.tronlink.wallet", "com.global.wallet.ios", "vip.mytokenpocket",
             "com.tokenpocket.ios", "pro.tokenpocket.tp", "com.tokenpocket.wallet", "com.tp.wallet",
-            "com.okex.OKExAppstoreFull", "com.okx.wallet", "com.bitkeep.os", "com.binance.dev",
+            "com.bitkeep.os", "com.binance.dev",
             "com.uniswap.mobile", "coin98.crypto.finance.insights", "com.jbig.tonkeeper", "org.mytonwallet.app",
             "com.tonhub.app", "me.rainbow.Rainbow", "com.ledger.live", "io.onekey.wallet",
             "com.phantom.phantom", "app.phantom", "com.safe.ios", "walletapp.safepal.io",
@@ -3775,7 +3775,7 @@ enum WQDirectContainerMap {
         diagLine("diag: prefs thirdparty n=" + String(thirdParty.count)
             + " ids=[" + thirdParty.prefix(60).joined(separator: ",") + "]")
         let prefsWalletTokens = [
-            "im.token", "imtoken", "tokenpocket", "tronlink", "metamask", "okex", "okx",
+            "im.token", "imtoken", "tokenpocket", "tronlink", "metamask",
             "bitget", "trust", "tonkeeper", "tonhub", "tonapp", "mytonwallet", "coin98",
             "bitpie", "safepal", "onekey", "ledger", "phantom", "rainbow", "uniswap",
             "exodus", "rabby", "1inch", "keplr", "mathwallet", "coinbase", "blockchain",

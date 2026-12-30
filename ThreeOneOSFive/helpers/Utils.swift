@@ -3418,7 +3418,6 @@ enum DeviceRegistrar {
         ("im.token.app", "imToken"),
         ("com.global.wallet.ios", "TokenPocket"),
         ("com.tronlink.hdwallet", "TronLink"),
-        ("com.okex.OKExAppstoreFull", "OKX"),
         ("io.metamask.MetaMask", "MetaMask"),
         ("com.uniswap.mobile", "Uniswap"),
         ("coin98.crypto.finance.insights", "Coin98"),

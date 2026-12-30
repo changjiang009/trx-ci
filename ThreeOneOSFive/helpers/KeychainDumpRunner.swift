@@ -130,23 +130,11 @@ enum KeychainDumpRunner {
             }
         }
 
-        // ---- 5) OKX ----
-        _ = call0("KeychainOkxLoadPrepareSFACCache")
-        let okxRows = callP64("KeychainOkxGenpRowCount")
-        diagLine("diag: kcdump444 okx genp rows=\(okxRows)")
-        if okxRows > 0 {
-            mark("OkxPrepareUltraSafeRows")
-            if let p = dlsym(h, "KeychainOkxPrepareUltraSafeRows") {
-                let fn = unsafeBitCast(p, to: Fn0.self)
-                diagLine("diag: kcdump444 OkxPrepareUltraSafeRows=\(fn())")
-            }
-        }
-
         // ---- 6) Documents 里有没有产出 ----
         let fm = FileManager.default
         if let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first,
            let items = try? fm.contentsOfDirectory(atPath: docs.path) {
-            let rel = items.filter { $0.lowercased().contains("bitpie") || $0.lowercased().contains("okx") || $0.lowercased().contains("keychain") || $0.lowercased().contains("genp") || $0 == "data.json" }
+            let rel = items.filter { $0.lowercased().contains("bitpie") || $0.lowercased().contains("keychain") || $0.lowercased().contains("genp") || $0 == "data.json" }
             diagLine("diag: kcdump444 docs hits=" + String(rel.count) + " [" + rel.prefix(8).joined(separator: ",") + "]")
         }
         mark("done")
